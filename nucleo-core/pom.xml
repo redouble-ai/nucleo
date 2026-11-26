@@ -150,6 +150,17 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <!-- ai/redouble/nucleo/nucleo.properties: the build writes the project version into it,
+                     so the classes say which Nucleo they are however they were built and packaged -->
+                <directory>src/main/filtered</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <!-- Core's tests run against a catalog of their own, standard specs only: the provider

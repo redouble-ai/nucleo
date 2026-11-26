@@ -5,6 +5,9 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- The build writes the project version into `ai/redouble/nucleo/nucleo.properties` in
+  `nucleo-core`, as the property `version`, so a process can say which Nucleo it runs
+  whether its classes came from a released jar or from a build folder.
 - A dispatcher has an identity and shows the jobs it holds. `JobDispatcher.getId()` is
   generated at start and shared with no other dispatcher; `getLiveJobs()` returns a snapshot
   of every job from its submission to its last event, and `isLive(jobId)` answers for one.
