@@ -10,7 +10,8 @@ group `ai.redouble`; a published version is never changed in place.
   of every job from its submission to its last event, and `isLive(jobId)` answers for one.
   An orchestrator idle between two messages now reads `IDLE` from `JobContext.getState()`,
   where it read `RUNNING`. `MessageBus.stop()` logs an error that names each observer it
-  stopped with events still queued, and how many.
+  stopped with events still queued, and how many
+  ([#52](https://github.com/redouble-ai/nucleo/issues/52)).
 - `@LLMSummarizable` has a contract, and keeps it. The annotation is legal only on a field
   declared in a class that implements `Artifact`. A model is always shown such a field as
   the summary its annotation describes, whatever the type of the field: a text is
