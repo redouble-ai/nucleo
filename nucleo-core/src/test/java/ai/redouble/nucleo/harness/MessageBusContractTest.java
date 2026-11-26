@@ -22,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * fast one, routing honors workflow scoping and sealed-category (interface) subscription,
  * and stale subscriptions are reaped instead of accumulating. And the bus's lifecycle: a
  * message before start or after stop is dropped, what was published before stop is delivered
- * before stop returns, stop on a bus that is not running or a
+ * before stop returns, an observer stopped with events still queued is named in an error log
+ * with their number, stop on a bus that is not running or a
  * second time throws, subscribe while stopping throws, a duplicate observer instance gets a
  * no-op subscription, and an observer that throws keeps receiving.
  *
@@ -193,6 +194,34 @@ class MessageBusContractTest {
         }
         own.stop();
         assertEquals(10, slow.seen.size(), "stop drains each queue before it returns, as MessageBus.stop promises");
+    }
+
+    @Test
+    void stopSaysWhichObserverDidNotReceiveHowManyEvents() {
+        LinkedQueueMessageBus own = new LinkedQueueMessageBus();
+        own.start();
+        RecordingObserver<JobEvent> stuck = new RecordingObserver<>(60_000);
+        RecordingObserver<JobEvent> prompt = new RecordingObserver<>();
+        own.subscribe(Job.class, JobEvent.class, stuck);
+        own.subscribe(Job.class, JobEvent.class, prompt);
+        for (int i = 0; i < 10; i++) {
+            own.publish(started("job-" + i, "wf-dropped"));
+        }
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(LinkedQueueMessageBus.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            own.stop();
+            List<String> errors = appender.list.stream().filter(e -> e.getLevel() == ch.qos.logback.classic.Level.ERROR)
+                    .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList();
+            assertEquals(List.of("Observer " + RecordingObserver.class.getName() + " did not receive 9 events queued for it when the bus stopped"), errors,
+                    "one line, for the observer stopped in its first event with nine still queued; the one that received all ten is not mentioned");
+            assertEquals(10, prompt.seen.size(), "the prompt observer received everything");
+        }
+        finally {
+            logger.detachAppender(appender);
+        }
     }
 
     @Test

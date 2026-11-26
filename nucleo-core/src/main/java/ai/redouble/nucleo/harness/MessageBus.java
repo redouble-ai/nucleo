@@ -63,7 +63,8 @@ public interface MessageBus {
 
     /**
      * Stops the message bus gracefully.
-     * Waits for in-flight messages to be processed.
+     * Waits for in-flight messages to be processed. When it drops events an observer had not
+     * yet received, it logs an error that names the observer and the number dropped.
      */
     void stop();
 

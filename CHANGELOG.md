@@ -5,6 +5,12 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- A dispatcher has an identity and shows the jobs it holds. `JobDispatcher.getId()` is
+  generated at start and shared with no other dispatcher; `getLiveJobs()` returns a snapshot
+  of every job from its submission to its last event, and `isLive(jobId)` answers for one.
+  An orchestrator idle between two messages now reads `IDLE` from `JobContext.getState()`,
+  where it read `RUNNING`. `MessageBus.stop()` logs an error that names each observer it
+  stopped with events still queued, and how many.
 - `@LLMSummarizable` has a contract, and keeps it. The annotation is legal only on a field
   declared in a class that implements `Artifact`. A model is always shown such a field as
   the summary its annotation describes, whatever the type of the field: a text is

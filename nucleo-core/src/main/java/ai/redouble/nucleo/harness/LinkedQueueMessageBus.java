@@ -23,8 +23,9 @@ import java.util.function.*;
  * dropped; what was published before {@code stop()} is delivered before it returns, as
  * {@link MessageBus#stop()} promises, each consumer getting up to 5 seconds to drain its
  * queue. A normally-paced observer's backlog is delivered whole; an observer whose backlog
- * cannot clear within that window is interrupted and the remainder dropped - the bound exists
- * so a wedged or slow observer cannot hang shutdown. An unsubscribed observer likewise
+ * cannot clear within that window is interrupted and the remainder dropped, with an error
+ * log that names the observer's class and the number of events it did not receive - the bound
+ * exists so a wedged or slow observer cannot hang shutdown. An unsubscribed observer likewise
  * receives what was already enqueued for it and nothing more; the unsubscribe never blocks
  * its caller. A second {@code start()} is a no-op; {@code stop()} on
  * a bus that is not running, or a second time, throws {@link IllegalStateException}, as does
@@ -504,6 +505,15 @@ public class LinkedQueueMessageBus implements MessageBus {
                 }
                 catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                }
+            }
+
+            // What a stopped consumer left in its queue was published before stop and never
+            // handed to its observer: said once per observer, with the count
+            for (SubscriptionImpl sub : subscriptionsById.values()) {
+                int dropped = sub.queue.size();
+                if (dropped > 0) {
+                    log.error("Observer {} did not receive {} events queued for it when the bus stopped", sub.observer.getClass().getName(), dropped);
                 }
             }
             subscriptionThreads.clear();

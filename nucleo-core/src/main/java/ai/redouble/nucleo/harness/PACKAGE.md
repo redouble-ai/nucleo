@@ -348,6 +348,36 @@ MessageBus routes by type + workflow + job class
 
 [Events and the message bus](../events/PACKAGE.md) lists the events.
 
+A subscriber slower than the run it watches still has events queued when the dispatcher
+stops. Each subscriber gets 5 seconds to work through its queue, the rest is dropped, and an
+error log names the subscriber and the number of events it did not receive.
+
+## Asking the dispatcher what it holds
+
+A dispatcher has an identity and can list its jobs, which is what a status page and a stored
+record of runs both need.
+
+```java
+JobDispatcher dispatcher = JobDispatcher.getInstance();
+String id = dispatcher.getId();
+for (JobSnapshot job : dispatcher.getLiveJobs()) {
+    System.out.println(job.getState() + "  " + job.getDisplayName() + "  since " + job.getSubmittedAt());
+}
+boolean stillHeld = dispatcher.isLive(jobId);
+```
+
+`getId()` is generated when the dispatcher starts. No other dispatcher in any process shares
+it, and it stays the same for as long as the process lives. Stored with each record of a
+job, it tells the rows of one process from those of another, and from those of the process
+that ran before a restart.
+
+A job is live from the moment `submit` accepts it until its last event is published,
+whether it is queued, waiting for resources, running, or an orchestrator idle between two
+messages. `getLiveJobs()` returns a snapshot of each: its state, parent, workflow, type, user
+and times. `isLive(jobId)` answers for one job. A job that is not live will never publish
+another event, so a stored record that still says "running" for it is wrong and can be
+closed.
+
 ## One message for the model, another for people
 
 When a tool fails, two readers need to hear about it: the model, so it can decide what to do

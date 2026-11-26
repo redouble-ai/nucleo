@@ -256,11 +256,19 @@ public class JobContext<T> implements Identifiable {
 
     /**
      * Publishes any JobEvent to the message bus.
-     * Generic method for publishing any event type.
+     * Generic method for publishing any event type. An orchestrator's own idle and resumed
+     * events move this job between {@link JobState#RUNNING} and {@link JobState#IDLE}, so
+     * {@link #getState()} and the dispatcher's live list say which of the two it is in.
      *
      * @param event the event to publish
      */
     public void publish(JobEvent event) {
+        if (event instanceof OrchestratorIdleEvent) {
+            transition(state -> state == JobState.RUNNING, JobState.IDLE);
+        }
+        else if (event instanceof OrchestratorResumedEvent) {
+            transition(state -> state == JobState.IDLE, JobState.RUNNING);
+        }
         try {
             JobDispatcher.getInstance().getMessageBus().publish(event);
         }
