@@ -20,8 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Pins the prompt and job contract of the compaction summaries, asserted without an LLM:
  * the summary model reads a tool call with its input and a tool result with its payload,
- * never a placeholder; no prompt shows an artifact, only its reference, whatever a sent
- * result shows at its end; each prompt carries the instruction on artifact references (the
+ * never a placeholder; each prompt carries the instruction on artifact references (the
  * summary keeps the «artifact:type~id» reference of each one it relies on, since those are
  * the artifacts the conversation holds after the compaction); an exchange prompt's and a tool result prompt's terseness instruction follows
  * the exchange's age quartile; an opening prompt shows only the messages its summary replaces;
@@ -81,31 +80,6 @@ class CompactionPromptContractTest {
         assertTrue(aggressive.contains("[Tool Use search]") && aggressive.contains(PAYLOAD));
         String recent = new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange);
         assertTrue(recent.contains(PAYLOAD));
-    }
-
-    @Test
-    void noSummaryPromptShowsAnArtifact_onlyItsReference() {
-        String shown = ContentProcessor.ARTIFACTS_HEADER + "--- «artifact:link:cite~a1b2c3» ---\n{\"body\": \"ARTIFACT-BODY\"}\n\n";
-        List<Message> messages = new ArrayList<>(toolLoop());
-        OutgoingMessage<String> sent = new OutgoingMessage<>(StringResponseHandler.instance);
-        sent.setRole("user");
-        sent.addToolResult("A", PAYLOAD + shown, false);
-        sent.addText(shown);
-        messages.set(2, sent);
-        LLMContextCompactor.Exchange exchange = toolExchange(messages, 0.9);
-        ToolResultBlock result = (ToolResultBlock)sent.getContentBlocks().getFirst();
-        List<String> prompts = List.of(
-                prompt(new LLMContextCompactor.ToolResultTask(exchange, sent, result), messages),
-                prompt(new LLMContextCompactor.ExchangeTask(exchange), messages),
-                new CompactionJob(ROOT, new LLMContextCompactor.ExchangeTask(toolExchange(toolLoop(), 0.9)), messages, messages, Grade.SMALL).buildPrompt(),
-                new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages),
-                new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange));
-        for (String prompt : prompts) {
-            assertFalse(prompt.contains("ARTIFACT-BODY"), "the artifacts a sent turn shows are held by the registry and are no part of what is summarized");
-            assertFalse(prompt.contains("=== ARTIFACTS ==="));
-        }
-        assertTrue(prompts.get(0).contains(PAYLOAD) && prompts.get(1).contains(PAYLOAD) && prompts.get(4).contains(PAYLOAD),
-                "the result itself is shown, with the reference it names");
     }
 
     @Test

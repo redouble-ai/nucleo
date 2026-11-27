@@ -152,6 +152,61 @@ class ArtifactsInConversationTest {
     }
 
     @Test
+    void theResultsOfATurnStayAsReturned_andOneTextBlockAfterThemShowsTheirArtifactsEachOnce() {
+        ConversationContext conversation = conversation();
+        String shared = conversation.getArtifactRegistry().register(page("in-both-results"));
+        String own = conversation.getArtifactRegistry().register(page("in-the-second-only"));
+        IncomingMessage<String> call = new IncomingMessage<>(StringResponseHandler.instance);
+        call.setContentBlocks(List.of(new ToolUseBlock("call-1", "fetch", "{}"), new ToolUseBlock("call-2", "fetch", "{}")));
+        call.overwriteRawContent("");
+        conversation.addMessage(call);
+        OutgoingMessage<String> results = result("call-1", asField(shared));
+        results.addToolResult("call-2", "{\"a\":{\"@ref\":\"" + shared + "\"},\"b\":{\"@ref\":\"" + own + "\"}}", false);
+        conversation.addMessage(results);
+        conversation.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        List<ContentBlock> blocks = results.getContentBlocks();
+        assertEquals(3, blocks.size(), "two results and one block of artifacts");
+        assertEquals(asField(shared), ((ToolResultBlock)blocks.get(0)).resultJson(), "a result is what its tool returned and nothing more");
+        assertInstanceOf(ToolResultBlock.class, blocks.get(1), "the results stay together, as a provider requires");
+        String shown = ((TextBlock)blocks.get(2)).text();
+        assertTrue(shown.startsWith(ContentProcessor.ARTIFACTS_HEADER), "the artifacts are a text block of their own, after the last result");
+        assertEquals(1, occurrences(shown, "https://example.com/in-both-results"), "an artifact two results of the turn return is shown once");
+        assertEquals(1, occurrences(shown, "https://example.com/in-the-second-only"));
+    }
+
+    @Test
+    void removingTheShownArtifactsLeavesEveryMessageWithItsReferencesAlone_sentOrNot() {
+        ConversationContext conversation = conversation();
+        String first = conversation.getArtifactRegistry().register(page("shown-when-sent"));
+        String second = conversation.getArtifactRegistry().register(page("never-shown"));
+        conversation.addMessage(calling("call-1"));
+        OutgoingMessage<String> sent = result("call-1", asField(first));
+        conversation.addMessage(sent);
+        assertTrue(textOf(conversation.prepareMessagesForLLM(new GenericContentFormatter(), false).turns().get(1)).contains("https://example.com/shown-when-sent"));
+        conversation.addMessage(calling("call-2"));
+        OutgoingMessage<String> unsent = result("call-2", asField(second));
+        conversation.addMessage(unsent);
+
+        conversation.removeShownArtifacts();
+        assertEquals(List.of(new ToolResultBlock("call-1", asField(first), false)), sent.getContentBlocks(), "a sent turn loses the block its artifacts were written into and keeps its result");
+        PreparedConversation next = conversation.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        String all = textOf(next.turns().get(1)) + textOf(next.turns().get(3));
+        assertFalse(all.contains(ContentProcessor.ARTIFACTS_HEADER.trim()), "no later rendering shows an artifact in a message that was there at the removal, sent before it or not");
+        assertTrue(all.contains(first) && all.contains(second), "each artifact stays named by its reference");
+        assertEquals(List.of(new ToolResultBlock("call-2", asField(second), false)), unsent.getContentBlocks());
+        assertNotNull(conversation.getArtifactRegistry().get(first), "the registry holds the artifacts, to be read by reference");
+        assertNotNull(conversation.getArtifactRegistry().get(second));
+
+        conversation.addMessage(calling("call-3"));
+        conversation.addMessage(result("call-3", asField(second)));
+        assertTrue(textOf(conversation.prepareMessagesForLLM(new GenericContentFormatter(), false).turns().get(5)).contains("https://example.com/never-shown"),
+                "a result that arrives after the removal shows its artifacts as any result does");
+        ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
+        assertFalse(textOf(restored.render(new GenericContentFormatter(), false).turns().get(1)).contains(ContentProcessor.ARTIFACTS_HEADER.trim()),
+                "and a restored conversation shows none where they were removed");
+    }
+
+    @Test
     void aTurnThatWasSentKeepsWhatItShowed_whenTheSameRecordIsReadAgainChanged() {
         ConversationContext conversation = conversation();
         WebPageArtifact asFirstRead = page("as-first-read");

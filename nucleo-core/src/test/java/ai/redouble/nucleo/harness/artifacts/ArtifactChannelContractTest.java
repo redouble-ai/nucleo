@@ -102,10 +102,9 @@ public class ArtifactChannelContractTest {
         PreparedConversation prepared = context.prepareMessagesForLLM(new GenericContentFormatter(), false);
         assertEquals(2, prepared.turns().size(), "no turn is appended for the artifacts: they are part of the turn that returned them");
         ProcessedMessageData last = prepared.turns().getLast();
-        String rendered = last.contentBlocks().stream()
-                .map(b -> b instanceof ContentBlocks.ToolResultBlock result ? result.resultJson() : "")
-                .reduce("", String::concat);
-        assertTrue(rendered.startsWith("{\"page\":{\"@ref\":\"" + ref + "\"}}"), "the result keeps what the tool returned, the artifact as its reference");
+        assertEquals("{\"page\":{\"@ref\":\"" + ref + "\"}}", ((ContentBlocks.ToolResultBlock)last.contentBlocks().getFirst()).resultJson(),
+                "the result is what the tool returned and nothing more, the artifact as its reference");
+        String rendered = ((ContentBlocks.TextBlock)last.contentBlocks().get(1)).text();
         assertTrue(rendered.contains("=== ARTIFACTS ==="),
                 "the documented header opens the artifacts the result returned");
         assertTrue(rendered.contains("--- " + ref + " ---"), "each artifact is shown under its reference");

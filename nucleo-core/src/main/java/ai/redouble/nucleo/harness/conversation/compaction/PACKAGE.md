@@ -72,9 +72,10 @@ answer also fits is a separate check, made by the client before it sends.
 ## What must survive
 
 Compaction rewrites the list of messages; the objective and the tools are never touched.
-The artifacts are no part of what is summarized either: the summary model reads each tool
-result without the artifacts it shows, where an artifact is named by its reference alone,
-and keeps the reference of every artifact the summary relies on. After each level the conversation releases the artifacts its text no longer names
+The artifacts are no part of what is summarized. A compaction begins by removing the
+artifacts every message shows, and when the conversation then fits, nothing is summarized
+at all. Otherwise the levels run on the text that is left, where an artifact is named by its
+reference alone, and a summary keeps the reference of every artifact it relies on. After each level the conversation releases the artifacts its text no longer names
 (`ConversationContext.releaseUnnamedArtifacts`); a kept reference keeps its artifact with
 everything it contains, and the model reads it whole with `read_artifacts`.
 

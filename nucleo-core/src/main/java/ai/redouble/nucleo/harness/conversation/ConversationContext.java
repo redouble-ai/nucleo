@@ -329,7 +329,7 @@ public class ConversationContext implements Serializable {
         processor.processForLLM(new ArrayList<>(mainObjective.values()));
         for (Message message : new ArrayList<>(messages)) {
             if (message instanceof OutgoingMessage<?> outgoing) {
-                processor.processForLLM(outgoing.getContentBlocks());
+                processor.processForLLM(outgoing);
             }
         }
         for (Artifact artifact : new ArrayList<>(processor.getShown().values())) {
@@ -1210,8 +1210,8 @@ public class ConversationContext implements Serializable {
      * Writes the artifacts every turn and the objective show into the conversation itself,
      * as they are at this moment: what was sent to a model is never rewritten, so a record
      * that is read again with other values is shown with them in the result that read it
-     * again, and the earlier result keeps what it showed. A turn that already carries its
-     * artifacts is left as it is.
+     * again, and the earlier result keeps what it showed. A turn whose artifacts are settled,
+     * written in by an earlier render or removed by a compaction, is left as it is.
      */
     private void keepShownArtifacts() {
         ContentProcessor processor = new ContentProcessor(this);
@@ -1221,11 +1221,31 @@ public class ConversationContext implements Serializable {
             }
         }
         for (Message message : messages) {
-            if (message instanceof OutgoingMessage<?> outgoing && !outgoing.getContentBlocks().isEmpty()) {
+            if (message instanceof OutgoingMessage<?> outgoing && !outgoing.isArtifactsSettled()) {
                 List<ContentBlock> kept = processor.withArtifactsKept(outgoing.getContentBlocks());
                 if (!kept.equals(outgoing.getContentBlocks())) {
                     outgoing.replaceContentBlocks(kept);
                 }
+                outgoing.setArtifactsSettled(true);
+            }
+        }
+    }
+
+    /**
+     * Removes from every message the artifacts it shows, and settles every message so that
+     * no rendering shows them again: a message that was sent loses the text blocks its
+     * artifacts were written into, and a message not yet sent is sent without any. Called
+     * as a compaction begins. The artifacts stay in the registry, a model reads them by
+     * their references, and what the objective shows is untouched.
+     */
+    public void removeShownArtifacts() {
+        for (Message message : messages) {
+            if (message instanceof OutgoingMessage<?> outgoing) {
+                List<ContentBlock> without = ContentProcessor.withoutShownArtifacts(outgoing.getContentBlocks());
+                if (without.size() != outgoing.getContentBlocks().size()) {
+                    outgoing.replaceContentBlocks(without);
+                }
+                outgoing.setArtifactsSettled(true);
             }
         }
     }
@@ -1374,7 +1394,7 @@ public class ConversationContext implements Serializable {
             List<ContentBlock> blocks = outgoing.getContentBlocks();
             List<ContentBlock> processedBlocks;
             if (!blocks.isEmpty()) {
-                processedBlocks = new ArrayList<>(processor.processForLLM(blocks));
+                processedBlocks = new ArrayList<>(processor.processForLLM(outgoing));
             }
             else {
                 String rawContent = message.getRawContent();

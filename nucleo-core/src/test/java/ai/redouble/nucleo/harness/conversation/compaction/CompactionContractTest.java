@@ -35,8 +35,10 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>Failure discipline follows the level: below MAXIMUM a failed summary keeps the original
  *       messages, at MAXIMUM the LLM-readable failure propagates (a checked cause re-wrapped in its
  *       runtime sibling, a raw cause as uncorrectable), and an interrupt always propagates.</li>
+ *   <li>A compaction first removes the artifacts every message shows, and summarizes nothing
+ *       when the conversation then fits.</li>
  *   <li>The ladder climbs LIGHT, MODERATE, AGGRESSIVE, MAXIMUM in order, stops at the first level
- *       that brings the input under the trigger, estimates once per rung, accepts a conversation
+ *       that brings the input under the trigger, estimates once after the removal and once per rung, accepts a conversation
  *       past the comfort window that still fits the model, and refuses one that does not, naming
  *       the parts and telling the model what to do.</li>
  *   <li>The opening before the first assistant turn is compacted message by message; an anchor
@@ -675,7 +677,43 @@ public class CompactionContractTest {
     }
 
     @Test
-    void theLadderEstimatesOncePerRung_andReadsTheCallersEstimateForItsFirst() throws Exception {
+    void aCompactionRemovesTheArtifactsFirst_andSummarizesNothingWhenThatIsEnough() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
+        ManagedWindow manager = new ManagedWindow(model, compactor);
+        ConversationContext context = TestModels.conversation(model);
+        context.getMessages().add(user("USER-QUESTION", false));
+        context.getMessages().add(assistantCalling("looking", true, "A"));
+        StringBuilder returned = new StringBuilder("{");
+        int pages = 0;
+        do {
+            for (int i = 0; i < 500; i++, pages++) {
+                ai.redouble.nucleo.harness.artifacts.WebPageArtifact page = new ai.redouble.nucleo.harness.artifacts.WebPageArtifact();
+                page.setUrl("https://example.org/a-page-with-a-long-address-to-fill-the-window/" + pages);
+                returned.append(pages == 0 ? "" : ",").append("\"p").append(pages).append("\":{\"@ref\":\"").append(context.getArtifactRegistry().register(page)).append("\"}");
+            }
+            OutgoingMessage<String> results = new OutgoingMessage<>(StringResponseHandler.instance);
+            results.setRole("user");
+            results.addToolResult("A", returned + "}", false);
+            if (context.getMessages().size() == 3) {
+                context.getMessages().removeLast();
+            }
+            context.getMessages().add(results);
+        } while (!manager.needsCompaction(context, manager.estimate(context)));
+        context.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        OutgoingMessage<?> sent = (OutgoingMessage<?>)context.getMessages().getLast();
+        assertEquals(2, sent.getContentBlocks().size(), "fixture: the sent turn holds the result and the artifacts it shows");
+        int held = context.getArtifactRegistry().size();
+        manager.ensureFits(context, manager.estimate(context));
+        assertEquals(List.of(), compactor.levels, "the conversation fits once the artifacts are removed, so no level runs and nothing is summarized");
+        assertEquals(1, sent.getContentBlocks().size(), "the artifacts the turn showed are removed");
+        assertInstanceOf(ToolResultBlock.class, sent.getContentBlocks().getFirst(), "and the result stays as the tool returned it, each artifact by its reference");
+        assertEquals(held, context.getArtifactRegistry().size(), "the registry holds every artifact the text still names");
+        assertFalse(manager.needsCompaction(context, manager.estimate(context)));
+    }
+
+    @Test
+    void theLadderEstimatesOnceAfterTheArtifactsAreRemoved_andOncePerRung() throws Exception {
         ModelSpec model = TestModels.small();
         CountingWindow manager = new CountingWindow(model);
         ConversationContext context = conversationPastTheTrigger(manager);
@@ -683,7 +721,7 @@ public class CompactionContractTest {
         TokenLedger estimate = manager.estimate(context);
         assertEquals(1, manager.estimates);
         manager.ensureFits(context, estimate);
-        assertEquals(1 + 4, manager.estimates, "the caller's estimate serves the first rung; each of the four rungs re-estimates once after compacting");
+        assertEquals(1 + 1 + 4, manager.estimates, "the caller's estimate decides that a compaction is needed; one estimate follows the removal of the artifacts, and each of the four rungs re-estimates once after compacting");
     }
 
     @Test

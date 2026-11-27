@@ -326,9 +326,9 @@ class ContextEstimatorContractTest {
         conversation.addMessage(toolResult("call-1", "{\"page\":{\"@ref\":\"" + ref + "\"}}"));
         PreparedConversation prepared = conversation.render(formatter, false);
         assertEquals(2, prepared.turns().size(), "the artifact is part of the turn that returned it");
-        assertTrue(prepared.turns().getLast().contentBlocks().stream().anyMatch(b -> b instanceof ToolResultBlock tr
-                        && tr.resultJson().contains(ContentProcessor.ARTIFACTS_HEADER) && tr.resultJson().contains("https://example.org/ports")),
-                "shown inside the tool's result, after what the tool returned");
+        assertTrue(prepared.turns().getLast().contentBlocks().get(1) instanceof TextBlock shown
+                        && shown.text().startsWith(ContentProcessor.ARTIFACTS_HEADER) && shown.text().contains("https://example.org/ports"),
+                "shown in a text block of the same turn, after the tool's result");
     }
 
     @Test

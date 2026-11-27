@@ -6,9 +6,9 @@ group `ai.redouble`; a published version is never changed in place.
 ## Unreleased
 
 - **Breaking: a model is shown an artifact in the result that returned it.** The
-  `=== ARTIFACT REGISTRY ===` turn that closed every request is gone. A tool result, and an
-  object in a turn or in the objective, is followed by an `=== ARTIFACTS ===` section with
-  the artifacts it refers to, so what was sent before never changes and a provider's prompt
+  `=== ARTIFACT REGISTRY ===` turn that closed every request is gone. The tool results of a turn, and an
+  object in a turn or in the objective, are followed by an `=== ARTIFACTS ===` section with
+  the artifacts they refer to, in a text block of its own, so what was sent before never changes and a provider's prompt
   cache keeps it. The section is written into the conversation when its turn is first sent
   and saved with it, so an artifact that is returned again with other values is shown with
   them in the later result and the earlier result keeps what it showed. A reference a tool writes into a text of its own shows nothing. The new
@@ -17,8 +17,10 @@ group `ai.redouble`; a published version is never changed in place.
   its text names: after a compaction and before a save,
   `ConversationContext.releaseUnnamedArtifacts` keeps those with everything they contain and
   releases the rest, so a saved conversation no longer stores every artifact it ever
-  touched. A summary is written from a tool result without the artifacts it shows:
-  the summary model reads each artifact's reference alone and keeps the ones it relies on. The artifacts a
+  touched. A compaction begins by removing the artifacts every message shows
+  (`ConversationContext.removeShownArtifacts`) and summarizes only when the conversation is
+  still too long without them; a summary is written from the references and keeps the ones
+  it relies on. The artifacts a
   thinker is handed are listed in its objective (`ThinkerObjective.getArtifacts()`) and
   shown after it. A thinker whose own code put an artifact into its conversation's registry
   to have it shown must hand it over with `AbstractThinker.hand(artifact)`: an artifact

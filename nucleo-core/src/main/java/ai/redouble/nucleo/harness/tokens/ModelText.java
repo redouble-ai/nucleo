@@ -51,28 +51,6 @@ public final class ModelText {
     }
 
     /**
-     * One block as {@link #render(ContentBlock)} reads it, without the artifacts a sent turn
-     * shows in it: a tool's result and a text end where their artifacts begin, so an
-     * artifact appears by its reference alone.
-     */
-    public static String renderWithoutArtifacts(ContentBlock block) {
-        return switch (block) {
-            case ToolResultBlock result -> render(new ToolResultBlock(result.toolUseId(), ContentProcessor.withoutArtifacts(result.resultJson()), result.isError()));
-            case TextBlock text -> ContentProcessor.withoutArtifacts(text.text());
-            default -> render(block);
-        };
-    }
-
-    /**
-     * One message as {@link #render(Message)} reads it, without the artifacts a sent turn
-     * shows in its blocks. This is what a summary is written from: the artifacts are held by
-     * the conversation's registry and are no part of the text that is summarized.
-     */
-    public static String renderWithoutArtifacts(Message message) {
-        return render(message, ModelText::renderWithoutArtifacts);
-    }
-
-    /**
      * The text a model reads for one message: its blocks in order, separated by blank lines,
      * blocks that render to nothing omitted. An incoming message that carries no blocks reads
      * as its text.

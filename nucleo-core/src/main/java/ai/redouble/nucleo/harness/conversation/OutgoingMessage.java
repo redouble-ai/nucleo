@@ -37,6 +37,8 @@ public class OutgoingMessage<T> implements Message, Serializable {
     private Integer requestedOutputTokens;
     private boolean compactable = true;  // Whether this message can be compacted
     private boolean appAuthored = false;  // Application-injected context on the user channel, not a human utterance
+    // The blocks are final as to artifacts: written in when the message was first sent, or removed by a compaction
+    private boolean artifactsSettled = false;
     // A turn a model answered before the conversation was saved: restored without its handler, it is still a turn that asked for a reply
     private boolean answeredBeforeRestore = false;
 
@@ -310,6 +312,7 @@ public class OutgoingMessage<T> implements Message, Serializable {
         copy.requestedOutputTokens = original.requestedOutputTokens;
         copy.compactable = original.compactable;
         copy.appAuthored = original.appAuthored;
+        copy.artifactsSettled = original.artifactsSettled;
         copy.contentBlocks.addAll(blocks);
         return copy;
     }
@@ -362,5 +365,18 @@ public class OutgoingMessage<T> implements Message, Serializable {
     @Override
     public void setAppAuthored(boolean appAuthored) {
         this.appAuthored = appAuthored;
+    }
+
+    /**
+     * Whether this message's blocks are final as to the artifacts it shows: they were written
+     * into it as a text block when it was first sent, or a compaction removed them. A
+     * rendering adds no artifact to such a message, whatever the registry holds.
+     */
+    public boolean isArtifactsSettled() {
+        return artifactsSettled;
+    }
+
+    public void setArtifactsSettled(boolean artifactsSettled) {
+        this.artifactsSettled = artifactsSettled;
     }
 }

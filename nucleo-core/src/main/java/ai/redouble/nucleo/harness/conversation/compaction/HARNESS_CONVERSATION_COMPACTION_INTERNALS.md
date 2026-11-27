@@ -132,9 +132,12 @@ are not its business. Messages opt out
 individually via `Message.setCompactable(false)` - user inputs and final assistant
 answers are marked so by their owners and survive every level verbatim, as the same
 instances. A conversation opts out entirely via
-`ConversationContext.setCompactable(false)`. The artifacts are not its business
-either: every summary prompt shows a message without the artifacts a sent turn shows in it
-(`ModelText.renderWithoutArtifacts`), each artifact by its reference alone, and carries
+`ConversationContext.setCompactable(false)`. No summary is written from an artifact:
+`ensureFits` begins with `ConversationContext.removeShownArtifacts`, which takes the text
+blocks of artifacts out of every message and settles every message so that no rendering
+shows them again, estimates once, and returns without running a level when the conversation
+then fits. The forced compaction (`AbstractThinker.forceCompaction`) removes them the same
+way before its one level. Every summary prompt carries
 `LLMContextCompactor.KEEP_REFERENCES`: keep the reference of each artifact the summary
 relies on. After each level
 `ContextWindowManager` calls `ConversationContext.releaseUnnamedArtifacts`, which rebuilds

@@ -29,6 +29,7 @@ public class MessageSnapshot  {
     private Cacheability cacheability;
     private boolean compactable = true;  // Whether this message can be compacted
     private boolean appAuthored = false;  // Application-injected context on the user channel
+    private boolean artifactsSettled = false;  // The blocks are final as to the artifacts the message shows
     // For OutgoingMessage
     private List<ContentBlockSnapshot> contentBlocks;
     private Integer requestedOutputTokens;
@@ -51,6 +52,7 @@ public class MessageSnapshot  {
         if (message instanceof OutgoingMessage<?> outgoing) {
             snapshot.messageType = "outgoing";
             snapshot.requestedOutputTokens = outgoing.getRequestedOutputTokens();
+            snapshot.artifactsSettled = outgoing.isArtifactsSettled();
             // Convert ContentBlocks to snapshots
             snapshot.contentBlocks = outgoing.getContentBlocks().stream()
                 .map(block -> ContentBlockSnapshot.fromBlock(block, registry))
@@ -90,6 +92,7 @@ public class MessageSnapshot  {
             message.setCacheability(cacheability);
             message.setCompactable(compactable);
             message.setAppAuthored(appAuthored);
+            message.setArtifactsSettled(artifactsSettled);
             message.setRequestedOutputTokens(requestedOutputTokens);
             // Reconstruct content blocks
             if (contentBlocks != null) {
@@ -227,6 +230,12 @@ public class MessageSnapshot  {
     }
     public void setAppAuthored(boolean appAuthored) {
         this.appAuthored = appAuthored;
+    }
+    public boolean isArtifactsSettled() {
+        return artifactsSettled;
+    }
+    public void setArtifactsSettled(boolean artifactsSettled) {
+        this.artifactsSettled = artifactsSettled;
     }
     public List<ContentBlockSnapshot> getContentBlocks() {
         return contentBlocks;

@@ -77,9 +77,10 @@ reference:
 String ref = registry.register(cite);  // Returns "«artifact:link:cite~a7f3b2»"
 ```
 
-**3. The artifact is shown where it arrived.** The result that returned an artifact ends
-with a section showing it under its reference, with long fields shown as summaries, so the
-model reasons over the real content:
+**3. The artifact is shown where it arrived.** The message that carries a tool's result
+carries, after its results, a text block showing each artifact they returned under its
+reference, with long fields shown as summaries, so the model reasons over the real content.
+The result itself stays as the tool returned it:
 
 ```
 === ARTIFACTS ===
@@ -101,8 +102,10 @@ artifact is held, and the model reads it whole with `read_artifacts` when it nee
 **The conversation holds what its text names.** When a conversation is compacted or saved,
 `ConversationContext.releaseUnnamedArtifacts` keeps every artifact whose reference still
 appears in the conversation's text, with everything that artifact contains (a list with all
-its rows), and releases the rest. A summary written by compaction shows no artifact: the
-model reads one it still needs with `read_artifacts`, by the reference the summary kept.
+its rows), and releases the rest. A compaction begins by removing the artifacts every
+message shows, and summarizes the text only when the conversation is still too long without
+them. From then on those messages name their artifacts by reference alone, and so does a
+summary: the model reads an artifact it still needs with `read_artifacts`.
 
 **4. The model selects.** Every agent's answer class extends `ThinkerOutput`, which gives the
 answer an `artifact_refs` list. The model fills it with the references of the artifacts the

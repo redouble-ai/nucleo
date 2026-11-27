@@ -125,7 +125,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         prompt.repeat("-", 50).append("\n");
         for (Message msg : contextWindow) {
             if (!own.contains(msg)) {
-                prompt.append("[").append(msg.getRole()).append("]: ").append(truncate(ModelText.renderWithoutArtifacts(msg), 300)).append("\n");
+                prompt.append("[").append(msg.getRole()).append("]: ").append(truncate(ModelText.render(msg), 300)).append("\n");
             }
         }
         prompt.repeat("-", 50).append("\n\n");
@@ -134,10 +134,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
 
     /**
      * Builds the prompt for one tool result (LIGHT): the call that asked for it, the payload it
-     * returned, and the assistant's next turn when there is one, which shows what mattered.
-     * The artifacts a sent result shows are left out: they are named in the payload by their
-     * references, and the registry holds them.
-     */
+     * returned, and the assistant's next turn when there is one, which shows what mattered.     */
     private String buildToolResultPrompt(StringBuilder base, LLMContextCompactor.ToolResultTask task) {
         LLMContextCompactor.Exchange exchange = task.exchange();
         String toolName = exchange.toolName(task.result().toolUseId());
@@ -151,7 +148,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         }
         base.append(":\n");
         base.repeat("=", 50).append("\n");
-        base.append(ContentProcessor.withoutArtifacts(task.result().resultJson())).append("\n");
+        base.append(task.result().resultJson()).append("\n");
         base.repeat("=", 50).append("\n\n");
         appendAgeInstructions(base, exchange);
         base.append("Instructions:\n");
@@ -179,7 +176,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
                 }
             }
             base.append("[").append(role).append("]: ");
-            base.append(ModelText.renderWithoutArtifacts(msg)).append("\n\n");
+            base.append(ModelText.render(msg)).append("\n\n");
         }
         base.repeat("=", 50).append("\n\n");
         appendAgeInstructions(base, exchange);

@@ -97,8 +97,10 @@ public class ContextWindowManager {
     }
 
     /**
-     * Ensures the conversation fits within acceptable limits, compacting if needed. The ladder
-     * walks LIGHT, MODERATE and AGGRESSIVE as best-effort rungs (a failed summary keeps the
+     * Ensures the conversation fits within acceptable limits, compacting if needed. A
+     * compaction first removes the artifacts every message shows
+     * ({@link ConversationContext#removeShownArtifacts}) and stops there when the conversation
+     * then fits. Otherwise the ladder walks LIGHT, MODERATE and AGGRESSIVE as best-effort rungs (a failed summary keeps the
      * originals and the walk continues), then MAXIMUM, whose failures propagate loudly instead
      * of degrading. Each rung is measured once, by a fresh estimate of the compacted
      * conversation.
@@ -120,7 +122,14 @@ public class ContextWindowManager {
         CompactionLevel[] levels = {
                 CompactionLevel.LIGHT, CompactionLevel.MODERATE, CompactionLevel.AGGRESSIVE, CompactionLevel.MAXIMUM};
         ConversationContext current = context;
-        TokenLedger measured = estimate;
+        // The artifacts go first: the registry holds them, a model reads them by reference,
+        // and no summary is written from them. Often nothing more is needed.
+        current.removeShownArtifacts();
+        TokenLedger measured = estimate(current);
+        if (!needsCompaction(current, measured)) {
+            log.info("Context fits without the artifacts its messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
+            return current;
+        }
         ContextCompactor compactor = newCompactor();
         for (CompactionLevel level : levels) {
             current = compactor.compact(current, level);

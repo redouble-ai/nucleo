@@ -72,73 +72,85 @@ public class ContentProcessor {
 
     /**
      * Processes a list of content blocks for LLM consumption: an object becomes its JSON,
-     * followed by a text block showing the artifacts written in it, and a tool result gains
-     * the artifacts written in it at its end. A tool result that reports an error and every
-     * other block pass through unchanged.
+     * followed by a text block showing the artifacts written in it, and the tool results of
+     * the list are followed by one text block showing the artifacts written in them, each
+     * once. The results themselves, and every other block, pass through unchanged; a result
+     * that reports an error shows no artifact.
      *
-     * @param blocks the blocks to process
+     * @param blocks the blocks of a message whose artifacts are not settled
      * @return list of processed blocks
      */
     public List<ContentBlock> processForLLM(List<ContentBlock> blocks) {
         if (blocks == null || blocks.isEmpty()) {
             return blocks;
         }
-        List<ContentBlock> processed = new ArrayList<>();
-        for (int i = 0; i < blocks.size(); i++) {
-            ContentBlock block = blocks.get(i);
-            if (block instanceof PojoBlock) {
-                JsonBlock written = (JsonBlock)processForLLM(block);
-                processed.add(written);
-                // The artifacts of an object whose turn was sent are the text block that follows it
-                if (i + 1 < blocks.size() && blocks.get(i + 1) instanceof TextBlock next && showsArtifacts(next.text())) {
-                    continue;
-                }
-                String artifacts = show(written.json());
-                if (!artifacts.isEmpty()) {
-                    processed.add(new TextBlock(artifacts));
-                }
-            }
-            else if (block instanceof ToolResultBlock result && !result.isError() && !showsArtifacts(result.resultJson())) {
-                String artifacts = show(result.resultJson());
-                processed.add(artifacts.isEmpty() ? result : new ToolResultBlock(result.toolUseId(), result.resultJson() + artifacts, false));
-            }
-            else {
-                processed.add(block);
-            }
-        }
+        List<ContentBlock> processed = withArtifactsKept(blocks);
+        processed.replaceAll(this::processForLLM);
         return processed;
     }
 
     /**
-     * The blocks of a turn that is being sent, to be kept in place of the given ones: each
-     * block with the artifacts it shows written into the turn, so every later rendering
-     * shows the turn as it was first sent, whatever the registry holds by then. A tool result
-     * is kept with its artifacts at its end, and an object is followed by a text block of
-     * its artifacts. A block that already carries its artifacts, and a block that shows
-     * none, are kept as they are.
+     * The blocks of a message as a model is sent them. A message whose artifacts are settled
+     * ({@link OutgoingMessage#isArtifactsSettled}) is sent as it stands, its objects written
+     * as JSON and nothing added; any other message as {@link #processForLLM(List)} gives it.
+     */
+    public List<ContentBlock> processForLLM(OutgoingMessage<?> message) {
+        if (!message.isArtifactsSettled()) {
+            return processForLLM(message.getContentBlocks());
+        }
+        List<ContentBlock> processed = new ArrayList<>(message.getContentBlocks());
+        processed.replaceAll(this::processForLLM);
+        return processed;
+    }
+
+    /**
+     * The blocks of a turn that is being sent, to be kept in place of the given ones: the
+     * artifacts the turn shows written into it as text blocks of their own, so every later
+     * rendering shows the turn as it was first sent, whatever the registry holds by then. An
+     * object is followed by a text block of its artifacts, and the turn's tool results are
+     * followed, after the last of them, by one text block of the artifacts written in them.
+     * Every given block is kept as it is.
      */
     public List<ContentBlock> withArtifactsKept(List<ContentBlock> blocks) {
         List<ContentBlock> kept = new ArrayList<>();
-        for (int i = 0; i < blocks.size(); i++) {
-            ContentBlock block = blocks.get(i);
+        Map<String, Artifact> returned = new LinkedHashMap<>();
+        int afterResults = 0;
+        for (ContentBlock block : blocks) {
             kept.add(block);
             if (block instanceof PojoBlock) {
-                if (i + 1 < blocks.size() && blocks.get(i + 1) instanceof TextBlock next && showsArtifacts(next.text())) {
-                    continue;
-                }
                 String artifacts = show(((JsonBlock)processForLLM(block)).json());
                 if (!artifacts.isEmpty()) {
                     kept.add(new TextBlock(artifacts));
                 }
             }
-            else if (block instanceof ToolResultBlock result && !result.isError() && !showsArtifacts(result.resultJson())) {
-                String artifacts = show(result.resultJson());
-                if (!artifacts.isEmpty()) {
-                    kept.set(kept.size() - 1, new ToolResultBlock(result.toolUseId(), result.resultJson() + artifacts, false));
+            else if (block instanceof ToolResultBlock result) {
+                afterResults = kept.size();
+                if (!result.isError()) {
+                    for (Artifact artifact : writtenAsFields(result.resultJson(), context.getArtifactRegistry())) {
+                        returned.putIfAbsent(ArtifactRegistry.normalizeToKey(artifact.getArtifactRef()), artifact);
+                    }
                 }
             }
         }
+        if (!returned.isEmpty()) {
+            returned.forEach(shown::putIfAbsent);
+            kept.add(afterResults, new TextBlock(showArtifacts(new ArrayList<>(returned.values()))));
+        }
         return kept;
+    }
+
+    /**
+     * The given blocks without the artifacts a sent turn shows: every text block written by
+     * {@link #withArtifactsKept} is left out, and every other block is kept as it is.
+     */
+    public static List<ContentBlock> withoutShownArtifacts(List<ContentBlock> blocks) {
+        List<ContentBlock> without = new ArrayList<>();
+        for (ContentBlock block : blocks) {
+            if (!(block instanceof TextBlock text && text.text().startsWith(ARTIFACTS_HEADER))) {
+                without.add(block);
+            }
+        }
+        return without;
     }
 
     /**
@@ -150,32 +162,6 @@ public class ContentProcessor {
         return block instanceof PojoBlock ? show(((JsonBlock)processForLLM(block)).json()) : "";
     }
 
-    /**
-     * Whether a text already carries the artifacts it shows. The header holds line breaks,
-     * which the JSON a tool's result or an object is written as never does, so the header in
-     * a text was put there by a turn that was sent.
-     */
-    public static boolean showsArtifacts(String text) {
-        return text != null && text.contains(ARTIFACTS_HEADER);
-    }
-
-    /**
-     * A tool's result with the artifacts it shows: the result as it is when its turn was
-     * sent and it carries them already, and otherwise the result followed by the artifacts
-     * written in it as the registry holds them now.
-     */
-    public static String withArtifacts(String resultJson, ArtifactRegistry registry) {
-        return showsArtifacts(resultJson) ? resultJson : resultJson + showArtifacts(writtenAsFields(resultJson, registry));
-    }
-
-    /**
-     * A text without the artifacts it shows: what stands before {@link #ARTIFACTS_HEADER},
-     * where the artifacts are named by their references alone. A text that shows none is
-     * returned as it is.
-     */
-    public static String withoutArtifacts(String text) {
-        return showsArtifacts(text) ? text.substring(0, text.indexOf(ARTIFACTS_HEADER)) : text;
-    }
 
     /**
      * Builds text content from processed blocks, applying the given formatter.

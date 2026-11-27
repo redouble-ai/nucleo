@@ -53,8 +53,10 @@ public class LLMContextCompactor implements ContextCompactor {
     private static final Logger log = LoggerFactory.getLogger(LLMContextCompactor.class);
     /**
      * What every summary prompt says about artifact references. The artifacts are held by
-     * the conversation's registry and are no part of the text that is summarized: a summary
-     * is written from the references alone. After a compaction the registry keeps only the
+     * the conversation's registry and are no part of the text that is summarized: a
+     * compaction begins by removing the artifacts every message shows
+     * ({@code ConversationContext.removeShownArtifacts}), so a summary is written from the
+     * references alone. After a compaction the registry keeps only the
      * artifacts the text still names, so the references a summary keeps decide what a model
      * can read again.
      */
@@ -483,7 +485,7 @@ public class LLMContextCompactor implements ContextCompactor {
         prompt.repeat("=", 50).append("\n");
         for (Message msg : messages) {
             prompt.append("[").append(msg.getRole()).append("]: ");
-            String content = ModelText.renderWithoutArtifacts(msg);
+            String content = ModelText.render(msg);
             if (content.length() > 500) {
                 content = content.substring(0, 500) + "...";
             }
@@ -504,7 +506,7 @@ public class LLMContextCompactor implements ContextCompactor {
         prompt.append("Summarize this latest exchange concisely, preserving key findings.\n");
         prompt.append(KEEP_REFERENCES).append("\n\n");
         for (Message msg : anchor.all()) {
-            prompt.append("[").append(msg.getRole()).append("]: ").append(ModelText.renderWithoutArtifacts(msg)).append("\n\n");
+            prompt.append("[").append(msg.getRole()).append("]: ").append(ModelText.render(msg)).append("\n\n");
         }
         prompt.append("Provide a brief summary:");
         return prompt.toString();

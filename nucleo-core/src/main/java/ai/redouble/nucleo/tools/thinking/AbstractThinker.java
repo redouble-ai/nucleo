@@ -1154,6 +1154,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
         // Use aggressive compaction directly
         ContextCompactor compactor = new LLMContextCompactor(this);
+        // as every compaction begins: the artifacts the messages show are removed first
+        conversation.removeShownArtifacts();
         ConversationContext compacted = compactor.compact(conversation, CompactionLevel.AGGRESSIVE);
         int afterTokens = accountingSpec.estimate(compacted).inputTokens();
         log.info("Forced compaction: {} -> {} tokens (saved {})",
