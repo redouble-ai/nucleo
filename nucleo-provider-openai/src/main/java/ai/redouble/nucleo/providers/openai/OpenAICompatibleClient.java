@@ -116,11 +116,7 @@ public class OpenAICompatibleClient extends AbstractOpenAIChatClient {
      * limiter updates.
      */
     void captureEnvelope(LLMResponse<?> response, HttpReply reply) {
-        Map<String, String> headers = new LinkedHashMap<>();
-        for (Header header : reply.headers()) {
-            headers.putIfAbsent(header.getName().toLowerCase(Locale.ROOT), header.getValue());
-        }
-        recordEnvelope(response, headers);
+        recordEnvelope(response, OpenAIDialectEndpoint.headersOf(reply));
     }
 
     @Override

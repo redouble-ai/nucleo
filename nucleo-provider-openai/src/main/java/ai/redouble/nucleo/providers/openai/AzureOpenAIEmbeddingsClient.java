@@ -12,6 +12,7 @@ import ai.redouble.nucleo.secrets.*;
 import org.slf4j.*;
 
 import java.io.*;
+import java.util.*;
 
 /**
  * Azure OpenAI embeddings client with rate limiting support.
@@ -52,6 +53,12 @@ public class AzureOpenAIEmbeddingsClient extends AbstractEmbeddingsClient {
         OpenAICompatibleEmbeddingsClient delegate = new OpenAICompatibleEmbeddingsClient(endpoint,
                 "/openai/deployments/text-embedding-3-small/embeddings?api-version=2023-05-15", getModel());
         return delegate.doCalculateEmbedding(input, purpose);
+    }
+
+    /** {@inheritDoc} Azure answers with the dialect's envelope: the request id and the {@code x-ratelimit-*} family. */
+    @Override
+    protected void recordEnvelope(EmbeddingsResponse response, Map<String, String> headers) {
+        OpenAIDialectEndpoint.recordEnvelope(response, getModel().getId(), headers);
     }
 
     @Override

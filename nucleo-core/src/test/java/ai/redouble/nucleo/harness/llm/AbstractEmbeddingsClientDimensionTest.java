@@ -12,6 +12,7 @@ import ai.redouble.nucleo.harness.models.*;
 import org.junit.jupiter.api.*;
 
 import java.io.*;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -107,5 +108,28 @@ class AbstractEmbeddingsClientDimensionTest {
         EmbeddingsResponse response = client.embed("t", EmbeddingPurpose.QUERY);
         assertNull(response.getUsage(), "no usage record from the provider, no ledger on the response, so nothing downstream bills the call at zero");
         assertTrue(response.isSuccessful(), "the vector is still the answer");
+    }
+
+    @Test
+    void theResponseCarriesTheHeadersItsClientHandsOver() throws IOException, InterruptedException {
+        FixedVectorClient client = new FixedVectorClient(new float[]{3f, 4f, 0f, 0f}) {
+            @Override
+            protected RawEmbedding doCalculateEmbedding(String input, EmbeddingPurpose purpose) {
+                return new RawEmbedding(new float[]{3f, 4f, 0f, 0f}, 7, Map.of("x-served-by", "a"));
+            }
+        };
+        client.setModel(spec(4));
+        EmbeddingsResponse response = client.embed("t", EmbeddingPurpose.QUERY);
+        assertEquals(Map.of("x-served-by", "a"), response.getProviderHeaders());
+        assertNull(response.getRateLimitInfo(), "the base client reads no header family of its own");
+    }
+
+    @Test
+    void aClientThatHandsOverNoHeadersLeavesTheResponseWithoutThem() throws IOException, InterruptedException {
+        FixedVectorClient client = new FixedVectorClient(new float[]{3f, 4f, 0f, 0f});
+        client.setModel(spec(4));
+        EmbeddingsResponse response = client.embed("t", EmbeddingPurpose.QUERY);
+        assertNull(response.getProviderHeaders());
+        assertNull(response.getRateLimitInfo());
     }
 }

@@ -207,8 +207,7 @@ public final class CatalogPing {
                 throw new UncorrectableRuntimeLLMException("Provider '" + spec.getProviderKey()
                         + "' built " + client.getClass().getSimpleName() + " for embeddings entry " + spec.getId());
             }
-            embeddings.calculateEmbedding("ping", EmbeddingPurpose.QUERY);
-            outcome.setStatus(ProbeOutcome.Status.OK);
+            harvest(outcome, embeddings.embed("ping", EmbeddingPurpose.QUERY));
             return;
         }
         if (!(client instanceof DecisionClient decision)) {

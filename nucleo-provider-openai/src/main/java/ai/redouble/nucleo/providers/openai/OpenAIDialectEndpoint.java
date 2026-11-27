@@ -6,11 +6,15 @@
 
 package ai.redouble.nucleo.providers.openai;
 
+import ai.redouble.nucleo.harness.admission.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.errors.http.*;
+import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.http.*;
 import org.apache.hc.client5.http.classic.methods.*;
 import org.apache.hc.core5.http.*;
+
+import java.util.*;
 
 /**
  * An endpoint that speaks the Chat Completions dialect, over the framework's own HTTP
@@ -93,6 +97,37 @@ final class OpenAIDialectEndpoint extends AbstractApiClient {
     @Override
     protected HttpReply postForReply(String endpoint, String jsonBody) throws LLMReadableCheckedException {
         return super.postForReply(endpoint, jsonBody);
+    }
+
+    /** A reply's headers flattened for a response: lowercase names and the first value of each. */
+    static Map<String, String> headersOf(HttpReply reply) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        for (Header header : reply.headers()) {
+            headers.putIfAbsent(header.getName().toLowerCase(Locale.ROOT), header.getValue());
+        }
+        return headers;
+    }
+
+    /**
+     * Records the provider envelope of the dialect on a response, chat or embeddings: every
+     * header verbatim, the provider's request id, and the account's live per-model rate limits
+     * from the {@code x-ratelimit-*} family when the endpoint states a limit.
+     *
+     * @param response the response of the call
+     * @param modelId the catalog id the limits are recorded under
+     * @param headers the response headers, lowercase names and the first value of each
+     */
+    static void recordEnvelope(LLMResponse<?> response, String modelId, Map<String, String> headers) {
+        response.setProviderHeaders(headers);
+        response.setProviderRequestId(headers.get("x-request-id"));
+        Integer tokensLimit = RateLimitInfo.parseIntOrNull(headers.get("x-ratelimit-limit-tokens"));
+        Integer tokensRemaining = RateLimitInfo.parseIntOrNull(headers.get("x-ratelimit-remaining-tokens"));
+        Integer requestsLimit = RateLimitInfo.parseIntOrNull(headers.get("x-ratelimit-limit-requests"));
+        Integer requestsRemaining = RateLimitInfo.parseIntOrNull(headers.get("x-ratelimit-remaining-requests"));
+        if (tokensLimit != null || requestsLimit != null) {
+            response.setRateLimitInfo(new RateLimitInfo(modelId,
+                    tokensLimit, tokensRemaining, null, requestsLimit, requestsRemaining, null, false));
+        }
     }
 
     /** A GET answered as text, for the listing. */

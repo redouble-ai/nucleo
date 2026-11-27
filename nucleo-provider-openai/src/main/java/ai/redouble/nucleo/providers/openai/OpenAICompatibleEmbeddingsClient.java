@@ -12,11 +12,13 @@ import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.harness.schema.*;
+import ai.redouble.nucleo.http.*;
 import ai.redouble.nucleo.secrets.*;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
 
 import java.io.*;
+import java.util.*;
 
 /**
  * The embeddings half of the OpenAI dialect over the framework's own HTTP client, for
@@ -77,15 +79,21 @@ public class OpenAICompatibleEmbeddingsClient extends AbstractEmbeddingsClient {
         body.put("model", model.getWireModelId());
         body.put("input", input);
         body.put("dimensions", EmbeddingsClient.DIMENSIONS);
-        String responseJson;
+        HttpReply reply;
         try {
-            responseJson = endpoint().postForReply(path, body.toString()).body();
+            reply = endpoint().postForReply(path, body.toString());
         }
         catch (LLMReadableCheckedException e) {
             // The template classifies an IOException by walking its causes; the typed failure is the cause
             throw new IOException(OpenAIDialectFailures.describe(e, OpenAICompatibleClient.SERVICE_NAME, model.getId()), e);
         }
-        return new RawEmbedding(parseEmbedding(responseJson), parseBilledInput(responseJson));
+        return new RawEmbedding(parseEmbedding(reply.body()), parseBilledInput(reply.body()), OpenAIDialectEndpoint.headersOf(reply));
+    }
+
+    /** {@inheritDoc} The dialect's envelope: the request id and the {@code x-ratelimit-*} family, as its chat clients read them. */
+    @Override
+    protected void recordEnvelope(EmbeddingsResponse response, Map<String, String> headers) {
+        OpenAIDialectEndpoint.recordEnvelope(response, model.getId(), headers);
     }
 
     /**

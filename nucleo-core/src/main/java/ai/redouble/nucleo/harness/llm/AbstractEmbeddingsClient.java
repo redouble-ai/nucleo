@@ -16,6 +16,7 @@ import ai.redouble.nucleo.harness.tokens.*;
 import java.io.*;
 import java.net.*;
 import java.time.*;
+import java.util.*;
 
 /**
  * Abstract base class for embeddings client implementations.
@@ -31,9 +32,17 @@ public abstract class AbstractEmbeddingsClient extends AbstractRateLimitedClient
 
     /**
      * What one provider call returned: the vector at the provider's native width and the
-     * input tokens the provider says it billed, null where the provider reports none.
+     * input tokens the provider says it billed, null where the provider reports none. The
+     * headers are the response headers of the call, lowercase names and the first value of
+     * each, null from a client that has none to hand over.
      */
-    public record RawEmbedding(float[] vector, Integer inputTokens) {}
+    public record RawEmbedding(float[] vector, Integer inputTokens, Map<String, String> headers) {
+
+        /** A call whose client hands over no response headers. */
+        public RawEmbedding(float[] vector, Integer inputTokens) {
+            this(vector, inputTokens, null);
+        }
+    }
 
     /**
      * Embeds with rate limiting. Template method that handles rate limiting, records the
@@ -116,9 +125,24 @@ public abstract class AbstractEmbeddingsClient extends AbstractRateLimitedClient
         if (raw.inputTokens() != null) {
             response.setUsage(new DefaultTokenLedger(model, raw.inputTokens(), null, null, 0));
         }
+        if (raw.headers() != null) {
+            recordEnvelope(response, raw.headers());
+        }
         response.setEndTime(Instant.now());
         response.setSuccessful(true);
         return response;
+    }
+
+    /**
+     * Records on the response what the provider's response headers say. This records the
+     * headers verbatim; a client overrides it to also read its provider's own header family,
+     * the stated rate limits among them, onto the response.
+     *
+     * @param response the response of the call that just succeeded
+     * @param headers the response headers, lowercase names and the first value of each
+     */
+    protected void recordEnvelope(EmbeddingsResponse response, Map<String, String> headers) {
+        response.setProviderHeaders(headers);
     }
 
     /**

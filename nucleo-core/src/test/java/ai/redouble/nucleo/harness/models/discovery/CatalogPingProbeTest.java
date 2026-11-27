@@ -18,6 +18,7 @@ import ai.redouble.nucleo.harness.models.*;
 import org.junit.jupiter.api.*;
 
 import java.time.*;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -71,6 +72,9 @@ class CatalogPingProbeTest {
             }
             EmbeddingsResponse response = new EmbeddingsResponse(model, purpose);
             response.setVector(new float[] {0.1f, 0.2f});
+            response.setProviderHeaders(Map.of("x-ratelimit-limit-tokens", "120000"));
+            response.setRateLimitInfo(new RateLimitInfo(model.getId(), 120000, 119999, null, 720, 719, null, false));
+            response.setSuccessful(true);
             return response;
         }
 
@@ -133,6 +137,9 @@ class CatalogPingProbeTest {
         ProbeOutcome outcome = CatalogPing.ping(new StubProvider(embeddings), spec);
         assertEquals(ProbeOutcome.Status.OK, outcome.getStatus(), "one embedding of one word, answered");
         assertEquals(1, embeddings.calls);
+        assertEquals(120000L, outcome.getObservedTokensLimit(), "the limits the response states are recorded, as a chat ping's are");
+        assertEquals(720L, outcome.getObservedRequestsLimit());
+        assertEquals(Map.of("x-ratelimit-limit-tokens", "120000"), outcome.getHeaders(), "and its headers verbatim");
         StubEmbeddings slow = new StubEmbeddings(spec, true);
         ProbeOutcome late = CatalogPing.ping(new StubProvider(slow), spec, Duration.ofSeconds(1));
         assertEquals(ProbeOutcome.Status.FAILED, late.getStatus());

@@ -63,16 +63,7 @@ public abstract class AbstractOpenAIChatClient extends AbstractLLMClient<ObjectN
      * when the endpoint sends them, feeding the pre-emptive limiter updates.
      */
     protected void recordEnvelope(LLMResponse<?> response, Map<String, String> headers) {
-        response.setProviderHeaders(headers);
-        response.setProviderRequestId(headers.get("x-request-id"));
-        Integer tokensLimit = RateLimitInfo.parseIntOrNull(headers.get("x-ratelimit-limit-tokens"));
-        Integer tokensRemaining = RateLimitInfo.parseIntOrNull(headers.get("x-ratelimit-remaining-tokens"));
-        Integer requestsLimit = RateLimitInfo.parseIntOrNull(headers.get("x-ratelimit-limit-requests"));
-        Integer requestsRemaining = RateLimitInfo.parseIntOrNull(headers.get("x-ratelimit-remaining-requests"));
-        if (tokensLimit != null || requestsLimit != null) {
-            response.setRateLimitInfo(new RateLimitInfo(getModel().getId(),
-                    tokensLimit, tokensRemaining, null, requestsLimit, requestsRemaining, null, false));
-        }
+        OpenAIDialectEndpoint.recordEnvelope(response, getModel().getId(), headers);
     }
 
     @Override

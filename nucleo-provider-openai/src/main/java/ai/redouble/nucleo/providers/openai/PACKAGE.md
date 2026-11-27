@@ -60,7 +60,11 @@ embeddings. The library ships a small
 catalog of OpenAI entries with the public facts and OpenAI's tier-1 limits, used when the
 deployment has no `models.json` of its own. OpenAI lists no rate limits; each response
 carries the account's limits in its `x-ratelimit-*` headers, and the discovery's one call per
-model writes them into the catalog.
+model writes them into the catalog. An embeddings call through `OpenAICompatibleEmbeddingsClient`
+or `AzureOpenAIEmbeddingsClient` reports them the same way: its `EmbeddingsResponse` carries the
+response headers under `getProviderHeaders()` and, when the endpoint states a limit, the limits
+under `getRateLimitInfo()`, so an embeddings entry's `tpm` and `rpm` are measured as a chat
+entry's are.
 
 **Prompt caching.** A model whose catalog entry states `cache_breakpoints` is one that
 takes cache breakpoints, GPT-5.6 and later, on OpenAI and on Azure AI Foundry alike; the
