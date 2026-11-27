@@ -187,37 +187,75 @@ public class LLMContextCompactor implements ContextCompactor {
     private List<Message> compactLight(List<Message> messages, List<Exchange> exchanges) {
         List<CompactionTask> tasks = new ArrayList<>();
         for (Exchange exchange : exchanges.subList(0, exchanges.size() - 1)) {
-            if (!exchange.compactable()) {
-                continue;
-            }
-            for (Message follower : exchange.followers) {
-                if (follower instanceof OutgoingMessage<?> outgoing) {
-                    for (ContentBlock block : outgoing.getContentBlocks()) {
-                        if (block instanceof ToolResultBlock result) {
-                            tasks.add(new ToolResultTask(exchange, outgoing, result));
-                        }
-                    }
-                }
+            if (exchange.compactable()) {
+                tasks.addAll(toolResultTasks(exchange));
             }
         }
         if (tasks.isEmpty()) {
             log.debug("No compactable tool results to compact in LIGHT mode");
             return new ArrayList<>(messages);
         }
+        Map<Message, Message> rebuilt = withResultsSummarized(tasks, messages);
+        List<Message> compacted = new ArrayList<>(messages.size());
+        for (Message message : messages) {
+            Message summarized = rebuilt.get(message);
+            compacted.add(summarized != null ? summarized : message);
+        }
+        return compacted;
+    }
+
+    /** One task per tool result the exchange's outgoing turns carry, in conversation order. */
+    private static List<CompactionTask> toolResultTasks(Exchange exchange) {
+        List<CompactionTask> tasks = new ArrayList<>();
+        for (Message follower : exchange.followers) {
+            if (follower instanceof OutgoingMessage<?> outgoing) {
+                for (ContentBlock block : outgoing.getContentBlocks()) {
+                    if (block instanceof ToolResultBlock result) {
+                        tasks.add(new ToolResultTask(exchange, outgoing, result));
+                    }
+                }
+            }
+        }
+        return tasks;
+    }
+
+    /**
+     * Summarizes each tool result on its own, in parallel, and answers each message that
+     * carried one as a copy whose results hold their summaries in place of their payloads.
+     * A message that carried none is not in the answer.
+     */
+    private Map<Message, Message> withResultsSummarized(List<CompactionTask> tasks, List<Message> messages) {
         Map<CompactionTask, String> summaries = runSummaries(tasks, messages);
-        Map<Message, List<ContentBlock>> rebuilt = new IdentityHashMap<>();
+        Map<Message, List<ContentBlock>> blocksOf = new IdentityHashMap<>();
         for (Map.Entry<CompactionTask, String> entry : summaries.entrySet()) {
             ToolResultTask task = (ToolResultTask)entry.getKey();
-            List<ContentBlock> blocks = rebuilt.computeIfAbsent(task.message(), m -> new ArrayList<>(task.message().getContentBlocks()));
+            List<ContentBlock> blocks = blocksOf.computeIfAbsent(task.message(), m -> new ArrayList<>(task.message().getContentBlocks()));
             int at = blocks.indexOf(task.result());
             blocks.set(at, new ToolResultBlock(task.result().toolUseId(), entry.getValue(), task.result().isError()));
         }
-        List<Message> compacted = new ArrayList<>(messages.size());
-        for (Message message : messages) {
-            List<ContentBlock> blocks = rebuilt.get(message);
-            compacted.add(blocks != null ? OutgoingMessage.copyWithBlocks((OutgoingMessage<?>)message, blocks) : message);
+        Map<Message, Message> rebuilt = new IdentityHashMap<>();
+        for (Map.Entry<Message, List<ContentBlock>> entry : blocksOf.entrySet()) {
+            rebuilt.put(entry.getKey(), OutgoingMessage.copyWithBlocks((OutgoingMessage<?>)entry.getKey(), entry.getValue()));
         }
-        return compacted;
+        return rebuilt;
+    }
+
+    /**
+     * The exchange with each of its tool results summarized on its own. The exchange a level
+     * summarizes as a whole is first reduced this way when no earlier level has reached it:
+     * its results arrive as their tools returned them, each with its artifacts, and together
+     * they can exceed the window of the model that summarizes, where one result is the
+     * smallest thing there is to summarize.
+     */
+    private Exchange resultByResult(Exchange exchange, List<Message> messages) {
+        Map<Message, Message> rebuilt = withResultsSummarized(toolResultTasks(exchange), messages);
+        Exchange reduced = new Exchange(exchange.assistant, exchange.startIdx);
+        reduced.ageWeight = exchange.ageWeight;
+        for (Message follower : exchange.followers) {
+            Message summarized = rebuilt.get(follower);
+            reduced.followers.add(summarized != null ? summarized : follower);
+        }
+        return reduced;
     }
 
     /**
@@ -271,7 +309,9 @@ public class LLMContextCompactor implements ContextCompactor {
      * AGGRESSIVE: every compactable exchange before the anchor collapses into one summary of
      * the whole history; non-compactable messages stay verbatim in order ahead of it. The anchor
      * exchange is summarized on its own, call and results together, when it may be compacted and
-     * the turns that answer it carry tool results; otherwise it stays as it is.
+     * the turns that answer it carry tool results; otherwise it stays as it is. Its results are
+     * summarized one by one first, each in a call of its own, and the exchange's summary is
+     * written from those ({@link #resultByResult}).
      */
     private List<Message> compactAggressive(List<Message> messages, List<Exchange> exchanges) throws Exception {
         Exchange anchor = exchanges.getLast();
@@ -306,7 +346,8 @@ public class LLMContextCompactor implements ContextCompactor {
             compacted.add(summaryMsg);
         }
         if (anchor.compactable() && anchor.carriesToolResults()) {
-            String recent = summarize(buildRecentExchangePrompt(anchor), CompactionType.RECENT_EXCHANGE);
+            // LIGHT never reaches the anchor, so its results are still whole: one by one first
+            String recent = summarize(buildRecentExchangePrompt(resultByResult(anchor, messages)), CompactionType.RECENT_EXCHANGE);
             // this message replaces the turn about to be answered, so it asks for the same
             // answer: the handler and the output budget of the turn it stands in for
             OutgoingMessage<?> recentMsg = anchor.followers.getLast() instanceof OutgoingMessage<?> replaced ? askingLike(replaced) : new OutgoingMessage<String>();

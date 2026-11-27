@@ -101,7 +101,10 @@ orphan on either side is a compactor bug, thrown as `IllegalStateException` nami
   messages verbatim ahead of it. The anchor is summarized on its own as the trailing
   `[Recent exchange]` message when it may be compacted and any turn answering it carries a
   tool result, a legend or announcement after the results included; otherwise, a plain
-  answer or a pinned exchange, it stays as it is.
+  answer or a pinned exchange, it stays as it is. The anchor's results are summarized one
+  by one first, each in a call of its own, and its summary is written from those: no
+  lighter level reaches the anchor, so its results are whole, each with its artifacts, and
+  together they can exceed the window of the model that summarizes.
 
 A conversation of fewer than three messages, or one whose newest exchange has no outgoing
 turn to anchor on, is returned as it is at every level. The summary model gets its bearings
