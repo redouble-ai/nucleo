@@ -32,7 +32,7 @@ the call books, the declared answer plus the depth's thinking budget clamped at 
 ceiling, resolved from the seat's declarations the first time it is read, so an estimate of
 the input alone asks nothing of them; `cost()` prices every input token at the full rate and is
 the ceiling the call can reach; `inputByPart()` says how the input splits across the
-`ContextPart`s (objective, tool definitions, messages, artifact registry), which is what an
+`ContextPart`s (objective, tool definitions, messages), which is what an
 overflow refusal names. On a reported usage, `cost()` is priced on what was reported, a floor
 when a cache facet is missing, and `inputByPart()` refuses. `meteredTokens()` is what the
 model's per-minute limit counts for the call, input plus output by default; which tokens a
@@ -66,7 +66,8 @@ involved, which is what lets the reservation run before any client is acquired.
 A `ContextEstimator` renders the conversation exactly as the provider's client will send it
 (`ConversationContext.render`, the pure rendering the client's own preparation also uses,
 with the provider's formatter) and counts that rendering: the system text, every tool
-definition, every turn with the reply instructions after it, the registry section. A reply
+definition, every turn with the reply instructions after it; a tool result counts with the
+artifacts it shows, and an artifact no turn refers to counts nothing. A reply
 format is defined once, in the system text, so it counts once, under the objective, however
 many turns ask for it. Whether the model's native thinking is on changes that definition, so
 the estimate renders with the same decision the client will make, from the depth the
@@ -128,8 +129,8 @@ content, which is the short placeholder for logs and persistence.
 | `ContextEstimator` | What a conversation will cost a model before the call |
 | `AbstractContextEstimator` | The walk over the rendered conversation, with `countBlock` for a provider to override |
 | `DefaultContextEstimator` | The walk with the generic formatter and the neutral counter |
-| `ContextPart` | Objective, the palette's tool definitions, messages, artifact registry |
-| `TurnPlace` | Where a block sits, user turn, earlier or newest assistant turn, for billing rules that depend on the turn; the registry section is never walked as a turn |
+| `ContextPart` | Objective, the palette's tool definitions, messages |
+| `TurnPlace` | Where a block sits, user turn, earlier or newest assistant turn, for billing rules that depend on the turn |
 | `TokenCounter` | The density of a tokenizer: text, images, files |
 | `TiktokenCounter` | A tiktoken encoding times a density, with the generic image and PDF rules; a provider's counter overrides the image rule |
 | `CharBasedTokenCounter` | Characters over four, for a provider with no known tokenizer |

@@ -100,8 +100,9 @@ separately. That distinction is the whole contract, made once, here:
   same blocks into its tools parameter - both halves in one class. Every token count of
   a definition measures `renderText`, so the estimate and the text-fallback wire cannot
   diverge.
-- **The artifact registry is data, not instruction** - it derives from tool results - so
-  it rides a trailing user turn, never system.
+- **An artifact is shown in the turn that refers to it** - inside the tool result that
+  returned it, or after the object that holds it - so no turn is appended and the sent
+  prefix never changes.
 - **`cacheMainObjective` rides the prepared conversation** as `cacheSystem` and decides
   whether the system content is marked cacheable on providers with explicit cache
   control. The flag decides; the mere existence of system content does not.
@@ -374,7 +375,7 @@ String json = NucleoJsonSerializer.writeSummarizedWithRefs(result, registry);
 ```
 
 A long `@LLMSummarizable` field is shown as its summary where the artifact itself is shown,
-in the registry dump below. A model's summaries are made before the conversation is sent:
+in the artifacts section below. A model's summaries are made before the conversation is sent:
 the `LLMCall` constructor calls `ConversationContext.summarizeArtifacts` with an
 `LLMSummarizer`, on the thread of the thinker or doer that builds the call
 ([Inside the serializer](../schema/SERIALIZER.md)).
@@ -386,23 +387,27 @@ the `LLMCall` constructor calls `ConversationContext.summarizeArtifacts` with an
 Example: «artifact:link:cite~a1b2c3»
 ```
 
-### Registry Dump
+### Artifacts Section
 
-`ContentProcessor.buildArtifactRegistrySection()` appends all artifacts as the final user message, using `NucleoJsonSerializer.writeSummarized()` for each artifact:
+`ContentProcessor.processForLLM(List)` shows artifacts where they are referred to. After a `PojoBlock` it adds a text block, and to a non-error `ToolResultBlock` it appends, the artifacts written as `{"@ref": ...}` fields in that JSON (`ContentProcessor.writtenAsFields`), each through `NucleoJsonSerializer.writeSummarized()` (`ContentProcessor.showArtifacts`):
 
 ```
-=== ARTIFACT REGISTRY ===
-Long text fields show summaries with original length. Use get_artifact_field(ref, fieldName) for full content.
-Use search_artifact_content(query) to search across all artifact text.
+=== ARTIFACTS ===
+A long field shows a summary, marked [SUMMARY: N chars], in place of its N characters; get_artifact_field(ref, fieldName) reads it whole.
+
+--- «artifact:link:cite~a1b2c3» ---
+{ ... }
 ```
 
-LLM sees both the reference in context AND the summarized data in the registry. It reasons about data but can't corrupt it.
+The stored tool result is never changed: the section is added on every render, from the registry. A reference inside a string value is no `@ref` field and shows nothing. LLM sees both the reference and the summarized data, in one place. It reasons about data but can't corrupt it.
+
+`ConversationContext.namedReferences()` renders the head and every message to text and collects the references in it; `releaseUnnamedArtifacts()` hands them to `ArtifactRegistry.retain`, which re-registers the named artifacts (and so everything they contain) into an emptied registry. It runs after each compaction level and before a snapshot is taken.
 
 **Summary format**: `[SUMMARY: 2847 chars] This comprehensive study examines...`
 
 The length prefix signals substantial content exists. LLM can call tools when it needs more detail.
 
-**Reachable artifacts stay bounded**: the dump iterates `getAllArtifacts()`, which excludes the reachable tier - iterands of registered `ListArtifact`s, artifacts nested in registered artifacts' fields, and worker conveyances. A 200-iterand list contributes one digest entry (`iterand_type`, `count`, head sample), not 200 entries. Reachable artifacts remain resolvable by ref (`get()`) and searchable (`getAllArtifactsIncludingReachable()`); on persistence list iterands ride inside their list's full-form JSON and are rehydrated one by one via `ArtifactListDeserializer` (type from each iterand's own ref alias; an unresolvable iterand type fails the read rather than silently shortening the list).
+**Reachable artifacts stay bounded**: a section shows the artifacts its result refers to and not the reachable tier under them - iterands of registered `ListArtifact`s, artifacts nested in registered artifacts' fields, and worker conveyances. A 200-iterand list contributes one digest entry (`iterand_type`, `count`, head sample), not 200 entries. Reachable artifacts remain resolvable by ref (`get()`) and searchable (`getAllArtifactsIncludingReachable()`); on persistence list iterands ride inside their list's full-form JSON and are rehydrated one by one via `ArtifactListDeserializer` (type from each iterand's own ref alias; an unresolvable iterand type fails the read rather than silently shortening the list).
 
 ---
 
@@ -416,9 +421,8 @@ rendering the conversation exactly as its client will send it and counting that 
 ([Tokens](../tokens/PACKAGE.md)). The rendering is `render(formatter, thinkingActive)`: the
 same pipeline `prepareMessagesForLLM` runs, PojoBlocks lowered through
 `ContentProcessor.processForLLM`, each reply format defined once in the system content, the
-handler's reply instructions after every turn that asks for a reply, the registry section from `buildArtifactRegistrySection`
-(the `registrySection` component of the result, null when the conversation holds no artifacts,
-otherwise also the last turn), with one difference: it commits
+handler's reply instructions after every turn that asks for a reply, each artifact shown in
+the turn that refers to it, with one difference: it commits
 nothing. The legend and the definitions of tools declared since the last render are rendered
 where the next real render will place them, in the head of an unfrozen conversation and as
 blocks of the turn about to be sent in a frozen one (a copy of that turn, the live message
@@ -569,7 +573,7 @@ rather than pretending with a no-op or an empty result.
 | Survives | Needs Rehydration |
 |----------|-------------------|
 | Message history | ResponseHandler (transient) |
-| Artifact registry | ModelBinding (re-minted by the next job's requirements) |
+| Artifacts the text names | ModelBinding (re-minted by the next job's requirements) |
 | Main objective (keyed slots, in order) | |
 | Artifact summaries (per reference) | |
 | Declared tools (persisted as converted definitions) | |

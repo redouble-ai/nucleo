@@ -1,14 +1,15 @@
 # Package: ai.redouble.nucleo.harness.artifacts.tools
 
-A model usually reads artifacts in a shortened form. The registry section of its context shows
-every artifact, but a long field - a chart note, a full specification, a web page - appears as
+A model usually reads artifacts in a shortened form. The result that returned an artifact
+shows it, but a long field - a chart note, a full specification, a web page - appears as
 a summary of a few hundred tokens instead of several thousand ([Artifacts: data the model
 cannot alter](../PACKAGE.md)). That keeps the context affordable and keeps long artifacts
 usable at all, and it leaves the model holding a summary of a field it may need to read in
 full. A list is shortened the same way: the model sees how many rows it has and the first few,
-and the other rows are held unseen.
+and the other rows are held unseen. And an artifact can be held without being shown at all:
+one a tool named only in a table it wrote, or one whose result a compaction summarized.
 
-The three tools of this package give it that access when it asks. Every thinker has them in its
+The four tools of this package give it that access when it asks. Every thinker has them in its
 palette without declaring them. Each takes a reference, looks it up in the registry of the
 agent's own conversation, and returns what is stored there. Reading changes nothing, and the
 content reaches the model as a tool's result, so the model still never carries the data
@@ -57,7 +58,7 @@ limited to a reference that names no artifact.
 The model names a list by its reference, the first row to read (`from_row`, counted from 1,
 the first row unless it asks otherwise) and how many (`how_many`, 10 unless it asks for
 another number; there is no ceiling). The tool returns those rows with the number of rows the
-list holds, and the model sees them in full from then on, each under the reference it already
+list holds, and the result shows them in full, each under the reference it already
 had in the list. Nothing is fetched or searched again: the rows are the ones the list holds.
 A model that searched for twenty rows reads all twenty with one more call and copies no
 references to do it.
@@ -68,9 +69,17 @@ something that is no list, a `from_row` or `how_many` below 1, and a `from_row` 
 of the list are refused with `InvalidInputException`; the last says how many rows the list
 holds.
 
+## `read_artifacts`: held artifacts, whole
+
+The model gives a list of references (`artifacts`). The tool returns those artifacts in the
+order asked, and the result shows each one as any result shows an artifact, long fields as
+summaries. It reads what the conversation holds and fetches nothing. A reference the
+conversation does not hold refuses the whole call with `ResourceNotFoundException`, which the
+model can correct; an empty list is refused with `InvalidInputException`.
+
 ## Where the registry comes from
 
-All three tools read the registry of the thinker that calls them, which the thinker hands them
+All four tools read the registry of the thinker that calls them, which the thinker hands them
 before each call. Run outside a thinker, with no registry to read, each fails with
 `SystemException`. An agent called by another agent reads its own registry, which holds only
 the artifacts it was handed ([Tools, thinkers and doers](../../../tools/PACKAGE.md)), so a

@@ -101,7 +101,7 @@ public class LiteratureAggregator extends SingleObjectiveThinker<PaperAggregator
 
             When you receive CitationArtifact objects (PubMedArticle, BioRxivPreprint, etc.):
             1. They may appear as references like «artifact:link:cite~a1b2c3»
-            2. Look up full citation data in the ARTIFACT REGISTRY
+            2. The full citation data is shown under "=== ARTIFACTS ===" in the result that returned the citation
             3. Use the complete citation for your analysis
 
             When returning your LiteratureAggregationOutput:

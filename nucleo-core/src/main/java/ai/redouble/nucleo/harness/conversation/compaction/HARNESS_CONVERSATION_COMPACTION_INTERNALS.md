@@ -127,14 +127,18 @@ name and input, a tool result with its payload, never the placeholder form of
 
 ## What compaction never touches
 
-Compaction rewrites the MESSAGE list in place and nothing else: the main objective,
-declared tools and artifact registry are not its business. Messages opt out
+Compaction rewrites the MESSAGE list in place: the main objective and declared tools
+are not its business. Messages opt out
 individually via `Message.setCompactable(false)` - user inputs and final assistant
 answers are marked so by their owners and survive every level verbatim, as the same
 instances. A conversation opts out entirely via
-`ConversationContext.setCompactable(false)`. Every summary prompt orders artifact
-references (`«artifact:type~id»`) preserved, so the registry's refs stay resolvable
-after their surrounding prose is compacted.
+`ConversationContext.setCompactable(false)`. Every summary prompt shows a tool
+result with its artifacts (`ModelText.render(message, registry)`) and carries
+`LLMContextCompactor.KEEP_REFERENCES`: state the facts taken from the artifacts and keep
+the reference of each one the summary relies on. After each level
+`ContextWindowManager` calls `ConversationContext.releaseUnnamedArtifacts`, which rebuilds
+the registry from the references the conversation's text still names
+(`ArtifactRegistry.retain`).
 
 ## Every summary is a real LLM call
 

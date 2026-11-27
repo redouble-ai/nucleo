@@ -200,7 +200,7 @@ The write modes:
   observability columns, which are parsed before they are read.
 - `writeSummarized` / `writeSummarizedCompact`: an artifact written with its fields, its
   `@LLMSummarizable` fields summarized as above and `@LLMContextIgnore` fields omitted; a
-  `ListArtifact` rendered as a bounded digest. The form the registry section shows.
+  `ListArtifact` rendered as a bounded digest. The form a result's `=== ARTIFACTS ===` section shows.
 - `modelFacingFields(artifact)`: the fields of one artifact as a JSON object, whole, with
   `@LLMContextIgnore` fields omitted and an artifact inside written as its reference. What
   the artifact tools read and search; `modelFacingFieldNames(class)` lists the names.

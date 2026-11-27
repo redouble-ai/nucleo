@@ -72,8 +72,7 @@ class TokenLedgerTest {
         EnumMap<ContextPart, Integer> parts = new EnumMap<>(ContextPart.class);
         parts.put(ContextPart.OBJECTIVE, 400);
         parts.put(ContextPart.TOOL_DEFINITIONS, 100);
-        parts.put(ContextPart.MESSAGES, 2_000);
-        parts.put(ContextPart.ARTIFACT_REGISTRY, 500);
+        parts.put(ContextPart.MESSAGES, 2_500);
         TokenLedger estimate = new DefaultTokenLedger(priced(), parts, () -> 1_000);
         assertEquals(3_000, estimate.inputTokens(), "the parts sum to the input");
         assertEquals(1_000, estimate.outputTokens(), "the reserve the call books");

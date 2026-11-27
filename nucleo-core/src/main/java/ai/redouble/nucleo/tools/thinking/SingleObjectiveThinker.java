@@ -121,6 +121,13 @@ public abstract class SingleObjectiveThinker<I extends ThinkerInput, O extends T
                 conversation.addText(resumeQuery);
                 log.info("Resuming conversation with message: {}...", resumeQuery.substring(0, Math.min(100, resumeQuery.length())));
             }
+            // Artifacts handed with this turn are shown with it: the objective is frozen
+            List<Artifact> handed = handedArtifacts();
+            if (handed != null) {
+                ThinkerObjective handedNow = new ThinkerObjective();
+                handedNow.setArtifacts(handed);
+                conversation.addPojo(handedNow);
+            }
         }
         else {
             // New conversation - put the task if no composition has run yet. The legend and
@@ -130,6 +137,7 @@ public abstract class SingleObjectiveThinker<I extends ThinkerInput, O extends T
                 ThinkerObjective objective = new ThinkerObjective();
                 objective.setPrompt(systemPrompt);
                 objective.setInput(input);
+                objective.setArtifacts(handedArtifacts());
                 conversation.putMainObjective(TASK_OBJECTIVE_KEY, objective);
                 context.putMetadata("prompt_contexts", List.of(systemPrompt.context()));
                 conversation.addTools(toolBlocks);

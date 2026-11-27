@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.harness.conversation.compaction;
 
 import ai.redouble.nucleo.harness.*;
+import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.errors.*;
@@ -51,8 +52,19 @@ import java.util.concurrent.*;
  */
 public class LLMContextCompactor implements ContextCompactor {
     private static final Logger log = LoggerFactory.getLogger(LLMContextCompactor.class);
+    /**
+     * What every summary prompt says about artifact references. After a compaction the
+     * artifacts a summary shows are gone from the conversation and the registry keeps only
+     * the ones the text still names, so the references a summary keeps decide what a model
+     * can read again.
+     */
+    static final String KEEP_REFERENCES = "An artifact is named by a reference written like «artifact:type~id» (e.g., «artifact:link:cite~a1b2c3»). "
+            + "After this summary the artifacts themselves are no longer shown: state in the summary the facts taken from them, "
+            + "and keep, exactly as written, the reference of every artifact the summary relies on. Leave out the references it does not rely on.";
     private final Grade compactionGrade;
     private final Identifiable parent;
+    /** The registry of the conversation being compacted, set by {@link #compact}. */
+    private ArtifactRegistry artifacts;
 
     /**
      * Creates a compactor using the small/fast model for cheap compaction.
@@ -83,6 +95,8 @@ public class LLMContextCompactor implements ContextCompactor {
 
     @Override
     public ConversationContext compact(ConversationContext context, CompactionLevel level) {
+        // a tool result is summarized as the model read it, with the artifacts it returned
+        this.artifacts = context.getArtifactRegistry();
         List<Message> messages = context.getMessages();
         if (messages.size() < 3) {
             log.debug("Too few messages to compact: {}", messages.size());
@@ -427,7 +441,7 @@ public class LLMContextCompactor implements ContextCompactor {
         Map<CompactionTask, JobHandle<CompactionResult>> handles = new LinkedHashMap<>();
         for (CompactionTask task : tasks) {
             List<Message> contextWindow = extractContextWindow(messages, task.exchange().startIdx);
-            CompactionJob job = new CompactionJob(this.parent, task, contextWindow, messages, compactionGrade);
+            CompactionJob job = new CompactionJob(this.parent, task, contextWindow, messages, artifacts, compactionGrade);
             handles.put(task, dispatcher.submit(job));
         }
         log.debug("Submitted {} compaction jobs in parallel", handles.size());
@@ -468,12 +482,12 @@ public class LLMContextCompactor implements ContextCompactor {
         StringBuilder prompt = new StringBuilder();
         prompt.append("Create a comprehensive summary of this conversation history.\n");
         prompt.append("Capture the key progression, important findings, and decisions made.\n");
-        prompt.append("Preserve any artifact references like «artifact:type~uuid» (e.g., «artifact:link:cite~a1b2c3»).\n\n");
+        prompt.append(KEEP_REFERENCES).append("\n\n");
         prompt.append("Conversation:\n");
         prompt.repeat("=", 50).append("\n");
         for (Message msg : messages) {
             prompt.append("[").append(msg.getRole()).append("]: ");
-            String content = ModelText.render(msg);
+            String content = ModelText.render(msg, artifacts);
             if (content.length() > 500) {
                 content = content.substring(0, 500) + "...";
             }
@@ -492,9 +506,9 @@ public class LLMContextCompactor implements ContextCompactor {
     String buildRecentExchangePrompt(Exchange anchor) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("Summarize this latest exchange concisely, preserving key findings.\n");
-        prompt.append("Preserve any artifact references like «artifact:type~uuid» (e.g., «artifact:link:cite~a1b2c3»).\n\n");
+        prompt.append(KEEP_REFERENCES).append("\n\n");
         for (Message msg : anchor.all()) {
-            prompt.append("[").append(msg.getRole()).append("]: ").append(ModelText.render(msg)).append("\n\n");
+            prompt.append("[").append(msg.getRole()).append("]: ").append(ModelText.render(msg, artifacts)).append("\n\n");
         }
         prompt.append("Provide a brief summary:");
         return prompt.toString();
@@ -506,7 +520,7 @@ public class LLMContextCompactor implements ContextCompactor {
      * that comes back empty is a failed compaction, not a summary.
      */
     String summarize(String prompt, CompactionType type) throws Exception {
-        CompactionJob job = new CompactionJob(this.parent, new SummaryTask(prompt, type), List.of(), List.of(), compactionGrade);
+        CompactionJob job = new CompactionJob(this.parent, new SummaryTask(prompt, type), List.of(), List.of(), artifacts, compactionGrade);
         return requireSummary(JobDispatcher.getInstance().submit(job).get());
     }
 

@@ -314,7 +314,7 @@ public class ConversationContext implements Serializable {
      * <p>The caller is the thinker or doer about to send the conversation, on its own
      * thread, since the summarizer submits jobs and waits for them. Nothing is frozen and
      * no turn is added; the artifacts the prompt holds are registered, as a rendering
-     * registers them.
+     * registers them. An artifact the registry holds and no turn shows gets no summary.
      *
      * @param model asks a model for the summary of one text; it throws when it cannot
      */
@@ -326,9 +326,44 @@ public class ConversationContext implements Serializable {
                 processor.processForLLM(outgoing.getContentBlocks());
             }
         }
-        for (Artifact artifact : new ArrayList<>(artifactRegistry.getAllArtifacts().values())) {
+        for (Artifact artifact : new ArrayList<>(processor.getShown().values())) {
             NucleoJsonSerializer.makeSummaries(artifact, model);
         }
+    }
+
+    /**
+     * Every artifact reference the conversation's text names: the head and every message
+     * as they are kept, an object block as it is written for a model, a tool call's input,
+     * a tool's result, a summary, the model's own words. A reference written as a field and
+     * one mentioned inside a text count alike.
+     *
+     * @return the references, normalized, each once, in the order first named
+     */
+    public List<String> namedReferences() {
+        StringBuilder text = new StringBuilder();
+        ContentProcessor processor = new ContentProcessor(this);
+        for (ContentBlock block : mainObjective.values()) {
+            text.append(ai.redouble.nucleo.harness.tokens.ModelText.render(processor.processForLLM(block))).append('\n');
+        }
+        for (Message message : messages) {
+            List<ContentBlock> blocks = message instanceof OutgoingMessage<?> outgoing ? outgoing.getContentBlocks()
+                    : message instanceof IncomingMessage<?> incoming && incoming.hasContentBlocks() ? incoming.getContentBlocks() : List.of();
+            for (ContentBlock block : blocks) {
+                text.append(ai.redouble.nucleo.harness.tokens.ModelText.render(processor.processForLLM(block))).append('\n');
+            }
+            text.append(message.getRawContent()).append('\n');
+        }
+        return ArtifactRegistry.refsMentionedIn(text.toString());
+    }
+
+    /**
+     * Releases every artifact the conversation's text no longer names: the registry keeps
+     * the artifacts of {@link #namedReferences}, with everything they contain, and nothing
+     * else. Called after a compaction, the one moment a reference leaves the text, and
+     * before a save, so a saved conversation holds what it names.
+     */
+    public void releaseUnnamedArtifacts() {
+        artifactRegistry.retain(namedReferences());
     }
 
     /**
@@ -1130,7 +1165,7 @@ public class ConversationContext implements Serializable {
      *   <li>Content is properly formatted</li>
      *   <li>Every reply format a turn asks for is defined once, in the system content</li>
      *   <li>Each turn that asks for a reply ends with its handler's reply instructions</li>
-     *   <li>The artifact registry is appended at the end</li>
+     *   <li>The artifacts a block refers to are shown right after it, a tool result's inside the result</li>
      * </ul>
      *
      * <p>LLM clients MUST use this method instead of directly accessing messages
@@ -1211,19 +1246,7 @@ public class ConversationContext implements Serializable {
         for (Message message : stream) {
             result.add(renderTurn(message, processor, requirements, currentAsk));
         }
-        // Append artifact registry at the end if not empty
-        String registrySection = processor.buildArtifactRegistrySection();
-        if (!registrySection.isEmpty()) {
-            // The registry is data derived from tool results, not instruction, so it is a
-            // user turn - never system content. It is rewritten as artifacts arrive, so no
-            // stored prefix ends on it
-
-            // @TODO investigate the option of embedding the known parts of the artifact
-            // registry once they are known, so that they can be cached. There are some
-            // drawbacks, and it is not settled that this route is taken in the end
-            result.add(ProcessedMessageData.textOnly(TurnRole.USER, registrySection, Cacheability.UNLIKELY));
-        }
-        return new PreparedConversation(systemText, cacheMainObjective, palette, result, registrySection.isEmpty() ? null : registrySection);
+        return new PreparedConversation(systemText, cacheMainObjective, palette, result);
     }
 
     /**

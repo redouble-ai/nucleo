@@ -116,8 +116,10 @@ public class ConversationPersistenceSnapshot  {
         }
         snapshot.depth = context.getDepth();
         snapshot.interactive = context.isInteractive();
-        // Preserve artifacts: the top-level ones, each written whole with the artifacts it
-        // holds, and the summaries of every artifact, the held ones included
+        // Preserve artifacts: the ones the conversation's text names, each written whole with
+        // the artifacts it holds, and the summaries of every artifact, the held ones included.
+        // What the text no longer names is released first, so a save holds what it names
+        context.releaseUnnamedArtifacts();
         snapshot.artifacts = new HashMap<>(registry.getAllArtifacts());
         snapshot.artifactSummaries = new TreeMap<>();
         registry.getAllArtifactsIncludingReachable().forEach((ref, artifact) -> {

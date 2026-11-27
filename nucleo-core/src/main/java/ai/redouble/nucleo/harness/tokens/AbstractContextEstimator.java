@@ -25,7 +25,7 @@ import java.util.function.*;
  * <p>The walk renders through {@link ConversationContext#render}, the pure rendering the
  * client's own preparation also uses, so the count is of the payload the wire carries:
  * system text, which holds each reply format's definition once, tool definitions, every turn
- * with the reply instructions after it, the registry section. The definition is the one for
+ * with the reply instructions after it and the artifacts it shows. The definition is the one for
  * the model the estimate is for, at the depth the conversation declares; a call whose depth
  * is resolved only at the seat can differ from its estimate by that one definition's variant. The output side is the conversation's reserve for the next call, the declared
  * answer plus the depth's thinking budget clamped at the model's ceiling, exactly what the
@@ -84,7 +84,7 @@ public abstract class AbstractContextEstimator implements ContextEstimator {
         }
         parts.put(ContextPart.TOOL_DEFINITIONS, definitions);
         List<ProcessedMessageData> turns = prepared.turns();
-        int conversationTurns = prepared.registrySection() != null ? turns.size() - 1 : turns.size();
+        int conversationTurns = turns.size();
         int lastAssistant = -1;
         for (int i = 0; i < conversationTurns; i++) {
             if (turns.get(i).role() == TurnRole.ASSISTANT) {
@@ -102,7 +102,6 @@ public abstract class AbstractContextEstimator implements ContextEstimator {
             }
         }
         parts.put(ContextPart.MESSAGES, messages);
-        parts.put(ContextPart.ARTIFACT_REGISTRY, prepared.registrySection() != null ? counter.countTokens(prepared.registrySection()) : 0);
         return newLedger(spec, parts, () -> conversation.outputReserve(spec));
     }
 

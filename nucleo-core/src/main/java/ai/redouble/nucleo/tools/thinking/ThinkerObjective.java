@@ -6,14 +6,21 @@
 
 package ai.redouble.nucleo.tools.thinking;
 
+import ai.redouble.nucleo.harness.artifacts.*;
+import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.prompt.*;
+
+import java.util.*;
 
 /**
  * Carrier object that binds a registered {@link Prompt} to the per-invocation
  * {@link ThinkerInput}. A thinker composes one of these when its run starts and puts it in
  * the conversation's main objective; the conversation serializes it as a {@code PojoBlock},
  * so the LLM sees one structured JSON object with a {@code prompt} field (the registered
- * system prompt) and an {@code input} field (the per-invocation data).
+ * system prompt) and an {@code input} field (the per-invocation data). A thinker that was
+ * handed artifacts lists them in {@code artifacts}: each is written as its reference and
+ * shown in full after the objective, which is where the model first meets them. The field
+ * is null for a thinker that was handed none.
  *
  * <p>The two fields stay apart. The Prompt carries the registered, guardrailed,
  * substitutable content; the Input carries the data the LLM reasons about, rendered as the
@@ -28,6 +35,8 @@ import ai.redouble.nucleo.prompt.*;
 public class ThinkerObjective {
     private Prompt prompt;
     private ThinkerInput input;
+    @LLMDescription("The artifacts you were handed to work on")
+    private List<Artifact> artifacts;
 
     public ThinkerObjective() {
     }
@@ -46,5 +55,13 @@ public class ThinkerObjective {
 
     public void setInput(ThinkerInput input) {
         this.input = input;
+    }
+
+    public List<Artifact> getArtifacts() {
+        return artifacts;
+    }
+
+    public void setArtifacts(List<Artifact> artifacts) {
+        this.artifacts = artifacts;
     }
 }

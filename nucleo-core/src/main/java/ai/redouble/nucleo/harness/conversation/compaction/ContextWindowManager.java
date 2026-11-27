@@ -124,6 +124,8 @@ public class ContextWindowManager {
         ContextCompactor compactor = newCompactor();
         for (CompactionLevel level : levels) {
             current = compactor.compact(current, level);
+            // the artifacts the compacted text no longer names leave with the text that showed them
+            current.releaseUnnamedArtifacts();
             measured = estimate(current);
             if (!needsCompaction(current, measured)) {
                 log.info("Context compacted with {} to {} tokens", level, Formats.compactNumber(measured.inputTokens()));

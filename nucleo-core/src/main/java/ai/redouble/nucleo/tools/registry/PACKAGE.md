@@ -19,8 +19,8 @@ A thinker's palette starts with what it declares:
   it for a call. `addTool(provider)` adds one to a running thinker.
 
 To these every thinker adds the tools registered for all thinkers
-(`ToolHub.getInstance().registerSystemWideTool`), the three artifact tools
-`get_artifact_field`, `search_artifact_content` and `read_rows`, and `sub_thinker` while it works at
+(`ToolHub.getInstance().registerSystemWideTool`), the four artifact tools
+`get_artifact_field`, `search_artifact_content`, `read_rows` and `read_artifacts`, and `sub_thinker` while it works at
 `Depth.STANDARD` or deeper.
 
 ## Tools the model may ask for: `request_tools`

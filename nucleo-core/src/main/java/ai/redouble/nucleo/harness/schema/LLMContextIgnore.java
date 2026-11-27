@@ -13,7 +13,7 @@ import java.lang.annotation.*;
  * in the schema (so the model can populate it when calling a tool) and in the
  * full {@code write()} serialization and the stored form of a conversation (so it
  * persists), but it is omitted from every serialization a model reads: the prompt
- * ({@link NucleoJsonSerializer#writeSummarizedWithRefs}), the registry section's listing
+ * ({@link NucleoJsonSerializer#writeSummarizedWithRefs}), the showing
  * of an artifact ({@link NucleoJsonSerializer#writeSummarized}), and the fields the
  * artifact tools read and search ({@link NucleoJsonSerializer#modelFacingFields}).
  *
@@ -21,7 +21,7 @@ import java.lang.annotation.*;
  * echoed back into its own context. The motivating case is
  * {@code ThinkerInput.artifactRefs}: the parent declares which artifacts to
  * convey to a sub-agent, the framework seeds them into the sub-agent's registry
- * (where they already render as the artifact-registry section), and re-emitting
+ * (and lists them in the sub-agent's objective, shown in full), and re-emitting
  * the raw ref list into the sub-agent's objective would be pure duplication.
  *
  * <p>Distinct from {@code @JsonIgnore} and {@code transient}, both of which also

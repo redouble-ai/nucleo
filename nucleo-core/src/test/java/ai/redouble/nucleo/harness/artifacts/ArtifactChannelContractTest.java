@@ -18,10 +18,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@code normalizeToKey} resolves every reference variant an LLM emits to the one
  * canonical key (so a sloppy echo still hits the registry), registration keeps an
  * existing ref and mints only when missing, the alias extraction reads the hierarchical
- * type out of a ref, a referenced artifact prints as its ref, and the registry dump rides
- * the prepared conversation as a TRAILING USER TURN - data, never instruction - with the
- * documented section header and the {@code [SUMMARY: N chars]} prefix that signals
- * drill-down tools exist.
+ * type out of a ref, a referenced artifact prints as its ref, and an artifact a tool returned
+ * is shown inside that tool's result - data, never instruction - under the documented header
+ * and with the {@code [SUMMARY: N chars]} prefix that signals drill-down tools exist, while an
+ * artifact no turn refers to is shown nowhere.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-08-31)
@@ -87,28 +87,60 @@ public class ArtifactChannelContractTest {
     }
 
     @Test
-    void registryDumpRidesATrailingUserTurn_withHeaderAndSummaryPrefix() {
+    void anArtifactIsShownInsideTheToolResultThatReturnedIt_withHeaderAndSummaryPrefix() {
         ConversationContext context = TestModels.conversation(TestModels.small());
         OutgoingMessage<String> userTurn = new OutgoingMessage<>(StringResponseHandler.instance);
         userTurn.setRole("user");
         userTurn.addText("please read the page");
         context.getMessages().add(userTurn);
-        context.getArtifactRegistry().register(page("C".repeat(20_000)));
+        String ref = context.getArtifactRegistry().register(page("C".repeat(20_000)));
+        OutgoingMessage<String> results = new OutgoingMessage<>(StringResponseHandler.instance);
+        results.setRole("user");
+        results.addToolResult("call-1", "{\"page\":{\"@ref\":\"" + ref + "\"}}", false);
+        context.getMessages().add(results);
 
         PreparedConversation prepared = context.prepareMessagesForLLM(new GenericContentFormatter(), false);
-        ProcessedMessageData last = prepared.turns().get(prepared.turns().size() - 1);
-        assertEquals(TurnRole.USER, last.role(),
-                "the registry is data derived from tool results - it must never be system content");
+        assertEquals(2, prepared.turns().size(), "no turn is appended for the artifacts: they are part of the turn that returned them");
+        ProcessedMessageData last = prepared.turns().getLast();
         String rendered = last.contentBlocks().stream()
-                .map(b -> b instanceof ContentBlocks.TextBlock tb ? tb.text() : "")
+                .map(b -> b instanceof ContentBlocks.ToolResultBlock result ? result.resultJson() : "")
                 .reduce("", String::concat);
-        assertTrue(rendered.contains("=== ARTIFACT REGISTRY ==="),
-                "the documented section header opens the dump");
+        assertTrue(rendered.startsWith("{\"page\":{\"@ref\":\"" + ref + "\"}}"), "the result keeps what the tool returned, the artifact as its reference");
+        assertTrue(rendered.contains("=== ARTIFACTS ==="),
+                "the documented header opens the artifacts the result returned");
+        assertTrue(rendered.contains("--- " + ref + " ---"), "each artifact is shown under its reference");
         assertTrue(rendered.contains("[SUMMARY:"),
                 "a long summarizable field renders as a summary with the length prefix, not verbatim");
         assertFalse(rendered.contains("C".repeat(20_000)),
                 "the 20K-char content itself must not flood the context");
-        assertTrue(prepared.systemText() == null || !prepared.systemText().contains("=== ARTIFACT REGISTRY ==="),
+        assertTrue(prepared.systemText() == null || !prepared.systemText().contains("=== ARTIFACTS ==="),
                 "and none of it leaks into the system channel");
+    }
+
+    @Test
+    void anArtifactNoTurnRefersToIsNotShown() {
+        ConversationContext context = TestModels.conversation(TestModels.small());
+        OutgoingMessage<String> userTurn = new OutgoingMessage<>(StringResponseHandler.instance);
+        userTurn.setRole("user");
+        userTurn.addText("please read the page");
+        context.getMessages().add(userTurn);
+        context.getArtifactRegistry().register(page("held and never returned"));
+
+        PreparedConversation prepared = context.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        assertEquals(1, prepared.turns().size(), "an artifact the registry holds adds no turn");
+        assertFalse(ModelTextOf.turns(prepared).contains("held and never returned"), "and is shown nowhere until a turn refers to it");
+    }
+
+    /** The text of a prepared conversation's turns, tool results included. */
+    private static final class ModelTextOf {
+        static String turns(PreparedConversation prepared) {
+            StringBuilder text = new StringBuilder();
+            for (ProcessedMessageData turn : prepared.turns()) {
+                for (ContentBlocks.ContentBlock block : turn.contentBlocks()) {
+                    text.append(ai.redouble.nucleo.harness.tokens.ModelText.render(block)).append('\n');
+                }
+            }
+            return text.toString();
+        }
     }
 }

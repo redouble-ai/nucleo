@@ -5,6 +5,23 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Breaking: a model is shown an artifact in the result that returned it.** The
+  `=== ARTIFACT REGISTRY ===` turn that closed every request is gone. A tool result, and an
+  object in a turn or in the objective, is followed by an `=== ARTIFACTS ===` section with
+  the artifacts it refers to, so what was sent before never changes and a provider's prompt
+  cache keeps it. A reference a tool writes into a text of its own shows nothing. The new
+  tool `read_artifacts`, in every thinker's palette, reads held artifacts whole by their
+  references and refuses a reference that is not held. A conversation holds the artifacts
+  its text names: after a compaction and before a save,
+  `ConversationContext.releaseUnnamedArtifacts` keeps those with everything they contain and
+  releases the rest, so a saved conversation no longer stores every artifact it ever
+  touched. A summary prompt now shows a tool result with its artifacts. The artifacts a
+  thinker is handed are listed in its objective (`ThinkerObjective.getArtifacts()`) and
+  shown after it. Removed:
+  `PreparedConversation.registrySection()`, `ContextPart.ARTIFACT_REGISTRY`,
+  `ContentProcessor.buildArtifactRegistrySection()`; `CompactionJob`'s constructor takes the
+  conversation's `ArtifactRegistry`. A prompt of yours that points a model at the
+  "ARTIFACT REGISTRY" section must name `=== ARTIFACTS ===` instead.
 - The build writes the project version into `ai/redouble/nucleo/nucleo.properties` in
   `nucleo-core`, as the property `version`, so a process can say which Nucleo it runs
   whether its classes came from a released jar or from a build folder.

@@ -71,9 +71,12 @@ answer also fits is a separate check, made by the client before it sends.
 
 ## What must survive
 
-Compaction rewrites the list of messages and nothing else: the objective, the tools and
-the artifact registry are never touched. Artifact references in summarized text are kept,
-so every artifact stays reachable.
+Compaction rewrites the list of messages; the objective and the tools are never touched.
+The summary model reads each tool result with the artifacts it shows, states in its summary
+the facts it took from them, and keeps the reference of every artifact the summary relies
+on. After each level the conversation releases the artifacts its text no longer names
+(`ConversationContext.releaseUnnamedArtifacts`); a kept reference keeps its artifact with
+everything it contains, and the model reads it whole with `read_artifacts`.
 
 - **A message marked `setCompactable(false)` is kept word for word** at every level. The
   chat thinkers mark the user's messages this way, so the dialogue itself survives and the

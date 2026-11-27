@@ -1,0 +1,257 @@
+/*
+ * Copyright 2024-present Redouble AI, Inc. Authors
+ *
+ * Licensed under the Apache-2.0 license (https://www.apache.org/licenses/LICENSE-2.0).
+ */
+
+package ai.redouble.nucleo.harness.artifacts;
+
+import ai.redouble.nucleo.harness.*;
+import ai.redouble.nucleo.harness.artifacts.tools.*;
+import ai.redouble.nucleo.harness.conversation.*;
+import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
+import ai.redouble.nucleo.harness.errors.*;
+import ai.redouble.nucleo.harness.llm.*;
+import ai.redouble.nucleo.harness.models.*;
+import ai.redouble.nucleo.harness.tokens.*;
+import org.junit.jupiter.api.*;
+
+import java.util.*;
+import java.util.concurrent.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Pins where a model is shown an artifact and how long the conversation holds it. An
+ * artifact is shown in the turn that refers to it: after the object that holds it, in the
+ * system content for one the objective holds, and inside a tool's result for one the result
+ * returned. A result is a view, so an artifact returned by two tool calls is shown in both
+ * and held once. A reference a tool wrote into a text of its own shows nothing, and the
+ * artifact is held all the same. The conversation names an artifact by a reference written
+ * as a field or mentioned in a text; {@code releaseUnnamedArtifacts} keeps the named ones
+ * with everything they contain, a list with all its rows, and releases the rest. A saved
+ * conversation is restored with the artifacts it names. {@code read_artifacts} returns held
+ * artifacts whole, in the order asked, and refuses a reference that is not held. Two
+ * artifacts under one reference are one: the later stands in for the earlier.
+ *
+ * @author Andrey Santrosyan
+ * @since 0.1.6 (2026-11-26)
+ */
+class ArtifactsInConversationTest {
+
+    @BeforeAll
+    static void startDispatcher() {
+        JobDispatcher.getInstance().start();
+    }
+
+    /** A plain object that holds an artifact in a field, as a tool's output or a thinker's input does. */
+    public static class Holder {
+        private WebPageArtifact page;
+
+        public WebPageArtifact getPage() { return page; }
+        public void setPage(WebPageArtifact page) { this.page = page; }
+    }
+
+    private static ConversationContext conversation() {
+        return TestModels.conversation(TestModels.small());
+    }
+
+    private static WebPageArtifact page(String title) {
+        WebPageArtifact artifact = new WebPageArtifact();
+        artifact.setTitle(title);
+        artifact.setUrl("https://example.com/" + title);
+        return artifact;
+    }
+
+    private static OutgoingMessage<String> user(String text) {
+        OutgoingMessage<String> message = new OutgoingMessage<>(StringResponseHandler.instance);
+        message.setRole("user");
+        message.addText(text);
+        return message;
+    }
+
+    private static OutgoingMessage<String> result(String toolUseId, String payload) {
+        OutgoingMessage<String> message = new OutgoingMessage<>(StringResponseHandler.instance);
+        message.setRole("user");
+        message.addToolResult(toolUseId, payload, false);
+        return message;
+    }
+
+    private static String asField(String ref) {
+        return "{\"page\":{\"@ref\":\"" + ref + "\"}}";
+    }
+
+    private static String textOf(ProcessedMessageData turn) {
+        StringBuilder text = new StringBuilder();
+        for (ContentBlock block : turn.contentBlocks()) {
+            text.append(ModelText.render(block)).append('\n');
+        }
+        return text.toString();
+    }
+
+    private static int occurrences(String text, String part) {
+        int count = 0;
+        for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length())) {
+            count++;
+        }
+        return count;
+    }
+
+    @Test
+    void anArtifactInAnObjectIsShownAfterTheObject_inTheSameTurn() {
+        ConversationContext conversation = conversation();
+        Holder holder = new Holder();
+        holder.setPage(page("in-a-turn"));
+        OutgoingMessage<String> turn = user("look at this");
+        turn.addPojo(holder);
+        conversation.addMessage(turn);
+        PreparedConversation prepared = conversation.render(new GenericContentFormatter(), false);
+        assertEquals(1, prepared.turns().size());
+        String text = textOf(prepared.turns().getFirst());
+        String ref = holder.getPage().getArtifactRef();
+        assertNotNull(ref, "writing the object registered the artifact");
+        assertTrue(text.indexOf("\"@ref\"") < text.indexOf(ContentProcessor.ARTIFACTS_HEADER.trim()), "the object first, with the artifact as its reference, then the artifact: " + text);
+        assertTrue(text.contains("--- " + ref + " ---") && text.contains("https://example.com/in-a-turn"), "the artifact is shown under its reference with its fields");
+    }
+
+    @Test
+    void anArtifactTheObjectiveHoldsIsShownInTheSystemContent() {
+        ConversationContext conversation = conversation();
+        Holder holder = new Holder();
+        holder.setPage(page("in-the-objective"));
+        conversation.putMainObjective("input", holder);
+        conversation.addMessage(user("begin"));
+        PreparedConversation prepared = conversation.render(new GenericContentFormatter(), false);
+        assertTrue(prepared.systemText().contains(ContentProcessor.ARTIFACTS_HEADER.trim()) && prepared.systemText().contains("https://example.com/in-the-objective"),
+                "an artifact a thinker starts with is shown where the objective is: " + prepared.systemText());
+        assertFalse(textOf(prepared.turns().getFirst()).contains("https://example.com/in-the-objective"), "and in no turn");
+    }
+
+    @Test
+    void anArtifactReturnedTwiceIsShownInBothResults_andHeldOnce() {
+        ConversationContext conversation = conversation();
+        String ref = conversation.getArtifactRegistry().register(page("twice"));
+        conversation.addMessage(user("read it"));
+        conversation.addMessage(result("call-1", asField(ref)));
+        conversation.addMessage(result("call-2", asField(ref)));
+        PreparedConversation prepared = conversation.render(new GenericContentFormatter(), false);
+        assertEquals(1, occurrences(textOf(prepared.turns().get(1)), "https://example.com/twice"), "shown in the first result");
+        assertEquals(1, occurrences(textOf(prepared.turns().get(2)), "https://example.com/twice"), "and again in the second: a result is a view");
+        assertEquals(1, conversation.getArtifactRegistry().size(), "held once");
+    }
+
+    @Test
+    void aReferenceAToolWroteIntoItsOwnTextShowsNothing_andTheArtifactIsHeld() {
+        ConversationContext conversation = conversation();
+        WebPageArtifact row = page("table-row");
+        conversation.getArtifactRegistry().indexReachable(row);
+        String ref = row.getArtifactRef();
+        conversation.addMessage(user("search"));
+        conversation.addMessage(result("call-1", "{\"table\":\"reference | title\\n" + ref + " | table-row\"}"));
+        PreparedConversation prepared = conversation.render(new GenericContentFormatter(), false);
+        String text = textOf(prepared.turns().getLast());
+        assertFalse(text.contains(ContentProcessor.ARTIFACTS_HEADER.trim()), "a reference inside a text is no field, so nothing is shown beyond what the tool wrote: " + text);
+        assertFalse(text.contains("https://example.com/table-row"));
+        assertSame(row, conversation.getArtifactRegistry().get(ref), "the row resolves whole by its reference");
+    }
+
+    @Test
+    void theConversationNamesWhatItsTextNames_asAFieldOrInAText() {
+        ConversationContext conversation = conversation();
+        ArtifactRegistry registry = conversation.getArtifactRegistry();
+        String asField = registry.register(page("as-field"));
+        String inText = registry.register(page("in-text"));
+        registry.register(page("unnamed"));
+        conversation.addMessage(user("the model's summary relies on " + inText));
+        conversation.addMessage(result("call-1", asField(asField)));
+        assertEquals(List.of(inText, asField), conversation.namedReferences(), "each reference once, in the order first named");
+    }
+
+    @Test
+    void releasingKeepsWhatIsNamedWithWhatItContains_andReleasesTheRest() {
+        ConversationContext conversation = conversation();
+        ArtifactRegistry registry = conversation.getArtifactRegistry();
+        WebPageArtifact first = page("row-1");
+        WebPageArtifact second = page("row-2");
+        ListArtifact<WebPageArtifact> list = new ListArtifact<>();
+        list.setIterands(List.of(first, second));
+        String listRef = registry.register(list);
+        WebPageArtifact shown = page("shown-and-summarized-away");
+        String shownRef = registry.register(shown);
+        WebPageArtifact kept = page("kept-by-a-summary");
+        String keptRef = registry.register(kept);
+        conversation.addMessage(user("Summary: the list " + listRef + " was searched; " + keptRef + " states the cause."));
+        conversation.releaseUnnamedArtifacts();
+        assertSame(list, registry.get(listRef), "a named list is kept");
+        assertSame(first, registry.get(first.getArtifactRef()), "with every row, shown or not");
+        assertSame(second, registry.get(second.getArtifactRef()));
+        assertSame(kept, registry.get(keptRef), "an artifact a summary names is kept");
+        assertNull(registry.get(shownRef), "an artifact the text no longer names is released");
+        assertEquals(2, registry.size());
+    }
+
+    @Test
+    void aSavedConversationIsRestoredWithTheArtifactsItNames() {
+        ConversationContext conversation = conversation();
+        ArtifactRegistry registry = conversation.getArtifactRegistry();
+        String named = registry.register(page("named"));
+        String unnamed = registry.register(page("not-named"));
+        conversation.addMessage(user("read it"));
+        // a restore keeps a tool result only when the call that asked for it is in the transcript
+        IncomingMessage<String> call = new IncomingMessage<>(StringResponseHandler.instance);
+        call.setContentBlocks(List.of(new ToolUseBlock("call-1", "fetch", "{}")));
+        call.overwriteRawContent("");
+        conversation.addMessage(call);
+        conversation.addMessage(result("call-1", asField(named)));
+        ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
+        assertNotNull(restored.getArtifactRegistry().get(named), "the artifact the text names is saved and restored");
+        assertNull(restored.getArtifactRegistry().get(unnamed), "the one it does not name is not");
+        String text = textOf(restored.render(new GenericContentFormatter(), false).turns().getLast());
+        assertTrue(text.contains("https://example.com/named"), "and is shown again in the result that returned it: " + text);
+    }
+
+    @Test
+    void twoArtifactsUnderOneReferenceAreOne_theLaterStandsIn() {
+        ArtifactRegistry registry = new ArtifactRegistry();
+        WebPageArtifact earlier = page("earlier");
+        earlier.setArtifactRef("«artifact:link:page~same01»");
+        WebPageArtifact later = page("later");
+        later.setArtifactRef("«artifact:link:page~same01»");
+        registry.register(earlier);
+        registry.register(later);
+        assertEquals(1, registry.size(), "one reference, one artifact");
+        assertSame(later, registry.get("«artifact:link:page~same01»"));
+    }
+
+    private static ReadArtifactsOutput read(ArtifactRegistry registry, String... refs) throws Exception {
+        ReadArtifactsTool tool = new ReadArtifactsTool(Job.workflow("read-artifacts-test", "read-artifacts-test"));
+        tool.setArtifactRegistry(registry);
+        ReadArtifactsInput input = new ReadArtifactsInput();
+        input.setArtifacts(List.of(refs));
+        tool.setInput(input);
+        return JobDispatcher.getInstance().submit(tool).get();
+    }
+
+    @Test
+    void readArtifactsReturnsHeldArtifactsWhole_inTheOrderAsked() throws Exception {
+        ArtifactRegistry registry = conversation().getArtifactRegistry();
+        WebPageArtifact top = page("top-level");
+        WebPageArtifact held = page("held-only");
+        registry.register(top);
+        registry.indexReachable(held);
+        ReadArtifactsOutput output = read(registry, held.getArtifactRef(), top.getArtifactRef());
+        assertEquals(2, output.getArtifacts().size());
+        assertSame(held, output.getArtifacts().get(0), "an artifact that was never shown whole is read like any other");
+        assertSame(top, output.getArtifacts().get(1));
+    }
+
+    @Test
+    void readArtifactsRefusesAReferenceThatIsNotHeld() {
+        ArtifactRegistry registry = conversation().getArtifactRegistry();
+        WebPageArtifact real = page("real");
+        registry.register(real);
+        ExecutionException refused = assertThrows(ExecutionException.class, () -> read(registry, real.getArtifactRef(), "«artifact:link:page~nosuch»"));
+        assertInstanceOf(ResourceNotFoundException.class, refused.getCause(), "one reference that is not held refuses the whole call");
+        assertTrue(((ResourceNotFoundException)refused.getCause()).isCorrectable(), "and the model can correct it");
+    }
+}

@@ -142,6 +142,10 @@ class ConversationRestoreContractTest {
         conversation.getArtifactRegistry().register(artifact);
         String ref = artifact.getArtifactRef();
         assertNotNull(ref, "registration assigns the ref the restored registry must resolve");
+        OutgoingMessage<String> naming = new OutgoingMessage<>(StringResponseHandler.instance);
+        naming.setRole("user");
+        naming.addText("The evidence is " + ref);
+        conversation.addMessage(naming);
         ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
         assertNotNull(restored.getArtifactRegistry().get(ref),
                 "the registry survives message compaction AND persistence - a restored"
@@ -167,6 +171,11 @@ class ConversationRestoreContractTest {
         list.setIterandTypeAlias("link:web");
         conversation.getArtifactRegistry().register(page);
         conversation.getArtifactRegistry().register(list);
+        // a tool returned both, so the conversation shows them and names them
+        OutgoingMessage<String> returned = new OutgoingMessage<>(StringResponseHandler.instance);
+        returned.setRole("user");
+        returned.addToolResult("call-returning-artifacts", "{\"page\":{\"@ref\":\"" + page.getArtifactRef() + "\"},\"rows\":{\"@ref\":\"" + list.getArtifactRef() + "\"}}", false);
+        conversation.addMessage(returned);
         ContentBlockSnapshotRoundTripTest.Doc doc = new ContentBlockSnapshotRoundTripTest.Doc();
         doc.setBody("the body of a document held by a prompt object");
         ContentBlockSnapshotRoundTripTest.Brief brief = new ContentBlockSnapshotRoundTripTest.Brief();

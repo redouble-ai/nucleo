@@ -23,7 +23,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * renders, through the same model-facing write the conversation applies to a PojoBlock, as
  * one JSON object with a {@code prompt} field and an {@code input} field. The input is the
  * JSON of its own fields under their schema names, with {@code @LLMContextIgnore} fields
- * left out. A subclass of {@link ThinkerInput} contributes fields and nothing else.
+ * left out. A subclass of {@link ThinkerInput} contributes fields and nothing else. The
+ * artifacts a thinker was handed are an {@code artifacts} field, each written as its
+ * reference and shown in full after the objective; a thinker handed none has no such field.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-10-08)
@@ -87,5 +89,26 @@ public class ThinkerObjectiveRenderingTest {
         String json = NucleoJsonSerializer.writeSummarizedWithRefs(objective(), new ArtifactRegistry());
         assertFalse(json.contains("artifact_refs"), "artifactRefs is control data for the framework, never shown to the model");
         assertFalse(json.contains("edtwhl"), "the conveyed reference does not leak through the objective");
+    }
+
+    @Test
+    void handedArtifactsAreWrittenAsReferences_andShownAfterTheObjective() throws Exception {
+        WebPageArtifact page = new WebPageArtifact();
+        page.setUrl("https://example.org/handed");
+        ThinkerObjective objective = objective();
+        objective.setArtifacts(List.of(page));
+        ai.redouble.nucleo.harness.conversation.ConversationContext conversation = TestModels.conversation(TestModels.small());
+        conversation.putMainObjective("task", objective);
+        String system = conversation.render(new ai.redouble.nucleo.harness.llm.GenericContentFormatter(), false).systemText();
+        String ref = page.getArtifactRef();
+        assertNotNull(ref, "rendering the objective registered the handed artifact");
+        assertTrue(system.contains("\"artifacts\"") && system.contains("\"@ref\""), "the objective lists what was handed, each as its reference: " + system);
+        assertTrue(system.indexOf("--- " + ref + " ---") > system.indexOf("\"@ref\"") && system.contains("https://example.org/handed"),
+                "and the artifact is shown in full after the objective, where the model first meets it");
+    }
+
+    @Test
+    void anObjectiveHandedNothingHasNoArtifactsField() throws Exception {
+        assertFalse(fieldNames(rendered()).contains("artifacts"), "a thinker handed no artifacts says nothing of them");
     }
 }

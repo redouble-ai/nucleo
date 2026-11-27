@@ -148,6 +148,7 @@ public abstract class AbstractToollessThinker<I extends ThinkerInput, O extends 
         ThinkerObjective objective = new ThinkerObjective();
         objective.setPrompt(getSystemPrompt());
         objective.setInput(getInput());
+        objective.setArtifacts(handedArtifacts());
         conversation.putMainObjective(TASK_OBJECTIVE_KEY, objective);
         appendAnswerTurn(conversation, "Answer now with the final JSON.");
         int corrections = 0;

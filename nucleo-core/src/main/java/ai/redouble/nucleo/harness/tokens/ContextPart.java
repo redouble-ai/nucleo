@@ -18,8 +18,6 @@ public enum ContextPart {
     OBJECTIVE,
     /** The tool definitions in the request's palette, each counted in its text form; a definition announced in a turn after the head froze is a message. */
     TOOL_DEFINITIONS,
-    /** The conversation turns: user, assistant, tool calls and tool results. */
-    MESSAGES,
-    /** The artifact registry section appended after the turns. */
-    ARTIFACT_REGISTRY
+    /** The conversation turns: user, assistant, tool calls and tool results, each with the artifacts it shows. */
+    MESSAGES
 }

@@ -6,6 +6,7 @@
 
 package ai.redouble.nucleo.harness.tokens;
 
+import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.llm.encode.*;
@@ -51,11 +52,35 @@ public final class ModelText {
     }
 
     /**
+     * The text a model reads for one block in a conversation with the given registry: as
+     * {@link #render(ContentBlock)}, and a tool's result with the artifacts it returned shown
+     * at its end, as the conversation shows them.
+     */
+    public static String render(ContentBlock block, ArtifactRegistry registry) {
+        if (block instanceof ToolResultBlock result && !result.isError()) {
+            return render(block) + ContentProcessor.showArtifacts(ContentProcessor.writtenAsFields(result.resultJson(), registry));
+        }
+        return render(block);
+    }
+
+    /**
+     * The text a model reads for one message in a conversation with the given registry: as
+     * {@link #render(Message)}, each tool result with the artifacts it returned.
+     */
+    public static String render(Message message, ArtifactRegistry registry) {
+        return render(message, block -> render(block, registry));
+    }
+
+    /**
      * The text a model reads for one message: its blocks in order, separated by blank lines,
      * blocks that render to nothing omitted. An incoming message that carries no blocks reads
      * as its text.
      */
     public static String render(Message message) {
+        return render(message, ModelText::render);
+    }
+
+    private static String render(Message message, java.util.function.Function<ContentBlock, String> asText) {
         List<ContentBlock> blocks;
         if (message instanceof OutgoingMessage<?> outgoing) {
             blocks = outgoing.getContentBlocks();
@@ -68,7 +93,7 @@ public final class ModelText {
         }
         StringBuilder sb = new StringBuilder();
         for (ContentBlock block : blocks) {
-            String text = render(block);
+            String text = asText.apply(block);
             if (text.isEmpty()) {
                 continue;
             }

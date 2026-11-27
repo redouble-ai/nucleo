@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link NucleoJsonSerializer#write} (so the caller can populate it and it persists
  * for observability), but is omitted from every write a model reads: the
  * {@link NucleoJsonSerializer#writeSummarizedWithRefs} render that goes into the prompt
- * and the {@link NucleoJsonSerializer#writeSummarized} render the registry section shows.
+ * and the {@link NucleoJsonSerializer#writeSummarized} render in which an artifact is shown.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-06-14)
@@ -65,7 +65,7 @@ public class NucleoJsonSerializerContextIgnoreTest {
 
     @Test
     void summarizedRenderDropsContextIgnoredField() {
-        // The summarized write is what the registry section shows a model of an artifact,
+        // The summarized write is what a model is shown of an artifact,
         // so it is a write a model reads as much as the prompt is.
         String json = NucleoJsonSerializer.writeSummarized(sample());
         assertFalse(json.contains("artifact_refs"), "the summarized write is read by a model and must omit the field");

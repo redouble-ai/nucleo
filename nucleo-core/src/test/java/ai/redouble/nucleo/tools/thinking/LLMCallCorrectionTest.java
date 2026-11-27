@@ -194,7 +194,8 @@ public class LLMCallCorrectionTest {
         ConversationContext conversation = conversationExpecting(new PojoResponseHandler<>(CitingAnswer.class));
         Table table = new Table();
         table.setCells("| a | b |\n".repeat(20));
-        conversation.getArtifactRegistry().register(table);
+        String ref = conversation.getArtifactRegistry().register(table);
+        conversation.addToolResult("call-1", "{\"table\":{\"@ref\":\"" + ref + "\"}}", false);
         assertNull(table.getSummaries().get("cells"), "registering an artifact summarizes nothing");
         new CitingCall(conversation, new CannedClient("{}"));
         assertNotNull(table.getSummaries().get("cells"),

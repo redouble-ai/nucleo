@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.harness.conversation.compaction;
 
 import ai.redouble.nucleo.harness.*;
+import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.models.*;
@@ -35,6 +36,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
     private final LLMContextCompactor.CompactionTask task;
     private final List<Message> contextWindow;
     private final List<Message> allMessages;
+    private final ArtifactRegistry artifacts;
 
     /**
      * Creates a compaction job.
@@ -43,12 +45,14 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
      * @param task the compaction task
      * @param contextWindow surrounding messages for context
      * @param allMessages all messages in the conversation (for reference)
+     * @param artifacts the registry of the conversation being compacted: a tool result is shown to the summary model with the artifacts it returned
      * @param grade the grade the compaction call asks for
      */
     CompactionJob(Identifiable parent,
                   LLMContextCompactor.CompactionTask task,
                   List<Message> contextWindow,
                   List<Message> allMessages,
+                  ArtifactRegistry artifacts,
                   Grade grade) {
         super(parent, "CompactionJob", grade);
         // 6 min: hung-call guard for one LLM call - compacting a large context can run far past the
@@ -57,6 +61,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         this.task = task;
         this.contextWindow = contextWindow;
         this.allMessages = allMessages;
+        this.artifacts = artifacts;
     }
 
     /** The runtime's own work, never a tool a model called. */
@@ -125,7 +130,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         prompt.repeat("-", 50).append("\n");
         for (Message msg : contextWindow) {
             if (!own.contains(msg)) {
-                prompt.append("[").append(msg.getRole()).append("]: ").append(truncate(ModelText.render(msg), 300)).append("\n");
+                prompt.append("[").append(msg.getRole()).append("]: ").append(truncate(ModelText.render(msg, artifacts), 300)).append("\n");
             }
         }
         prompt.repeat("-", 50).append("\n\n");
@@ -149,12 +154,12 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         }
         base.append(":\n");
         base.repeat("=", 50).append("\n");
-        base.append(task.result().resultJson()).append("\n");
+        base.append(task.result().resultJson()).append(ContentProcessor.showArtifacts(ContentProcessor.writtenAsFields(task.result().resultJson(), artifacts))).append("\n");
         base.repeat("=", 50).append("\n\n");
         appendAgeInstructions(base, exchange);
         base.append("Instructions:\n");
         base.append("- Create a concise summary of what this tool found\n");
-        base.append("- CRITICAL: Preserve any artifact references like «artifact:type~uuid» (e.g., «artifact:link:cite~a1b2c3»)\n");
+        base.append("- ").append(LLMContextCompactor.KEEP_REFERENCES).append("\n");
         base.append("- Focus on the key findings\n\n");
         base.append("Return your response as JSON with a 'summary' field containing the compacted tool result.");
         return base.toString();
@@ -177,14 +182,14 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
                 }
             }
             base.append("[").append(role).append("]: ");
-            base.append(ModelText.render(msg)).append("\n\n");
+            base.append(ModelText.render(msg, artifacts)).append("\n\n");
         }
         base.repeat("=", 50).append("\n\n");
         appendAgeInstructions(base, exchange);
         base.append("Instructions:\n");
         base.append("- Create a single coherent summary of this entire exchange\n");
         base.append("- Keep what the tool calls found and what the assistant concluded from it\n");
-        base.append("- CRITICAL: Preserve any artifact references like «artifact:type~uuid» (e.g., «artifact:link:cite~a1b2c3»)\n");
+        base.append("- ").append(LLMContextCompactor.KEEP_REFERENCES).append("\n");
         base.append("- Be concise but preserve key information\n\n");
         base.append("Return your response as JSON with a 'summary' field containing the exchange summary.");
         return base.toString();

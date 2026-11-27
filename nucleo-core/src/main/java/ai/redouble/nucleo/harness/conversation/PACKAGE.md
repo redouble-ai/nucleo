@@ -22,8 +22,8 @@ what is worth caching, or how a conversation is kept beyond one run.
 - **The messages**, in order. An `OutgoingMessage` is what your side sends: a question, the
   results of the tools the model called. An `IncomingMessage` is what the model answered.
 - **The tools** declared to the conversation, which the model may call.
-- **The artifact registry**: the artifacts the tools have produced, kept exactly as they
-  came out ([Artifacts: data the model cannot alter](../artifacts/PACKAGE.md)).
+- **The artifact registry**: the artifacts the conversation's text names, kept exactly as
+  they came out of the tools ([Artifacts: data the model cannot alter](../artifacts/PACKAGE.md)).
 - **What its seat asked for**: the grade of model, the depth of thinking and the size of
   the answer ([The catalog, grades and the picker](../models/PACKAGE.md)).
 
@@ -125,9 +125,11 @@ arrives in a thinking block.
 
 When a client is about to call its model, it asks the conversation for
 `prepareMessagesForLLM`, which returns a `PreparedConversation`: the objective rendered as
-text, the tool definitions, and the turns, each one a user turn or an assistant turn. The
-artifact registry comes last, as a user turn, because it is data. Objects are serialized
-on the way, with every artifact replaced by its reference.
+text, the tool definitions, and the turns, each one a user turn or an assistant turn.
+Objects are serialized on the way, with every artifact replaced by its reference, and the
+artifacts an object or a tool result refers to are shown right after it, in the same turn,
+under `=== ARTIFACTS ===`. Nothing is appended after the turns, so what was sent before
+stays byte for byte what a provider's prompt cache stored.
 
 That split is made once, here, for every provider. A client writes the objective into its
 provider's place for instructions (Anthropic's `system` parameter, Converse's system
@@ -164,9 +166,7 @@ stored.
 
 - **A message that states nothing takes the conversation's default.** That is `AUTO` when
   the conversation caches its turns (`setCacheTurns(true)`, which a thinker sets from
-  `setCacheAllMessages(true)`) and `UNLIKELY` when it does not. The artifact registry the
-  runtime appends after the conversation is `UNLIKELY`, since it is rewritten as artifacts
-  arrive.
+  `setCacheAllMessages(true)`) and `UNLIKELY` when it does not.
 
 On Anthropic (direct or on Bedrock) a stored prefix is asked for with a breakpoint, as many
 per request as the model's catalog entry states (`cache_breakpoints`, four today), and a

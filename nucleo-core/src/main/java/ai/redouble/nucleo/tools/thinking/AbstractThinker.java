@@ -166,6 +166,19 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     }
 
     /**
+     * The artifacts this thinker was handed through {@link #setArtifactRegistry}, in the order
+     * they were registered there, or null when it was handed none. A thinker shows them to
+     * its model with its objective ({@link ThinkerObjective#setArtifacts}): nothing else in
+     * the conversation refers to them, and an artifact is shown only where it is referred to.
+     */
+    protected List<Artifact> handedArtifacts() {
+        if (seedArtifactRegistry == null || seedArtifactRegistry.size() == 0) {
+            return null;
+        }
+        return new ArrayList<>(seedArtifactRegistry.getAllArtifacts().values());
+    }
+
+    /**
      * Subclasses call this once at conversation initialization to install whichever skills
      * the thinker declared via {@link #declareDefaultSkills()}. Each skill name is looked
      * up in {@link ai.redouble.nucleo.prompt.skill.SkillRegistry}; unknown names log a warning
@@ -279,6 +292,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         this.toolRegistry.register(SearchArtifactContentTool.class);
         this.toolRegistry.register(GetArtifactFieldTool.class);
         this.toolRegistry.register(ReadRowsTool.class);
+        this.toolRegistry.register(ReadArtifactsTool.class);
         // Sub-agent spawning - any thinker can delegate sub-tasks
         this.toolRegistry.register(SubThinker.class);
     }
@@ -965,7 +979,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // Convey artifact-registry access to the tool. A non-thinker tool is not
         // an LLM context, so it gets the parent's whole registry and resolves
         // whatever refs its input names. A child thinker IS an LLM context - its
-        // registry renders into its prompt every turn - so it must NOT inherit
+        // objective shows what it is handed - so it must NOT inherit
         // the parent's whole registry. It gets only the slice the emitting
         // thinker explicitly declared via ThinkerInput.artifactRefs (resolved
         // against the parent's registry), the inbound mirror of

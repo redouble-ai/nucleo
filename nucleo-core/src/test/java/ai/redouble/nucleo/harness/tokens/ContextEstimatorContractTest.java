@@ -25,21 +25,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * What {@link ModelSpec#estimate} counts: the conversation as the client sends it. The
- * objective, every message and the registry section each count the moment they exist; a tool
+ * objective and every message count the moment they exist, a tool result with the artifacts
+ * it shows, and an artifact no turn refers to counts nothing; a tool
  * result counts by its payload and a tool call by its input, not by a placeholder; a
  * reply format counts once, in the objective, however many turns ask for it; the
  * output side is the call's reserve. The rendering the estimate counts is the rendering the
  * next real render sends, with the head unfrozen and with it frozen, and estimating changes
  * nothing the model will see. The estimate renders with the thinking decision the client will
  * make, from the declared depth, thinking off when none is declared; every block kind counts
- * by the counter's rule for it. The registry section is null without artifacts and the last
- * user turn with them; an undeclared seat has no depth and no refusal until something needs
+ * by the counter's rule for it. An artifact is rendered in the turn that refers to it and no
+ * turn is appended for it; an undeclared seat has no depth and no refusal until something needs
  * one; a spec reaches its provider's estimator and counter by key, the core defaults when the
  * provider overrides nothing or is absent, and the core default answers with a
  * {@link DefaultTokenLedger}. A declared tool counts under the palette's part in its text form
  * while the head is unfrozen and as a message once it is announced in a turn; the walk hands a
  * provider's {@code countBlock} the place of every block, the newest assistant turn apart from
- * the earlier ones, and never the registry turn; an estimator refuses to exist without its
+ * the earlier ones; an estimator refuses to exist without its
  * formatter or its counter. A skill block and a POJO block each cost the text the model reads
  * for them, as {@link ModelText} renders it.
  *
@@ -83,7 +84,7 @@ class ContextEstimatorContractTest {
     }
 
     @Test
-    void objectiveMessagesAndRegistryEachCount_byPart() {
+    void objectiveAndMessagesEachCount_byPart_aToolResultWithItsArtifacts() {
         ConversationContext conversation = conversation();
         TokenLedger empty = MODEL.estimate(conversation);
         assertEquals(0, empty.inputTokens(), "an empty conversation costs nothing");
@@ -98,12 +99,16 @@ class ContextEstimatorContractTest {
         WebPageArtifact artifact = new WebPageArtifact();
         artifact.setUrl("https://example.org/ports");
         artifact.setTitle("Port assignments");
-        conversation.getArtifactRegistry().register(artifact);
-        TokenLedger withRegistry = MODEL.estimate(conversation);
-        assertTrue(withRegistry.inputByPart().get(ContextPart.ARTIFACT_REGISTRY) > 0,
-                "the registry section is appended at render, so it counts the moment an artifact exists");
-        int sum = withRegistry.inputByPart().values().stream().mapToInt(Integer::intValue).sum();
-        assertEquals(withRegistry.inputTokens(), sum, "the parts are the whole input");
+        String ref = conversation.getArtifactRegistry().register(artifact);
+        assertEquals(withMessage.inputTokens(), MODEL.estimate(conversation).inputTokens(), "an artifact the conversation holds and no turn refers to costs nothing");
+        String payload = "{\"page\":{\"@ref\":\"" + ref + "\"}}";
+        conversation.addMessage(toolResult("call-1", payload));
+        TokenLedger withArtifact = MODEL.estimate(conversation);
+        assertTrue(withArtifact.inputByPart().get(ContextPart.MESSAGES) - withMessage.inputByPart().get(ContextPart.MESSAGES)
+                        > MODEL.tokenCounter().countTokens(ToolResultBlockEncoder.renderText(new ToolResultBlock("call-1", payload, false))),
+                "a tool result counts with the artifacts it shows, under the messages");
+        int sum = withArtifact.inputByPart().values().stream().mapToInt(Integer::intValue).sum();
+        assertEquals(withArtifact.inputTokens(), sum, "the parts are the whole input");
     }
 
     @Test
@@ -310,20 +315,20 @@ class ContextEstimatorContractTest {
     }
 
     @Test
-    void theRegistrySectionIsNullWithoutArtifacts_andTheLastUserTurnWithThem() {
+    void anArtifactIsRenderedInTheTurnThatRefersToIt_andNoTurnIsAppended() {
         ConversationContext conversation = conversation();
         conversation.addMessage(userText("hello"));
         GenericContentFormatter formatter = new GenericContentFormatter();
-        assertNull(conversation.render(formatter, false).registrySection(), "no artifacts, no registry section");
         WebPageArtifact artifact = new WebPageArtifact();
         artifact.setUrl("https://example.org/ports");
-        conversation.getArtifactRegistry().register(artifact);
+        String ref = conversation.getArtifactRegistry().register(artifact);
+        assertEquals(1, conversation.render(formatter, false).turns().size(), "an artifact no turn refers to appends nothing");
+        conversation.addMessage(toolResult("call-1", "{\"page\":{\"@ref\":\"" + ref + "\"}}"));
         PreparedConversation prepared = conversation.render(formatter, false);
-        assertNotNull(prepared.registrySection());
-        ProcessedMessageData last = prepared.turns().getLast();
-        assertEquals(TurnRole.USER, last.role(), "the registry rides a user turn");
-        assertTrue(last.contentBlocks().stream().anyMatch(b -> b instanceof TextBlock tb && tb.text().equals(prepared.registrySection())),
-                "and that turn is the section itself, so an estimate can count it as its own part");
+        assertEquals(2, prepared.turns().size(), "the artifact is part of the turn that returned it");
+        assertTrue(prepared.turns().getLast().contentBlocks().stream().anyMatch(b -> b instanceof ToolResultBlock tr
+                        && tr.resultJson().contains(ContentProcessor.ARTIFACTS_HEADER) && tr.resultJson().contains("https://example.org/ports")),
+                "shown inside the tool's result, after what the tool returned");
     }
 
     @Test
@@ -412,19 +417,11 @@ class ContextEstimatorContractTest {
         conversation.addMessage(assistantSaying("first answer"));
         conversation.addMessage(userText("second question"));
         conversation.addMessage(assistantSaying("second answer"));
-        WebPageArtifact artifact = new WebPageArtifact();
-        artifact.setUrl("https://example.org/ports");
-        conversation.getArtifactRegistry().register(artifact);
-        TokenLedger estimate = recording.estimate(conversation, MODEL);
+        recording.estimate(conversation, MODEL);
         assertTrue(seen.contains("USER:first question"), "a user turn is USER: " + seen);
         assertTrue(seen.contains("EARLIER_ASSISTANT:first answer"), "an assistant turn before the newest is EARLIER_ASSISTANT: " + seen);
         assertTrue(seen.contains("USER:second question"), seen.toString());
         assertTrue(seen.contains("LAST_ASSISTANT:second answer"), "the newest assistant turn is LAST_ASSISTANT: " + seen);
-        String registry = conversation.render(new GenericContentFormatter(), false).registrySection();
-        assertNotNull(registry);
-        assertTrue(seen.stream().noneMatch(entry -> entry.endsWith(":" + registry)),
-                "the registry turn is counted as its own part, never walked as a block: " + seen);
-        assertTrue(estimate.inputByPart().get(ContextPart.ARTIFACT_REGISTRY) > 0);
     }
 
     @Test

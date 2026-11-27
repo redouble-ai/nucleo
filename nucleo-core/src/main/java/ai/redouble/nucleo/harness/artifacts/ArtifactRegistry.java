@@ -296,6 +296,29 @@ public class ArtifactRegistry {
     }
 
     /**
+     * Keeps the artifacts under the given references, with everything they contain, and
+     * releases every other artifact. Each kept artifact becomes a top-level entry, and what
+     * it contains is reachable through it: a list that is kept keeps all its rows. A
+     * reference the registry does not hold is passed over, since a text may name an
+     * artifact that was never here.
+     *
+     * @param refs the references to keep, in any form {@link #get} takes
+     */
+    public void retain(Collection<String> refs) {
+        Map<String, Artifact> kept = new LinkedHashMap<>();
+        for (String ref : refs) {
+            Artifact artifact = get(ref);
+            if (artifact != null) {
+                kept.put(normalizeToKey(ref), artifact);
+            }
+        }
+        clear();
+        for (Artifact artifact : kept.values()) {
+            register(artifact);
+        }
+    }
+
+    /**
      * Generates a unique reference for an artifact.
      * Format: «artifact:type~uuid»
      *

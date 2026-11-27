@@ -77,18 +77,29 @@ reference:
 String ref = registry.register(cite);  // Returns "«artifact:link:cite~a7f3b2»"
 ```
 
-**3. The registry is shown in full.** The conversation carries a section listing every
-registered artifact under its reference, with long fields shown as summaries, so the model
-reasons over the real content:
+**3. The artifact is shown where it arrived.** The result that returned an artifact ends
+with a section showing it under its reference, with long fields shown as summaries, so the
+model reasons over the real content:
 
 ```
-=== ARTIFACT REGISTRY ===
+=== ARTIFACTS ===
 --- «artifact:link:cite~a7f3b2» ---
 {
   "doi": "10.1038/s41586-024-07386-0",
   "authors": ["Smith, J.", "Chen, L."]
 }
 ```
+
+An artifact returned by two tool calls is shown in both results and held once. An artifact
+the objective holds is shown in the system content, after the object that holds it. A
+reference a tool writes into a text of its own, a row of a table for one, shows nothing: the
+artifact is held, and the model reads it whole with `read_artifacts` when it needs it.
+
+**The conversation holds what its text names.** When a conversation is compacted or saved,
+`ConversationContext.releaseUnnamedArtifacts` keeps every artifact whose reference still
+appears in the conversation's text, with everything that artifact contains (a list with all
+its rows), and releases the rest. A summary written by compaction shows no artifact: the
+model reads one it still needs with `read_artifacts`, by the reference the summary kept.
 
 **4. The model selects.** Every agent's answer class extends `ThinkerOutput`, which gives the
 answer an `artifact_refs` list. The model fills it with the references of the artifacts the
@@ -125,7 +136,7 @@ public class Verdict extends ThinkerOutput<SimpleReasoning> {
 ```
 
 - The schema the model reads offers `best` as its `artifact_ref` alone. An artifact's content
-  is shown to the model in the registry section and in no schema it fills in.
+  is shown to the model in the result that returned it and in no schema it fills in.
 - When the reply is parsed, every artifact in it is replaced by the one the conversation's
   registry holds under the reference the model gave (`ArtifactRegistry.held`). Content the
   model wrote beside the reference is dropped with the object that carried it. The model may
@@ -143,7 +154,8 @@ always one a tool produced.
 
 An agent calling another agent hands it artifacts the same way. The caller's model lists the
 references in the called agent's input, `artifactRefs` on `ThinkerInput`, and the called agent
-starts with exactly those artifacts in its registry and nothing else of its caller's
+starts with exactly those artifacts in its registry and nothing else of its caller's. Its
+objective lists them and they are shown in full right after it
 ([Tools, thinkers and doers](../../tools/PACKAGE.md)). The artifacts the called agent selects
 for its answer reach its caller as objects: when the answer is written for the caller's model,
 its `artifact_refs` is written from those objects, each as `{"@ref": ...}`, and that write
@@ -161,7 +173,7 @@ A reference has the form `«artifact:type~id»`, with the guillemets: the artifa
 `@TypeAlias`, then a short random id. The delimiters make a reference stand out from the prose
 around it, so it survives the model's context intact, and the type tells a reader, person or
 model, what it points at without looking it up. The same form is used everywhere: in the
-registry section, in the `{"@ref": ...}` placeholders, in `artifact_refs` lists and in tool
+`=== ARTIFACTS ===` section of a result, in the `{"@ref": ...}` placeholders, in `artifact_refs` lists and in tool
 inputs that take a reference. A model that writes a reference without the guillemets or the
 `artifact:` prefix is still understood: `ArtifactRegistry.normalizeToKey()` turns every
 variant into the canonical form, `ArtifactRegistry.refsMentionedIn()` finds the references
@@ -210,8 +222,8 @@ the annotation describes, the same text every time; and the model can always rea
 value, which the artifact keeps and a saved conversation stores. It asks for it with
 `get_artifact_field`, and
 `search_artifact_content` searches the text of every artifact; `read_rows` reads the rows of
-a list past the few its digest shows ([Artifact
-tools](tools/PACKAGE.md)).
+a list past the few its digest shows; `read_artifacts` reads held artifacts whole by their
+references ([Artifact tools](tools/PACKAGE.md)).
 
 A registry belongs to one conversation and is not safe to share between threads.
 
