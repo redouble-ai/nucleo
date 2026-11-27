@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * left out. A subclass of {@link ThinkerInput} contributes fields and nothing else. The
  * artifacts a thinker was handed are an {@code artifacts} field, each written as its
  * reference and shown in full after the objective; a thinker handed none has no such field.
+ * A thinker is handed artifacts by its caller ({@code setArtifactRegistry}) and by its own
+ * code ({@code hand}).
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-10-08)
@@ -105,6 +107,43 @@ public class ThinkerObjectiveRenderingTest {
         assertTrue(system.contains("\"artifacts\"") && system.contains("\"@ref\""), "the objective lists what was handed, each as its reference: " + system);
         assertTrue(system.indexOf("--- " + ref + " ---") > system.indexOf("\"@ref\"") && system.contains("https://example.org/handed"),
                 "and the artifact is shown in full after the objective, where the model first meets it");
+    }
+
+    /** A thinker with no tools, to hand artifacts to. */
+    private static class HandedThinker extends SingleObjectiveThinker<VoidThinkerInput, ThinkerOutput<SimpleReasoning>> {
+        HandedThinker() {
+            super(ai.redouble.nucleo.harness.Job.workflow("test-user", "handed-artifacts-test"), new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT));
+        }
+
+        @Override
+        protected List<Class<? extends ai.redouble.nucleo.tools.Tool>> declareDefaultTools() {
+            return List.of();
+        }
+    }
+
+    @Test
+    void aThinkerIsHandedWhatItsCallerAndItsOwnCodeHandIt_inThatOrder() {
+        HandedThinker thinker = new HandedThinker();
+        assertNull(thinker.handedArtifacts(), "a thinker handed nothing has no artifacts to list, which is no empty list");
+        WebPageArtifact fromCaller = new WebPageArtifact();
+        fromCaller.setUrl("https://example.org/from-caller");
+        ArtifactRegistry seed = new ArtifactRegistry();
+        seed.register(fromCaller);
+        thinker.setArtifactRegistry(seed);
+        WebPageArtifact own = new WebPageArtifact();
+        own.setUrl("https://example.org/own");
+        thinker.hand(own);
+        assertEquals(List.of(fromCaller, own), thinker.handedArtifacts(), "what the caller handed, then what the thinker's own code handed");
+        assertSame(own, thinker.getArtifactRegistry().get(own.getArtifactRef()), "an artifact handed is held under a reference");
+    }
+
+    @Test
+    void aThinkerWithNoCallersArtifactsIsHandedItsOwn() {
+        HandedThinker thinker = new HandedThinker();
+        WebPageArtifact own = new WebPageArtifact();
+        own.setUrl("https://example.org/own");
+        thinker.hand(own);
+        assertEquals(List.of(own), thinker.handedArtifacts());
     }
 
     @Test

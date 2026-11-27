@@ -166,10 +166,29 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     }
 
     /**
-     * The artifacts this thinker was handed through {@link #setArtifactRegistry}, in the order
-     * they were registered there, or null when it was handed none. A thinker shows them to
-     * its model with its objective ({@link ThinkerObjective#setArtifacts}): nothing else in
-     * the conversation refers to them, and an artifact is shown only where it is referred to.
+     * Hands this thinker an artifact its own code holds, beside whatever its caller handed
+     * it: the artifact is held by the conversation, listed in the objective and shown after
+     * it, as {@link #handedArtifacts} says. Called before the thinking loop builds the
+     * objective, which an override of {@link #runThinkingLoop} does ahead of calling the
+     * inherited one. An artifact put into the conversation's registry directly is held and
+     * shown nowhere.
+     */
+    protected void hand(Artifact artifact) {
+        if (seedArtifactRegistry == null) {
+            seedArtifactRegistry = new ArtifactRegistry();
+        }
+        seedArtifactRegistry.register(artifact);
+        if (liveArtifactRegistry != null) {
+            liveArtifactRegistry.register(artifact);
+        }
+    }
+
+    /**
+     * The artifacts this thinker was handed, through {@link #setArtifactRegistry} or
+     * {@link #hand}, in the order they were registered, or null when it was handed none. A
+     * thinker shows them to its model with its objective ({@link ThinkerObjective#setArtifacts}):
+     * nothing else in the conversation refers to them, and an artifact is shown only where
+     * it is referred to.
      */
     protected List<Artifact> handedArtifacts() {
         if (seedArtifactRegistry == null || seedArtifactRegistry.size() == 0) {

@@ -23,7 +23,9 @@ thinkers here).
 This is the agent most applications write, and the one in [Your first
 agent](../../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/agent/PACKAGE.md).
 Its input extends `ThinkerInput`, which carries the question (`query`), how hard to work
-(`depth`) and the artifacts it is handed (`artifactRefs`). Its answer extends `ThinkerOutput`,
+(`depth`) and the artifacts it is handed (`artifactRefs`). A thinker's own code hands it an
+artifact with `hand(artifact)`, called before the thinking loop starts. Either way the
+objective lists the artifact and the model is shown it after the objective. Its answer extends `ThinkerOutput`,
 which carries the model's reasoning and the artifacts the answer selected. An answer with a
 long field, a report or a synthesis, extends `ArtifactThinkerOutput` instead and marks the
 field `@LLMSummarizable`: the answer is then an artifact. Its model writes its fields like

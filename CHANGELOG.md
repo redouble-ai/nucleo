@@ -19,7 +19,9 @@ group `ai.redouble`; a published version is never changed in place.
   releases the rest, so a saved conversation no longer stores every artifact it ever
   touched. A summary prompt now shows a tool result with its artifacts. The artifacts a
   thinker is handed are listed in its objective (`ThinkerObjective.getArtifacts()`) and
-  shown after it. Removed:
+  shown after it. A thinker whose own code put an artifact into its conversation's registry
+  to have it shown must hand it over with `AbstractThinker.hand(artifact)`: an artifact
+  that is only registered is held and shown nowhere. Removed:
   `PreparedConversation.registrySection()`, `ContextPart.ARTIFACT_REGISTRY`,
   `ContentProcessor.buildArtifactRegistrySection()`; `CompactionJob`'s constructor takes the
   conversation's `ArtifactRegistry`. A prompt of yours that points a model at the

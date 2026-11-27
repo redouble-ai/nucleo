@@ -46,8 +46,9 @@ public class ArtifactRegistry {
     public static final String REF_FIELD = "artifact_ref";
     /** The wire shape of an artifact mention inside prose: {@code «artifact:...»} up to the closing guillemet. */
     private static final Pattern MENTION = Pattern.compile("«artifact:([^»]+)»");
-    private final Map<String, Artifact> artifacts = new HashMap<>();
-    private final Map<String, Artifact> reachableArtifacts = new HashMap<>();
+    // In the order registered: what is listed from here reaches a model, and two runs of the same work must list alike
+    private final Map<String, Artifact> artifacts = new LinkedHashMap<>();
+    private final Map<String, Artifact> reachableArtifacts = new LinkedHashMap<>();
     private final Random random = new Random();
 
     /**
@@ -256,7 +257,7 @@ public class ArtifactRegistry {
      * they resolve individually via {@link #get} but render and persist only
      * through their top-level owner.
      *
-     * @return unmodifiable map of all top-level artifacts
+     * @return unmodifiable map of all top-level artifacts, in the order they were registered
      */
     public Map<String, Artifact> getAllArtifacts() {
         return Collections.unmodifiableMap(artifacts);
