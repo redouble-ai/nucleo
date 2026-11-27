@@ -77,8 +77,10 @@ what the model is OFFERED. `requireReadOnly` asserts a tool may RUN, and is the 
 the registry is rebuilt every turn and can be widened after the definitions were built (by
 `request_tools`, by system-wide tools, by a direct `addTool`), so only the per-call check
 holds. Both are called from `AbstractThinker`'s own call path, outside any overridable
-hook. `request_tools` is swept like any mutating tool (it admits arbitrary tools);
-`request_skill` survives (admitting a skill changes the conversation's own preamble and
+hook. `RequestToolsProvider` is read-only exactly when every tool of its catalog is, so the
+sweep needs no special case for it: `ToolHub.catalogOf` gives a read-only thinker the
+read-only tools of its catalog alone, and its `request_tools` survives, while one that
+could admit a mutating tool is swept like any mutating tool. `request_skill` survives (admitting a skill changes the conversation's own preamble and
 nothing outside it).
 
 ## The meta-tools

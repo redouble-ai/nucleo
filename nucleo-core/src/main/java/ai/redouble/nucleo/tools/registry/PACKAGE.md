@@ -49,6 +49,13 @@ what the catalog holds and nothing else. A tool it asks for is checked by the ad
 with the reason. The catalog is shown to the model only through that input, never as text in
 the prompt.
 
+A model that already knows a catalog tool may call it by name without asking first. Such a
+call is checked by the same admission rules, the tool is added to the palette, and the call
+runs; a refusal comes back with the reason and nothing runs. A conversation that continues
+on a new thinker still shows the model the tools it was granted earlier, and this is how it
+goes on using them. A name that is in neither the palette nor the thinker's catalog for the
+turn is answered "Unknown tool".
+
 A catalog of more than `SommelierSettings.listedTools` tools, 30 as shipped, is not listed.
 The input of `request_tools` then names no tool and takes any name, a name the catalog does
 not hold comes back rejected, and the palette also holds `find_tools`, to which the model
@@ -115,9 +122,12 @@ A thinker bound to tools that change nothing ([Tools, thinkers and doers](../PAC
 every tool not marked read-only removed from what its model is shown, each removal logged, and
 any call to such a tool refused. The check at the call is the one that holds, since a palette
 can grow after the model was shown it: through `request_tools`, a system-wide tool, or a direct
-`addTool`. `request_tools` itself is removed from a read-only palette, because it can admit
-any tool, and `find_tools` is not offered without it; `request_skill` stays, because admitting a skill changes the conversation's
-instructions and nothing outside it.
+`addTool`.
+
+The catalog of a read-only thinker holds only its tools marked read-only. Its `request_tools`
+and `find_tools` therefore list, find and grant those and no other, a request by name for a
+tool that changes something is refused, and so is a call to one. `request_skill` stays as it
+is, because admitting a skill changes the conversation's instructions and nothing outside it.
 
 ## How it works inside
 

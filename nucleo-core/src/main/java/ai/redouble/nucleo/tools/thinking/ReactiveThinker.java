@@ -280,6 +280,7 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
             @SuppressWarnings("unchecked")
             ThinkingResponseHandler<A> responseHandler =
                     new ThinkingResponseHandler<>(toolRegistry, new PojoResponseHandler<ThinkingResponse<A>>((Class)ThinkingResponse.class), new PojoResponseHandler<>(answerClass));
+            responseHandler.setAdmissible(this::offersFromCatalog);
 
             // The ask: the turn about to be sent, whatever it already carries (the utterance,
             // the previous turn's tool results, the nudge), is answered through the thinking

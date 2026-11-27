@@ -161,6 +161,22 @@ public class ThinkingResponseHandlerToolUseTest {
     }
 
     @Test
+    void aCallFromTextToAToolTheThinkerAdmitsIsKeptRaw_whereAnyOtherUnregisteredNameIsRefused() throws Exception {
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(KnownTool.class);
+        ThinkingResponseHandler<String> handler = handler(registry);
+        handler.setAdmissible("catalog_tool"::equals);
+        ThinkingResponse<String> response = handler.parse(
+                "{ \"final_answer\": false, \"tool_calls\": [ { \"tool_name\": \"catalog_tool\", \"input\": { \"value\": \"x\" } } ] }");
+        assertEquals(1, response.getToolCalls().size());
+        assertInstanceOf(Map.class, response.getToolCalls().get(0).getInput(),
+                "the input waits, unread, for the thinker to admit the tool");
+        assertThrows(InvalidInputException.class, () -> handler.parse(
+                "{ \"final_answer\": false, \"tool_calls\": [ { \"tool_name\": \"ghost_tool\", \"input\": { \"value\": \"x\" } } ] }"),
+                "a name the thinker does not admit is refused as before");
+    }
+
+    @Test
     void allUnregisteredToolUsesArePreservedSoNoneAreOrphaned() throws Exception {
         ToolRegistry registry = new ToolRegistry();
         List<ContentBlock> blocks = List.of(

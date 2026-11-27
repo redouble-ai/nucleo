@@ -151,7 +151,7 @@ public class RequestSkillPaletteTest {
     }
 
     @Test
-    void aReadOnlyThinkerKeepsRequestSkill_whereItLosesRequestTools() {
+    void aReadOnlyThinkerKeepsRequestSkill_andARequestToolsOverReadOnlyToolsAlone() {
         ProbeThinker readOnly = new ProbeThinker(root(), new SkillSelector("pal.cite"), true);
         Set<String> palette = readOnly.palette();
         assertTrue(palette.contains(RequestSkillProvider.NAME),
@@ -161,7 +161,7 @@ public class RequestSkillPaletteTest {
         registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ai.redouble.nucleo.tools.builtin.CurrentTimeTool.class))));
         ReadOnlyPalette.sweep(registry, "probe");
         assertTrue(registry.hasTool(RequestSkillProvider.NAME));
-        assertFalse(registry.hasTool(RequestToolsProvider.NAME), "request_tools admits arbitrary tools and is swept");
+        assertTrue(registry.hasTool(RequestToolsProvider.NAME), "a request_tools that can admit only read-only tools stays");
     }
 
     @Test

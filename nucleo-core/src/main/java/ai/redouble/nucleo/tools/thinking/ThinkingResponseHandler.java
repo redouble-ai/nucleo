@@ -42,6 +42,17 @@ public class ThinkingResponseHandler<O> implements ResponseHandler<ThinkingRespo
     private final ToolRegistry toolRegistry;
     private final PojoResponseHandler<ThinkingResponse<O>> baseHandler;
     private final ResponseHandler<O> answerHandler;
+    private java.util.function.Predicate<String> admissible;
+
+    /**
+     * Names the tools that are not in the registry and that the thinker admits when they are
+     * called: those of its catalog. A call to one is kept with its raw input where a call to
+     * any other unregistered name is refused. A handler given none refuses every
+     * unregistered name.
+     */
+    public void setAdmissible(java.util.function.Predicate<String> admissible) {
+        this.admissible = admissible;
+    }
 
     /**
      * Creates a handler that converts Maps to typed POJOs for both tool inputs and answers.
@@ -272,6 +283,11 @@ public class ThinkingResponseHandler<O> implements ResponseHandler<ThinkingRespo
             if (rawInput instanceof Map) {
                 ToolProvider provider = toolRegistry.getProviderByName(toolCall.getToolName());
                 if (provider == null) {
+                    // A tool of the thinker's catalog that is not in its palette yet is kept
+                    // with its raw input: the thinker admits it and reads the input then
+                    if (admissible != null && toolCall.getToolName() != null && admissible.test(toolCall.getToolName())) {
+                        continue;
+                    }
                     throw new ai.redouble.nucleo.harness.errors.InvalidInputException(
                             "tool", toolCall.getToolName(), "tool not registered");
                 }

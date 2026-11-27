@@ -170,6 +170,7 @@ public abstract class SingleObjectiveThinker<I extends ThinkerInput, O extends T
             @SuppressWarnings("unchecked")
             ThinkingResponseHandler<O> responseHandler =
                     new ThinkingResponseHandler<>(toolRegistry, new PojoResponseHandler<ThinkingResponse<O>>((Class)ThinkingResponse.class), answerHandler);
+            responseHandler.setAdmissible(this::offersFromCatalog);
 
             // The ask: the turn about to be sent, whatever it already carries (the seeded
             // follow-up, the previous turn's tool results, a correction), is answered through

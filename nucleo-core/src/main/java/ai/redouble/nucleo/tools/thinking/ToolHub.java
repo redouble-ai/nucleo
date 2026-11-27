@@ -526,10 +526,23 @@ public class ToolHub {
     /**
      * The tools on offer to a thinker this turn: its compatible set after its own
      * {@link AbstractThinker#reconcileCatalog} hook. The one catalog {@code request_tools}
-     * admits from and {@code find_tools} looks in.
+     * admits from, {@code find_tools} looks in, and a call by name is admitted from. For a
+     * read-only thinker it holds only the tools marked read-only, so such a thinker is
+     * neither shown nor granted a tool that changes something.
      */
     public Set<ToolProvider> catalogOf(Thinker<?, ?> thinker) {
-        return ((AbstractThinker<?, ?>) thinker).reconcileCatalog(resolveCompatibleTools(thinker));
+        AbstractThinker<?, ?> owner = (AbstractThinker<?, ?>) thinker;
+        Set<ToolProvider> catalog = owner.reconcileCatalog(resolveCompatibleTools(thinker));
+        if (catalog == null || !owner.isForceReadOnly()) {
+            return catalog;
+        }
+        Set<ToolProvider> changingNothing = new LinkedHashSet<>();
+        for (ToolProvider provider : catalog) {
+            if (provider.readOnly()) {
+                changingNothing.add(provider);
+            }
+        }
+        return changingNothing;
     }
 
     /** Test-only: forgets every cached compatible set and every admission rule, and restores the sommelier the runtime starts with. */

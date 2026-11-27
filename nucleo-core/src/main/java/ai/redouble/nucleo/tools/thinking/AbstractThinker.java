@@ -524,13 +524,13 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // A catalog short enough to list travels as a typed enum inside the input schema of
         // request_tools, which the provider validates natively; it is never injected into
         // the prompt as free text. A longer one is not shown at all: request_tools takes
-        // the names find_tools returned. A read-only thinker loses request_tools to the
-        // sweep, so it is given no find_tools either.
-        Set<ToolProvider> catalog = reconcileCatalog(ToolHub.getInstance().resolveCompatibleTools(this));
+        // the names find_tools returned. The catalog of a read-only thinker holds its
+        // read-only tools alone, so its request_tools and find_tools survive the sweep.
+        Set<ToolProvider> catalog = ToolHub.getInstance().catalogOf(this);
         if (catalog != null && !catalog.isEmpty()) {
             boolean listed = catalog.size() <= Settings.get(SommelierSettings.class).listedTools;
             toolRegistry.register(new RequestToolsProvider(catalog, listed));
-            if (listed || isForceReadOnly()) {
+            if (listed) {
                 toolRegistry.unregister(FindToolsTool.NAME);
             }
             else {
@@ -920,6 +920,57 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     }
 
     /**
+     * Admits a tool the model called by name when the tool is in this thinker's catalog and
+     * not yet in its palette, through the admission a {@code request_tools} goes through,
+     * and reads the call's input as that tool's. A conversation that continues on a new
+     * thinker still shows the model the tools granted earlier, and the model calls them
+     * without asking again.
+     *
+     * <p>A name that is in neither place is left alone and answered "Unknown tool" where the
+     * tool is created.
+     *
+     * @throws GuardrailException when admission refuses the tool, with its reason
+     */
+    /**
+     * Whether a call to this name is one this thinker admits from its catalog: the tool is
+     * in the catalog of this turn and not in the palette yet.
+     */
+    protected final boolean offersFromCatalog(String name) {
+        if (toolRegistry.hasTool(name)) {
+            return false;
+        }
+        Set<ToolProvider> catalog = ToolHub.getInstance().catalogOf(this);
+        if (catalog == null) {
+            return false;
+        }
+        for (ToolProvider provider : catalog) {
+            if (provider.name().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void admitFromCatalog(ToolCall toolCall) throws LLMReadableCheckedException {
+        String name = toolCall.getToolName();
+        if (!offersFromCatalog(name)) {
+            return;
+        }
+        RequestToolsResult result = ToolHub.getInstance().requestTools(this, List.of(name), toolRegistry);
+        for (RequestToolsResult.RejectedTool refused : result.getRejected()) {
+            throw new GuardrailException("Tool '" + name + "' was not admitted: " + refused.getReason());
+        }
+        ToolProvider provider = toolRegistry.getProviderByName(name);
+        Object raw = toolCall.getInput();
+        if (raw instanceof com.fasterxml.jackson.databind.JsonNode node) {
+            toolCall.setInput(provider.parseInput(node));
+        }
+        else if (raw instanceof Map) {
+            toolCall.setInput(provider.parseInput(NucleoJsonSerializer.valueToTree(raw)));
+        }
+    }
+
+    /**
      * Submits a single tool call as a job and returns the handle, which the caller awaits
      * alongside the turn's other calls. A tool that acts on this turn's own conversation or
      * palette ({@link ConversationAware}, {@link ToolRegistryAware}) is awaited here instead,
@@ -940,6 +991,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // validation without chaining super cannot drop the guarantee. This is the
         // enforcement; the palette sweep only shapes what the model was offered, and the
         // registry can be widened after those definitions were built.
+        admitFromCatalog(toolCall);
         if (isForceReadOnly()) {
             ReadOnlyPalette.requireReadOnly(toolRegistry, toolCall.getToolName(), getClass().getSimpleName());
         }

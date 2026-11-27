@@ -130,6 +130,21 @@ public final class RequestToolsProvider implements ToolProvider {
         return DefaultToolWeights.API_CALL_DEFAULT;
     }
 
+    /**
+     * Read-only when it can admit nothing that changes anything: every tool of its catalog
+     * is read-only. The catalog of a read-only thinker is made of such tools alone, so its
+     * {@code request_tools} stays in a read-only palette.
+     */
+    @Override
+    public boolean readOnly() {
+        for (ToolProvider provider : catalog) {
+            if (!provider.readOnly()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     @Override
     public String displayName() {
         return "Request Tools";

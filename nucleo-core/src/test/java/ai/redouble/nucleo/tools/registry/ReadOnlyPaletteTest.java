@@ -178,16 +178,27 @@ public class ReadOnlyPaletteTest {
     }
 
     @Test
-    void requestToolsIsWithheldWithoutASpecialCase() {
+    void requestToolsIsWithheldWhenItCouldAdmitAToolThatChangesSomething() {
         ToolRegistry registry = new ToolRegistry();
-        registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class))));
+        registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(WriterTool.class))));
         registry.register(ReaderTool.class);
 
         ReadOnlyPalette.sweep(registry, OWNER);
 
         assertFalse(registry.hasTool(RequestToolsProvider.NAME),
-                "request_tools admits arbitrary tools, so it must not survive the sweep");
+                "a request_tools whose catalog holds a mutating tool must not survive the sweep");
         assertTrue(registry.hasTool("reader"));
+    }
+
+    @Test
+    void requestToolsOverReadOnlyToolsAloneSurvivesWithoutASpecialCase() {
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(SecondReaderTool.class))));
+
+        ReadOnlyPalette.sweep(registry, OWNER);
+
+        assertTrue(registry.hasTool(RequestToolsProvider.NAME),
+                "a request_tools that can admit only read-only tools changes nothing");
     }
 
     @Test
