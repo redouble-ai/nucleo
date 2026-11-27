@@ -90,7 +90,10 @@ model reasons over the real content:
 }
 ```
 
-An artifact returned by two tool calls is shown in both results and held once. An artifact
+What a result showed is written into the conversation when its turn is first sent, and is
+never rewritten. An artifact returned by two tool calls is shown in both results and held
+once; when the second call returned it with other values, the second result shows those,
+the first keeps what it showed, and the conversation holds the newer one. An artifact
 the objective holds is shown in the system content, after the object that holds it. A
 reference a tool writes into a text of its own, a row of a table for one, shows nothing: the
 artifact is held, and the model reads it whole with `read_artifacts` when it needs it.

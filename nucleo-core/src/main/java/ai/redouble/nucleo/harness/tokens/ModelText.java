@@ -58,7 +58,7 @@ public final class ModelText {
      */
     public static String render(ContentBlock block, ArtifactRegistry registry) {
         if (block instanceof ToolResultBlock result && !result.isError()) {
-            return render(block) + ContentProcessor.showArtifacts(ContentProcessor.writtenAsFields(result.resultJson(), registry));
+            return render(new ToolResultBlock(result.toolUseId(), ContentProcessor.withArtifacts(result.resultJson(), registry), false));
         }
         return render(block);
     }

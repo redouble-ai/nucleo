@@ -9,7 +9,9 @@ group `ai.redouble`; a published version is never changed in place.
   `=== ARTIFACT REGISTRY ===` turn that closed every request is gone. A tool result, and an
   object in a turn or in the objective, is followed by an `=== ARTIFACTS ===` section with
   the artifacts it refers to, so what was sent before never changes and a provider's prompt
-  cache keeps it. A reference a tool writes into a text of its own shows nothing. The new
+  cache keeps it. The section is written into the conversation when its turn is first sent
+  and saved with it, so an artifact that is returned again with other values is shown with
+  them in the later result and the earlier result keeps what it showed. A reference a tool writes into a text of its own shows nothing. The new
   tool `read_artifacts`, in every thinker's palette, reads held artifacts whole by their
   references and refuses a reference that is not held. A conversation holds the artifacts
   its text names: after a compaction and before a save,

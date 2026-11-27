@@ -399,7 +399,7 @@ A long field shows a summary, marked [SUMMARY: N chars], in place of its N chara
 { ... }
 ```
 
-The stored tool result is never changed: the section is added on every render, from the registry. A reference inside a string value is no `@ref` field and shows nothing. LLM sees both the reference and the summarized data, in one place. It reasons about data but can't corrupt it.
+The section is written from the registry until the turn is sent. The render that commits (`prepareMessagesForLLM`) then writes it into the conversation (`keepShownArtifacts`): a tool result's block is replaced by one that ends with its section, an object in a turn gains a text block after it, and the section of an object in the objective is kept by slot (`getObjectiveArtifacts`, saved in the snapshot). `ContentProcessor.showsArtifacts` recognizes a text that carries its section by the header, whose line breaks no serialized JSON holds, and such a text is rendered as it is. So what was sent is never rewritten, whatever the registry holds later, and a saved conversation shows each turn as it was sent. A reference inside a string value is no `@ref` field and shows nothing. LLM sees both the reference and the summarized data, in one place. It reasons about data but can't corrupt it.
 
 `ConversationContext.namedReferences()` renders the head and every message to text and collects the references in it; `releaseUnnamedArtifacts()` hands them to `ArtifactRegistry.retain`, which re-registers the named artifacts (and so everything they contain) into an emptied registry. It runs after each compaction level and before a snapshot is taken.
 

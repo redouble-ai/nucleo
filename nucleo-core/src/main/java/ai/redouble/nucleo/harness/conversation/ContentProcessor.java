@@ -84,16 +84,21 @@ public class ContentProcessor {
             return blocks;
         }
         List<ContentBlock> processed = new ArrayList<>();
-        for (ContentBlock block : blocks) {
+        for (int i = 0; i < blocks.size(); i++) {
+            ContentBlock block = blocks.get(i);
             if (block instanceof PojoBlock) {
                 JsonBlock written = (JsonBlock)processForLLM(block);
                 processed.add(written);
+                // The artifacts of an object whose turn was sent are the text block that follows it
+                if (i + 1 < blocks.size() && blocks.get(i + 1) instanceof TextBlock next && showsArtifacts(next.text())) {
+                    continue;
+                }
                 String artifacts = show(written.json());
                 if (!artifacts.isEmpty()) {
                     processed.add(new TextBlock(artifacts));
                 }
             }
-            else if (block instanceof ToolResultBlock result && !result.isError()) {
+            else if (block instanceof ToolResultBlock result && !result.isError() && !showsArtifacts(result.resultJson())) {
                 String artifacts = show(result.resultJson());
                 processed.add(artifacts.isEmpty() ? result : new ToolResultBlock(result.toolUseId(), result.resultJson() + artifacts, false));
             }
@@ -102,6 +107,65 @@ public class ContentProcessor {
             }
         }
         return processed;
+    }
+
+    /**
+     * The blocks of a turn that is being sent, to be kept in place of the given ones: each
+     * block with the artifacts it shows written into the turn, so every later rendering
+     * shows the turn as it was first sent, whatever the registry holds by then. A tool result
+     * is kept with its artifacts at its end, and an object is followed by a text block of
+     * its artifacts. A block that already carries its artifacts, and a block that shows
+     * none, are kept as they are.
+     */
+    public List<ContentBlock> withArtifactsKept(List<ContentBlock> blocks) {
+        List<ContentBlock> kept = new ArrayList<>();
+        for (int i = 0; i < blocks.size(); i++) {
+            ContentBlock block = blocks.get(i);
+            kept.add(block);
+            if (block instanceof PojoBlock) {
+                if (i + 1 < blocks.size() && blocks.get(i + 1) instanceof TextBlock next && showsArtifacts(next.text())) {
+                    continue;
+                }
+                String artifacts = show(((JsonBlock)processForLLM(block)).json());
+                if (!artifacts.isEmpty()) {
+                    kept.add(new TextBlock(artifacts));
+                }
+            }
+            else if (block instanceof ToolResultBlock result && !result.isError() && !showsArtifacts(result.resultJson())) {
+                String artifacts = show(result.resultJson());
+                if (!artifacts.isEmpty()) {
+                    kept.set(kept.size() - 1, new ToolResultBlock(result.toolUseId(), result.resultJson() + artifacts, false));
+                }
+            }
+        }
+        return kept;
+    }
+
+    /**
+     * The artifacts an object of the objective shows, as text, empty when it shows none.
+     *
+     * @param block a block of the objective
+     */
+    public String artifactsOf(ContentBlock block) {
+        return block instanceof PojoBlock ? show(((JsonBlock)processForLLM(block)).json()) : "";
+    }
+
+    /**
+     * Whether a text already carries the artifacts it shows. The header holds line breaks,
+     * which the JSON a tool's result or an object is written as never does, so the header in
+     * a text was put there by a turn that was sent.
+     */
+    public static boolean showsArtifacts(String text) {
+        return text != null && text.contains(ARTIFACTS_HEADER);
+    }
+
+    /**
+     * A tool's result with the artifacts it shows: the result as it is when its turn was
+     * sent and it carries them already, and otherwise the result followed by the artifacts
+     * written in it as the registry holds them now.
+     */
+    public static String withArtifacts(String resultJson, ArtifactRegistry registry) {
+        return showsArtifacts(resultJson) ? resultJson : resultJson + showArtifacts(writtenAsFields(resultJson, registry));
     }
 
     /**

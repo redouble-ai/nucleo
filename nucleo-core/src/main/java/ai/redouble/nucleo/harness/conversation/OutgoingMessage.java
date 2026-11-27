@@ -214,6 +214,17 @@ public class OutgoingMessage<T> implements Message, Serializable {
         return Collections.unmodifiableList(contentBlocks);
     }
 
+    /**
+     * Puts the given blocks in place of this message's. The conversation does this once, as
+     * the message is first sent, to write the artifacts the message shows into it.
+     */
+    void replaceContentBlocks(List<ContentBlock> blocks) {
+        List<ContentBlock> replacement = new ArrayList<>(blocks);
+        contentBlocks.clear();
+        contentBlocks.addAll(replacement);
+        cachedRawContent = null;
+    }
+
     public String getRawContent() {
         if (cachedRawContent == null) {
             StringBuilder sb = new StringBuilder();

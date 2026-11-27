@@ -170,6 +170,12 @@ public class ConversationContext implements Serializable {
     private transient boolean cacheTurns;
     private final List<Message> messages = new ArrayList<>();
     private final ArtifactRegistry artifactRegistry = new ArtifactRegistry();
+    /**
+     * The artifacts each object of the objective showed when the objective was first sent, as
+     * text, by the object's slot; empty for an object that showed none. A slot that is here
+     * is rendered with this text from then on.
+     */
+    private final Map<String, String> objectiveArtifacts = new LinkedHashMap<>();
     private String title;
     private String userId;
     private boolean temporary = true;
@@ -1196,7 +1202,43 @@ public class ConversationContext implements Serializable {
         // change is flow
         placeFrameworkVoice(mainObjective, messages, true);
         frozen = true;
+        keepShownArtifacts();
         return render(formatter, thinkingActive);
+    }
+
+    /**
+     * Writes the artifacts every turn and the objective show into the conversation itself,
+     * as they are at this moment: what was sent to a model is never rewritten, so a record
+     * that is read again with other values is shown with them in the result that read it
+     * again, and the earlier result keeps what it showed. A turn that already carries its
+     * artifacts is left as it is.
+     */
+    private void keepShownArtifacts() {
+        ContentProcessor processor = new ContentProcessor(this);
+        for (Map.Entry<String, ContentBlock> slot : mainObjective.entrySet()) {
+            if (slot.getValue() instanceof PojoBlock && !objectiveArtifacts.containsKey(slot.getKey())) {
+                objectiveArtifacts.put(slot.getKey(), processor.artifactsOf(slot.getValue()));
+            }
+        }
+        for (Message message : messages) {
+            if (message instanceof OutgoingMessage<?> outgoing && !outgoing.getContentBlocks().isEmpty()) {
+                List<ContentBlock> kept = processor.withArtifactsKept(outgoing.getContentBlocks());
+                if (!kept.equals(outgoing.getContentBlocks())) {
+                    outgoing.replaceContentBlocks(kept);
+                }
+            }
+        }
+    }
+
+    /** The artifacts each object of the objective showed when it was first sent, by slot; see {@link #keepShownArtifacts}. */
+    public Map<String, String> getObjectiveArtifacts() {
+        return Collections.unmodifiableMap(objectiveArtifacts);
+    }
+
+    /** Restores what {@link #getObjectiveArtifacts} returned before a save. */
+    public void setObjectiveArtifacts(Map<String, String> kept) {
+        objectiveArtifacts.clear();
+        objectiveArtifacts.putAll(kept);
     }
 
     /**
@@ -1224,6 +1266,22 @@ public class ConversationContext implements Serializable {
         List<ContentBlock> objectiveBlocks = new ArrayList<>(head.values());
         ResponseRequirements requirements = new ResponseRequirements(formatter.supportsNativeToolCalling(), thinkingActive);
         objectiveBlocks.addAll(replyFormatPosition(head, objectiveBlocks), replyFormatDefinitions(stream, requirements));
+        // An object of an objective that was sent is its JSON and the artifacts it showed then
+        Map<ContentBlock, String> keptBySlot = new IdentityHashMap<>();
+        for (Map.Entry<String, ContentBlock> slot : head.entrySet()) {
+            if (slot.getValue() instanceof PojoBlock && objectiveArtifacts.containsKey(slot.getKey())) {
+                keptBySlot.put(slot.getValue(), objectiveArtifacts.get(slot.getKey()));
+            }
+        }
+        for (int i = objectiveBlocks.size() - 1; i >= 0; i--) {
+            String kept = keptBySlot.get(objectiveBlocks.get(i));
+            if (kept != null) {
+                objectiveBlocks.set(i, processor.processForLLM(objectiveBlocks.get(i)));
+                if (!kept.isEmpty()) {
+                    objectiveBlocks.add(i + 1, new TextBlock(kept));
+                }
+            }
+        }
         String systemText = objectiveBlocks.isEmpty()
             ? ""
             : processor.buildTextContent(objectiveBlocks, formatter);

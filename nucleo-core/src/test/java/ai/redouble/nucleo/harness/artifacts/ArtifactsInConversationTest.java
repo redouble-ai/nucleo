@@ -26,7 +26,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * artifact is shown in the turn that refers to it: after the object that holds it, in the
  * system content for one the objective holds, and inside a tool's result for one the result
  * returned. A result is a view, so an artifact returned by two tool calls is shown in both
- * and held once. A reference a tool wrote into a text of its own shows nothing, and the
+ * and held once. What a turn or the objective showed is written into the conversation when
+ * it is first sent and never rewritten: a record read again with other values is shown with
+ * them in the result that read it again, the earlier result keeps what it showed, and a
+ * restored conversation shows both as they were sent. A reference a tool wrote into a text of its own shows nothing, and the
  * artifact is held all the same. The conversation names an artifact by a reference written
  * as a field or mentioned in a text; {@code releaseUnnamedArtifacts} keeps the named ones
  * with everything they contain, a list with all its rows, and releases the rest. A saved
@@ -75,6 +78,14 @@ class ArtifactsInConversationTest {
         message.setRole("user");
         message.addToolResult(toolUseId, payload, false);
         return message;
+    }
+
+    /** The model's turn that asked for a tool: a restore keeps a tool's result only with the call that asked for it. */
+    private static IncomingMessage<String> calling(String toolUseId) {
+        IncomingMessage<String> call = new IncomingMessage<>(StringResponseHandler.instance);
+        call.setContentBlocks(List.of(new ToolUseBlock(toolUseId, "fetch", "{}")));
+        call.overwriteRawContent("");
+        return call;
     }
 
     private static String asField(String ref) {
@@ -141,6 +152,52 @@ class ArtifactsInConversationTest {
     }
 
     @Test
+    void aTurnThatWasSentKeepsWhatItShowed_whenTheSameRecordIsReadAgainChanged() {
+        ConversationContext conversation = conversation();
+        WebPageArtifact asFirstRead = page("as-first-read");
+        asFirstRead.setArtifactRef("«artifact:link:page~same02»");
+        conversation.getArtifactRegistry().register(asFirstRead);
+        conversation.addMessage(calling("call-1"));
+        conversation.addMessage(result("call-1", asField("«artifact:link:page~same02»")));
+        String sent = textOf(conversation.prepareMessagesForLLM(new GenericContentFormatter(), false).turns().get(1));
+        assertTrue(sent.contains("https://example.com/as-first-read"));
+
+        WebPageArtifact asReadAgain = page("as-read-again");
+        asReadAgain.setArtifactRef("«artifact:link:page~same02»");
+        conversation.getArtifactRegistry().register(asReadAgain);
+        conversation.addMessage(calling("call-2"));
+        conversation.addMessage(result("call-2", asField("«artifact:link:page~same02»")));
+        PreparedConversation next = conversation.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        assertEquals(sent, textOf(next.turns().get(1)), "what was sent to a model is never rewritten: the earlier result shows the record as it was read then");
+        String later = textOf(next.turns().get(3));
+        assertTrue(later.contains("https://example.com/as-read-again") && !later.contains("as-first-read"), "the result that read it again shows it as it is now: " + later);
+        assertSame(asReadAgain, conversation.getArtifactRegistry().get("«artifact:link:page~same02»"), "and the conversation holds the newest");
+
+        ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
+        assertEquals(sent, textOf(restored.render(new GenericContentFormatter(), false).turns().get(1)),
+                "a turn's artifacts are saved in the turn, so a restored conversation shows it as it was sent");
+    }
+
+    @Test
+    void anObjectiveThatWasSentKeepsTheArtifactsItShowed() {
+        ConversationContext conversation = conversation();
+        Holder holder = new Holder();
+        WebPageArtifact handed = page("as-handed");
+        handed.setArtifactRef("«artifact:link:page~same03»");
+        holder.setPage(handed);
+        conversation.putMainObjective("input", holder);
+        conversation.addMessage(user("begin"));
+        String sent = conversation.prepareMessagesForLLM(new GenericContentFormatter(), false).systemText();
+        assertTrue(sent.contains("https://example.com/as-handed"));
+        WebPageArtifact changed = page("changed-since");
+        changed.setArtifactRef("«artifact:link:page~same03»");
+        conversation.getArtifactRegistry().register(changed);
+        assertEquals(sent, conversation.prepareMessagesForLLM(new GenericContentFormatter(), false).systemText(), "the system content is what was first sent, whatever is read later");
+        ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
+        assertTrue(restored.render(new GenericContentFormatter(), false).systemText().contains("https://example.com/as-handed"), "and a restored conversation shows it so too");
+    }
+
+    @Test
     void aReferenceAToolWroteIntoItsOwnTextShowsNothing_andTheArtifactIsHeld() {
         ConversationContext conversation = conversation();
         WebPageArtifact row = page("table-row");
@@ -197,11 +254,7 @@ class ArtifactsInConversationTest {
         String named = registry.register(page("named"));
         String unnamed = registry.register(page("not-named"));
         conversation.addMessage(user("read it"));
-        // a restore keeps a tool result only when the call that asked for it is in the transcript
-        IncomingMessage<String> call = new IncomingMessage<>(StringResponseHandler.instance);
-        call.setContentBlocks(List.of(new ToolUseBlock("call-1", "fetch", "{}")));
-        call.overwriteRawContent("");
-        conversation.addMessage(call);
+        conversation.addMessage(calling("call-1"));
         conversation.addMessage(result("call-1", asField(named)));
         ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
         assertNotNull(restored.getArtifactRegistry().get(named), "the artifact the text names is saved and restored");

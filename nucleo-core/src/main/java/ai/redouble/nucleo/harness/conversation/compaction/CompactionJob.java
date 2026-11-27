@@ -154,7 +154,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         }
         base.append(":\n");
         base.repeat("=", 50).append("\n");
-        base.append(task.result().resultJson()).append(ContentProcessor.showArtifacts(ContentProcessor.writtenAsFields(task.result().resultJson(), artifacts))).append("\n");
+        base.append(ContentProcessor.withArtifacts(task.result().resultJson(), artifacts)).append("\n");
         base.repeat("=", 50).append("\n\n");
         appendAgeInstructions(base, exchange);
         base.append("Instructions:\n");

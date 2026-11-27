@@ -80,6 +80,12 @@ public class ConversationPersistenceSnapshot  {
      * time it is made, and making it again costs a call.
      */
     private Map<String, Map<String, String>> artifactSummaries;
+    /**
+     * The artifacts each object of the objective showed when the objective was first sent,
+     * as text, by the object's slot. Saved so that a restored conversation shows its
+     * objective as it was sent. The artifacts a turn showed are saved in the turn itself.
+     */
+    private Map<String, String> objectiveArtifacts;
     public ConversationPersistenceSnapshot() {}
     public static ConversationPersistenceSnapshot fromConversation(ConversationContext context) {
         ConversationPersistenceSnapshot snapshot = new ConversationPersistenceSnapshot();
@@ -121,6 +127,7 @@ public class ConversationPersistenceSnapshot  {
         // What the text no longer names is released first, so a save holds what it names
         context.releaseUnnamedArtifacts();
         snapshot.artifacts = new HashMap<>(registry.getAllArtifacts());
+        snapshot.objectiveArtifacts = new LinkedHashMap<>(context.getObjectiveArtifacts());
         snapshot.artifactSummaries = new TreeMap<>();
         registry.getAllArtifactsIncludingReachable().forEach((ref, artifact) -> {
             Map<String, String> kept = artifact.getSummaries().all();
@@ -226,6 +233,9 @@ public class ConversationPersistenceSnapshot  {
         // Restore the objective. The persisted state is the truth for this conversation's
         // head, so the constructor-fresh map is nuked before the replay; the framework's
         // use-time puts refresh their slots on the next composition.
+        if (objectiveArtifacts != null) {
+            context.setObjectiveArtifacts(objectiveArtifacts);
+        }
         if (mainObjective != null) {
             context.nukeMainObjective();
             mainObjective.forEach((key, blockSnapshot) ->
@@ -259,6 +269,14 @@ public class ConversationPersistenceSnapshot  {
 
     public Map<String, Map<String, String>> getArtifactSummaries() {
         return artifactSummaries;
+    }
+
+    public Map<String, String> getObjectiveArtifacts() {
+        return objectiveArtifacts;
+    }
+
+    public void setObjectiveArtifacts(Map<String, String> objectiveArtifacts) {
+        this.objectiveArtifacts = objectiveArtifacts;
     }
 
     public void setArtifactSummaries(Map<String, Map<String, String>> artifactSummaries) {
