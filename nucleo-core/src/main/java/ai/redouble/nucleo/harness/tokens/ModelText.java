@@ -6,7 +6,6 @@
 
 package ai.redouble.nucleo.harness.tokens;
 
-import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.llm.encode.*;
@@ -52,23 +51,25 @@ public final class ModelText {
     }
 
     /**
-     * The text a model reads for one block in a conversation with the given registry: as
-     * {@link #render(ContentBlock)}, and a tool's result with the artifacts it returned shown
-     * at its end, as the conversation shows them.
+     * One block as {@link #render(ContentBlock)} reads it, without the artifacts a sent turn
+     * shows in it: a tool's result and a text end where their artifacts begin, so an
+     * artifact appears by its reference alone.
      */
-    public static String render(ContentBlock block, ArtifactRegistry registry) {
-        if (block instanceof ToolResultBlock result && !result.isError()) {
-            return render(new ToolResultBlock(result.toolUseId(), ContentProcessor.withArtifacts(result.resultJson(), registry), false));
-        }
-        return render(block);
+    public static String renderWithoutArtifacts(ContentBlock block) {
+        return switch (block) {
+            case ToolResultBlock result -> render(new ToolResultBlock(result.toolUseId(), ContentProcessor.withoutArtifacts(result.resultJson()), result.isError()));
+            case TextBlock text -> ContentProcessor.withoutArtifacts(text.text());
+            default -> render(block);
+        };
     }
 
     /**
-     * The text a model reads for one message in a conversation with the given registry: as
-     * {@link #render(Message)}, each tool result with the artifacts it returned.
+     * One message as {@link #render(Message)} reads it, without the artifacts a sent turn
+     * shows in its blocks. This is what a summary is written from: the artifacts are held by
+     * the conversation's registry and are no part of the text that is summarized.
      */
-    public static String render(Message message, ArtifactRegistry registry) {
-        return render(message, block -> render(block, registry));
+    public static String renderWithoutArtifacts(Message message) {
+        return render(message, ModelText::renderWithoutArtifacts);
     }
 
     /**

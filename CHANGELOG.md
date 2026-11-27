@@ -17,9 +17,8 @@ group `ai.redouble`; a published version is never changed in place.
   its text names: after a compaction and before a save,
   `ConversationContext.releaseUnnamedArtifacts` keeps those with everything they contain and
   releases the rest, so a saved conversation no longer stores every artifact it ever
-  touched. A summary prompt now shows a tool result with its artifacts, and at
-  `AGGRESSIVE` the newest exchange's results are summarized one by one before the exchange
-  is, so results that are large together fit the summarizing model. The artifacts a
+  touched. A summary is written from a tool result without the artifacts it shows:
+  the summary model reads each artifact's reference alone and keeps the ones it relies on. The artifacts a
   thinker is handed are listed in its objective (`ThinkerObjective.getArtifacts()`) and
   shown after it. A thinker whose own code put an artifact into its conversation's registry
   to have it shown must hand it over with `AbstractThinker.hand(artifact)`: an artifact

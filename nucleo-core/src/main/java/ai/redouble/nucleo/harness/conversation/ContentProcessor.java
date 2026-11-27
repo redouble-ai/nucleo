@@ -169,6 +169,15 @@ public class ContentProcessor {
     }
 
     /**
+     * A text without the artifacts it shows: what stands before {@link #ARTIFACTS_HEADER},
+     * where the artifacts are named by their references alone. A text that shows none is
+     * returned as it is.
+     */
+    public static String withoutArtifacts(String text) {
+        return showsArtifacts(text) ? text.substring(0, text.indexOf(ARTIFACTS_HEADER)) : text;
+    }
+
+    /**
      * Builds text content from processed blocks, applying the given formatter.
      * This combines processing and formatting in one step.
      *

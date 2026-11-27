@@ -7,7 +7,6 @@
 package ai.redouble.nucleo.harness.conversation.compaction;
 
 import ai.redouble.nucleo.harness.*;
-import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.errors.*;
@@ -53,18 +52,17 @@ import java.util.concurrent.*;
 public class LLMContextCompactor implements ContextCompactor {
     private static final Logger log = LoggerFactory.getLogger(LLMContextCompactor.class);
     /**
-     * What every summary prompt says about artifact references. After a compaction the
-     * artifacts a summary shows are gone from the conversation and the registry keeps only
-     * the ones the text still names, so the references a summary keeps decide what a model
+     * What every summary prompt says about artifact references. The artifacts are held by
+     * the conversation's registry and are no part of the text that is summarized: a summary
+     * is written from the references alone. After a compaction the registry keeps only the
+     * artifacts the text still names, so the references a summary keeps decide what a model
      * can read again.
      */
     static final String KEEP_REFERENCES = "An artifact is named by a reference written like «artifact:type~id» (e.g., «artifact:link:cite~a1b2c3»). "
-            + "After this summary the artifacts themselves are no longer shown: state in the summary the facts taken from them, "
-            + "and keep, exactly as written, the reference of every artifact the summary relies on. Leave out the references it does not rely on.";
+            + "The artifacts themselves are kept apart from this text and stay available by their references: "
+            + "keep, exactly as written, the reference of every artifact the summary relies on. Leave out the references it does not rely on.";
     private final Grade compactionGrade;
     private final Identifiable parent;
-    /** The registry of the conversation being compacted, set by {@link #compact}. */
-    private ArtifactRegistry artifacts;
 
     /**
      * Creates a compactor using the small/fast model for cheap compaction.
@@ -95,8 +93,6 @@ public class LLMContextCompactor implements ContextCompactor {
 
     @Override
     public ConversationContext compact(ConversationContext context, CompactionLevel level) {
-        // a tool result is summarized as the model read it, with the artifacts it returned
-        this.artifacts = context.getArtifactRegistry();
         List<Message> messages = context.getMessages();
         if (messages.size() < 3) {
             log.debug("Too few messages to compact: {}", messages.size());
@@ -187,75 +183,37 @@ public class LLMContextCompactor implements ContextCompactor {
     private List<Message> compactLight(List<Message> messages, List<Exchange> exchanges) {
         List<CompactionTask> tasks = new ArrayList<>();
         for (Exchange exchange : exchanges.subList(0, exchanges.size() - 1)) {
-            if (exchange.compactable()) {
-                tasks.addAll(toolResultTasks(exchange));
+            if (!exchange.compactable()) {
+                continue;
+            }
+            for (Message follower : exchange.followers) {
+                if (follower instanceof OutgoingMessage<?> outgoing) {
+                    for (ContentBlock block : outgoing.getContentBlocks()) {
+                        if (block instanceof ToolResultBlock result) {
+                            tasks.add(new ToolResultTask(exchange, outgoing, result));
+                        }
+                    }
+                }
             }
         }
         if (tasks.isEmpty()) {
             log.debug("No compactable tool results to compact in LIGHT mode");
             return new ArrayList<>(messages);
         }
-        Map<Message, Message> rebuilt = withResultsSummarized(tasks, messages);
-        List<Message> compacted = new ArrayList<>(messages.size());
-        for (Message message : messages) {
-            Message summarized = rebuilt.get(message);
-            compacted.add(summarized != null ? summarized : message);
-        }
-        return compacted;
-    }
-
-    /** One task per tool result the exchange's outgoing turns carry, in conversation order. */
-    private static List<CompactionTask> toolResultTasks(Exchange exchange) {
-        List<CompactionTask> tasks = new ArrayList<>();
-        for (Message follower : exchange.followers) {
-            if (follower instanceof OutgoingMessage<?> outgoing) {
-                for (ContentBlock block : outgoing.getContentBlocks()) {
-                    if (block instanceof ToolResultBlock result) {
-                        tasks.add(new ToolResultTask(exchange, outgoing, result));
-                    }
-                }
-            }
-        }
-        return tasks;
-    }
-
-    /**
-     * Summarizes each tool result on its own, in parallel, and answers each message that
-     * carried one as a copy whose results hold their summaries in place of their payloads.
-     * A message that carried none is not in the answer.
-     */
-    private Map<Message, Message> withResultsSummarized(List<CompactionTask> tasks, List<Message> messages) {
         Map<CompactionTask, String> summaries = runSummaries(tasks, messages);
-        Map<Message, List<ContentBlock>> blocksOf = new IdentityHashMap<>();
+        Map<Message, List<ContentBlock>> rebuilt = new IdentityHashMap<>();
         for (Map.Entry<CompactionTask, String> entry : summaries.entrySet()) {
             ToolResultTask task = (ToolResultTask)entry.getKey();
-            List<ContentBlock> blocks = blocksOf.computeIfAbsent(task.message(), m -> new ArrayList<>(task.message().getContentBlocks()));
+            List<ContentBlock> blocks = rebuilt.computeIfAbsent(task.message(), m -> new ArrayList<>(task.message().getContentBlocks()));
             int at = blocks.indexOf(task.result());
             blocks.set(at, new ToolResultBlock(task.result().toolUseId(), entry.getValue(), task.result().isError()));
         }
-        Map<Message, Message> rebuilt = new IdentityHashMap<>();
-        for (Map.Entry<Message, List<ContentBlock>> entry : blocksOf.entrySet()) {
-            rebuilt.put(entry.getKey(), OutgoingMessage.copyWithBlocks((OutgoingMessage<?>)entry.getKey(), entry.getValue()));
+        List<Message> compacted = new ArrayList<>(messages.size());
+        for (Message message : messages) {
+            List<ContentBlock> blocks = rebuilt.get(message);
+            compacted.add(blocks != null ? OutgoingMessage.copyWithBlocks((OutgoingMessage<?>)message, blocks) : message);
         }
-        return rebuilt;
-    }
-
-    /**
-     * The exchange with each of its tool results summarized on its own. The exchange a level
-     * summarizes as a whole is first reduced this way when no earlier level has reached it:
-     * its results arrive as their tools returned them, each with its artifacts, and together
-     * they can exceed the window of the model that summarizes, where one result is the
-     * smallest thing there is to summarize.
-     */
-    private Exchange resultByResult(Exchange exchange, List<Message> messages) {
-        Map<Message, Message> rebuilt = withResultsSummarized(toolResultTasks(exchange), messages);
-        Exchange reduced = new Exchange(exchange.assistant, exchange.startIdx);
-        reduced.ageWeight = exchange.ageWeight;
-        for (Message follower : exchange.followers) {
-            Message summarized = rebuilt.get(follower);
-            reduced.followers.add(summarized != null ? summarized : follower);
-        }
-        return reduced;
+        return compacted;
     }
 
     /**
@@ -309,9 +267,7 @@ public class LLMContextCompactor implements ContextCompactor {
      * AGGRESSIVE: every compactable exchange before the anchor collapses into one summary of
      * the whole history; non-compactable messages stay verbatim in order ahead of it. The anchor
      * exchange is summarized on its own, call and results together, when it may be compacted and
-     * the turns that answer it carry tool results; otherwise it stays as it is. Its results are
-     * summarized one by one first, each in a call of its own, and the exchange's summary is
-     * written from those ({@link #resultByResult}).
+     * the turns that answer it carry tool results; otherwise it stays as it is.
      */
     private List<Message> compactAggressive(List<Message> messages, List<Exchange> exchanges) throws Exception {
         Exchange anchor = exchanges.getLast();
@@ -346,8 +302,7 @@ public class LLMContextCompactor implements ContextCompactor {
             compacted.add(summaryMsg);
         }
         if (anchor.compactable() && anchor.carriesToolResults()) {
-            // LIGHT never reaches the anchor, so its results are still whole: one by one first
-            String recent = summarize(buildRecentExchangePrompt(resultByResult(anchor, messages)), CompactionType.RECENT_EXCHANGE);
+            String recent = summarize(buildRecentExchangePrompt(anchor), CompactionType.RECENT_EXCHANGE);
             // this message replaces the turn about to be answered, so it asks for the same
             // answer: the handler and the output budget of the turn it stands in for
             OutgoingMessage<?> recentMsg = anchor.followers.getLast() instanceof OutgoingMessage<?> replaced ? askingLike(replaced) : new OutgoingMessage<String>();
@@ -482,7 +437,7 @@ public class LLMContextCompactor implements ContextCompactor {
         Map<CompactionTask, JobHandle<CompactionResult>> handles = new LinkedHashMap<>();
         for (CompactionTask task : tasks) {
             List<Message> contextWindow = extractContextWindow(messages, task.exchange().startIdx);
-            CompactionJob job = new CompactionJob(this.parent, task, contextWindow, messages, artifacts, compactionGrade);
+            CompactionJob job = new CompactionJob(this.parent, task, contextWindow, messages, compactionGrade);
             handles.put(task, dispatcher.submit(job));
         }
         log.debug("Submitted {} compaction jobs in parallel", handles.size());
@@ -528,7 +483,7 @@ public class LLMContextCompactor implements ContextCompactor {
         prompt.repeat("=", 50).append("\n");
         for (Message msg : messages) {
             prompt.append("[").append(msg.getRole()).append("]: ");
-            String content = ModelText.render(msg, artifacts);
+            String content = ModelText.renderWithoutArtifacts(msg);
             if (content.length() > 500) {
                 content = content.substring(0, 500) + "...";
             }
@@ -549,7 +504,7 @@ public class LLMContextCompactor implements ContextCompactor {
         prompt.append("Summarize this latest exchange concisely, preserving key findings.\n");
         prompt.append(KEEP_REFERENCES).append("\n\n");
         for (Message msg : anchor.all()) {
-            prompt.append("[").append(msg.getRole()).append("]: ").append(ModelText.render(msg, artifacts)).append("\n\n");
+            prompt.append("[").append(msg.getRole()).append("]: ").append(ModelText.renderWithoutArtifacts(msg)).append("\n\n");
         }
         prompt.append("Provide a brief summary:");
         return prompt.toString();
@@ -561,7 +516,7 @@ public class LLMContextCompactor implements ContextCompactor {
      * that comes back empty is a failed compaction, not a summary.
      */
     String summarize(String prompt, CompactionType type) throws Exception {
-        CompactionJob job = new CompactionJob(this.parent, new SummaryTask(prompt, type), List.of(), List.of(), artifacts, compactionGrade);
+        CompactionJob job = new CompactionJob(this.parent, new SummaryTask(prompt, type), List.of(), List.of(), compactionGrade);
         return requireSummary(JobDispatcher.getInstance().submit(job).get());
     }
 

@@ -28,8 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *       non-compactable keeps both.</li>
  *   <li>LIGHT shrinks a tool result's payload inside its block, so ids and pairings stay; MODERATE
  *       collapses an exchange into one summary; AGGRESSIVE collapses everything compactable before
- *       the anchor into one summary and summarizes an anchor that carries tool results on its own,
- *       its results one by one first and the exchange from those.</li>
+ *       the anchor into one summary and summarizes an anchor that carries tool results on its own.</li>
  *   <li>Non-compactable messages survive every level verbatim, as the same instances.</li>
  *   <li>Every level leaves no tool call without its result and no result without its call, and an
  *       orphan on either side is refused by its id.</li>
@@ -215,38 +214,6 @@ public class CompactionContractTest {
         assertEquals(replaced.getRequestedOutputTokens(), recent.getRequestedOutputTokens(),
                 "and for the same output budget");
         LLMContextCompactor.requirePaired(after);
-    }
-
-    @Test
-    void aggressiveSummarizesTheAnchorsResultsOneByOne_beforeItSummarizesTheExchange() {
-        ConversationContext context = conversation();
-        context.getMessages().set(7, assistantCalling("checking", true, "C", "D"));
-        context.getMessages().set(8, results(true, "C", "D"));
-        List<String> oneByOne = new ArrayList<>();
-        List<String> recentPrompts = new ArrayList<>();
-        final class WatchingCompactor extends CannedCompactor {
-            @Override
-            Map<CompactionTask, String> runSummaries(List<CompactionTask> tasks, List<Message> messages) {
-                for (CompactionTask task : tasks) {
-                    oneByOne.add(((ToolResultTask)task).result().toolUseId());
-                }
-                return super.runSummaries(tasks, messages);
-            }
-
-            @Override
-            String summarize(String prompt, CompactionType type) {
-                if (type == CompactionType.RECENT_EXCHANGE) {
-                    recentPrompts.add(prompt);
-                }
-                return super.summarize(prompt, type);
-            }
-        }
-        new WatchingCompactor().compact(context, CompactionLevel.AGGRESSIVE);
-        assertEquals(List.of("C", "D"), oneByOne, "each result of the anchor is summarized in a call of its own: no lighter level reaches the anchor, so its results are whole");
-        assertEquals(1, recentPrompts.size());
-        assertFalse(recentPrompts.getFirst().contains("verbose payload"), "the exchange's summary is written from the results' summaries, never from their payloads together");
-        assertTrue(recentPrompts.getFirst().contains(CANNED));
-        assertTrue(context.getMessages().getLast().getRawContent().startsWith("[Recent exchange]"), "and the anchor ends as one message, as before");
     }
 
     @Test

@@ -101,10 +101,7 @@ orphan on either side is a compactor bug, thrown as `IllegalStateException` nami
   messages verbatim ahead of it. The anchor is summarized on its own as the trailing
   `[Recent exchange]` message when it may be compacted and any turn answering it carries a
   tool result, a legend or announcement after the results included; otherwise, a plain
-  answer or a pinned exchange, it stays as it is. The anchor's results are summarized one
-  by one first, each in a call of its own, and its summary is written from those: no
-  lighter level reaches the anchor, so its results are whole, each with its artifacts, and
-  together they can exceed the window of the model that summarizes.
+  answer or a pinned exchange, it stays as it is.
 
 A conversation of fewer than three messages, or one whose newest exchange has no outgoing
 turn to anchor on, is returned as it is at every level. The summary model gets its bearings
@@ -135,10 +132,11 @@ are not its business. Messages opt out
 individually via `Message.setCompactable(false)` - user inputs and final assistant
 answers are marked so by their owners and survive every level verbatim, as the same
 instances. A conversation opts out entirely via
-`ConversationContext.setCompactable(false)`. Every summary prompt shows a tool
-result with its artifacts (`ModelText.render(message, registry)`) and carries
-`LLMContextCompactor.KEEP_REFERENCES`: state the facts taken from the artifacts and keep
-the reference of each one the summary relies on. After each level
+`ConversationContext.setCompactable(false)`. The artifacts are not its business
+either: every summary prompt shows a message without the artifacts a sent turn shows in it
+(`ModelText.renderWithoutArtifacts`), each artifact by its reference alone, and carries
+`LLMContextCompactor.KEEP_REFERENCES`: keep the reference of each artifact the summary
+relies on. After each level
 `ContextWindowManager` calls `ConversationContext.releaseUnnamedArtifacts`, which rebuilds
 the registry from the references the conversation's text still names
 (`ArtifactRegistry.retain`).

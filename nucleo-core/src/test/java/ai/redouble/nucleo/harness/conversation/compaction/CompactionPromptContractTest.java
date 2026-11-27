@@ -20,10 +20,10 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Pins the prompt and job contract of the compaction summaries, asserted without an LLM:
  * the summary model reads a tool call with its input and a tool result with its payload,
- * never a placeholder; each prompt carries the instruction on artifact references (the
- * summary states the facts it took from the artifacts and keeps the «artifact:type~id»
- * reference of each one it relies on, since those are the artifacts the conversation holds
- * after the compaction); an exchange prompt's and a tool result prompt's terseness instruction follows
+ * never a placeholder; no prompt shows an artifact, only its reference, whatever a sent
+ * result shows at its end; each prompt carries the instruction on artifact references (the
+ * summary keeps the «artifact:type~id» reference of each one it relies on, since those are
+ * the artifacts the conversation holds after the compaction); an exchange prompt's and a tool result prompt's terseness instruction follows
  * the exchange's age quartile; an opening prompt shows only the messages its summary replaces;
  * the surrounding context is clipped to 300 characters a message; a summary task's prompt
  * passes through verbatim; the job is a model-dependent tool, a utility job at STANDARD
@@ -62,7 +62,7 @@ class CompactionPromptContractTest {
     }
 
     private static String prompt(LLMContextCompactor.CompactionTask task, List<Message> messages) {
-        return new CompactionJob(ROOT, task, List.of(), messages, new ai.redouble.nucleo.harness.artifacts.ArtifactRegistry(), Grade.SMALL).buildPrompt();
+        return new CompactionJob(ROOT, task, List.of(), messages, Grade.SMALL).buildPrompt();
     }
 
     @Test
@@ -81,6 +81,31 @@ class CompactionPromptContractTest {
         assertTrue(aggressive.contains("[Tool Use search]") && aggressive.contains(PAYLOAD));
         String recent = new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange);
         assertTrue(recent.contains(PAYLOAD));
+    }
+
+    @Test
+    void noSummaryPromptShowsAnArtifact_onlyItsReference() {
+        String shown = ContentProcessor.ARTIFACTS_HEADER + "--- «artifact:link:cite~a1b2c3» ---\n{\"body\": \"ARTIFACT-BODY\"}\n\n";
+        List<Message> messages = new ArrayList<>(toolLoop());
+        OutgoingMessage<String> sent = new OutgoingMessage<>(StringResponseHandler.instance);
+        sent.setRole("user");
+        sent.addToolResult("A", PAYLOAD + shown, false);
+        sent.addText(shown);
+        messages.set(2, sent);
+        LLMContextCompactor.Exchange exchange = toolExchange(messages, 0.9);
+        ToolResultBlock result = (ToolResultBlock)sent.getContentBlocks().getFirst();
+        List<String> prompts = List.of(
+                prompt(new LLMContextCompactor.ToolResultTask(exchange, sent, result), messages),
+                prompt(new LLMContextCompactor.ExchangeTask(exchange), messages),
+                new CompactionJob(ROOT, new LLMContextCompactor.ExchangeTask(toolExchange(toolLoop(), 0.9)), messages, messages, Grade.SMALL).buildPrompt(),
+                new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages),
+                new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange));
+        for (String prompt : prompts) {
+            assertFalse(prompt.contains("ARTIFACT-BODY"), "the artifacts a sent turn shows are held by the registry and are no part of what is summarized");
+            assertFalse(prompt.contains("=== ARTIFACTS ==="));
+        }
+        assertTrue(prompts.get(0).contains(PAYLOAD) && prompts.get(1).contains(PAYLOAD) && prompts.get(4).contains(PAYLOAD),
+                "the result itself is shown, with the reference it names");
     }
 
     @Test
@@ -141,7 +166,7 @@ class CompactionPromptContractTest {
         String longText = "x".repeat(350) + "TAIL-MARKER";
         List<Message> window = List.of(CompactionContractTest.user(longText, true), messages.get(1), messages.get(2));
         LLMContextCompactor.Exchange exchange = toolExchange(messages, 0.9);
-        String prompt = new CompactionJob(ROOT, new LLMContextCompactor.ExchangeTask(exchange), window, messages, new ai.redouble.nucleo.harness.artifacts.ArtifactRegistry(), Grade.SMALL).buildPrompt();
+        String prompt = new CompactionJob(ROOT, new LLMContextCompactor.ExchangeTask(exchange), window, messages, Grade.SMALL).buildPrompt();
         assertTrue(prompt.contains("x".repeat(300) + "..."), "a neighbouring message is clipped to 300 characters");
         assertFalse(prompt.contains("TAIL-MARKER"), "what lies past the clip is not sent");
     }
@@ -161,7 +186,7 @@ class CompactionPromptContractTest {
     void aSummaryJobIsAModelDependentToolAtStandardDepthAndStandardOutput() {
         CompactionJob job = new CompactionJob(ROOT,
                 new LLMContextCompactor.SummaryTask("summarize this", LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY),
-                List.of(), List.of(), new ai.redouble.nucleo.harness.artifacts.ArtifactRegistry(), Grade.SMALL);
+                List.of(), List.of(), Grade.SMALL);
         assertTrue(job instanceof AbstractModelDependentTool<?, ?>,
                 "a summary converses through the one door every exchange with a model goes through");
         assertEquals(JobType.UTILITY, job.getJobType(), "a summary is the runtime's own utility work");
@@ -176,7 +201,7 @@ class CompactionPromptContractTest {
     void theJobBuildsItsConversationOnce_andRewiresAFreshBindingPerAttempt() {
         CompactionJob job = new CompactionJob(ROOT,
                 new LLMContextCompactor.SummaryTask("summarize this", LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY),
-                List.of(), List.of(), new ai.redouble.nucleo.harness.artifacts.ArtifactRegistry(), Grade.SMALL);
+                List.of(), List.of(), Grade.SMALL);
         assertEquals(java.time.Duration.ofMinutes(6), job.getTimeout(),
                 "a hung-call guard for one LLM call, far past typical latency");
         ModelBinding first = job.getRequirements().getModelBindings().getFirst();
@@ -210,7 +235,7 @@ class CompactionPromptContractTest {
         String composed = "Create a comprehensive summary. Preserve any artifact references like «artifact:type~uuid».";
         CompactionJob job = new CompactionJob(ROOT,
                 new LLMContextCompactor.SummaryTask(composed, LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY),
-                List.of(), List.of(), new ai.redouble.nucleo.harness.artifacts.ArtifactRegistry(), Grade.SMALL);
+                List.of(), List.of(), Grade.SMALL);
         assertEquals(composed, job.buildPrompt(), "the compactor composed it; the job sends exactly that");
     }
 }

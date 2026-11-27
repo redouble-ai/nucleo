@@ -7,7 +7,6 @@
 package ai.redouble.nucleo.harness.conversation.compaction;
 
 import ai.redouble.nucleo.harness.*;
-import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.models.*;
@@ -36,7 +35,6 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
     private final LLMContextCompactor.CompactionTask task;
     private final List<Message> contextWindow;
     private final List<Message> allMessages;
-    private final ArtifactRegistry artifacts;
 
     /**
      * Creates a compaction job.
@@ -45,14 +43,12 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
      * @param task the compaction task
      * @param contextWindow surrounding messages for context
      * @param allMessages all messages in the conversation (for reference)
-     * @param artifacts the registry of the conversation being compacted: a tool result is shown to the summary model with the artifacts it returned
      * @param grade the grade the compaction call asks for
      */
     CompactionJob(Identifiable parent,
                   LLMContextCompactor.CompactionTask task,
                   List<Message> contextWindow,
                   List<Message> allMessages,
-                  ArtifactRegistry artifacts,
                   Grade grade) {
         super(parent, "CompactionJob", grade);
         // 6 min: hung-call guard for one LLM call - compacting a large context can run far past the
@@ -61,7 +57,6 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         this.task = task;
         this.contextWindow = contextWindow;
         this.allMessages = allMessages;
-        this.artifacts = artifacts;
     }
 
     /** The runtime's own work, never a tool a model called. */
@@ -130,7 +125,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         prompt.repeat("-", 50).append("\n");
         for (Message msg : contextWindow) {
             if (!own.contains(msg)) {
-                prompt.append("[").append(msg.getRole()).append("]: ").append(truncate(ModelText.render(msg, artifacts), 300)).append("\n");
+                prompt.append("[").append(msg.getRole()).append("]: ").append(truncate(ModelText.renderWithoutArtifacts(msg), 300)).append("\n");
             }
         }
         prompt.repeat("-", 50).append("\n\n");
@@ -140,6 +135,8 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
     /**
      * Builds the prompt for one tool result (LIGHT): the call that asked for it, the payload it
      * returned, and the assistant's next turn when there is one, which shows what mattered.
+     * The artifacts a sent result shows are left out: they are named in the payload by their
+     * references, and the registry holds them.
      */
     private String buildToolResultPrompt(StringBuilder base, LLMContextCompactor.ToolResultTask task) {
         LLMContextCompactor.Exchange exchange = task.exchange();
@@ -154,7 +151,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         }
         base.append(":\n");
         base.repeat("=", 50).append("\n");
-        base.append(ContentProcessor.withArtifacts(task.result().resultJson(), artifacts)).append("\n");
+        base.append(ContentProcessor.withoutArtifacts(task.result().resultJson())).append("\n");
         base.repeat("=", 50).append("\n\n");
         appendAgeInstructions(base, exchange);
         base.append("Instructions:\n");
@@ -182,7 +179,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
                 }
             }
             base.append("[").append(role).append("]: ");
-            base.append(ModelText.render(msg, artifacts)).append("\n\n");
+            base.append(ModelText.renderWithoutArtifacts(msg)).append("\n\n");
         }
         base.repeat("=", 50).append("\n\n");
         appendAgeInstructions(base, exchange);

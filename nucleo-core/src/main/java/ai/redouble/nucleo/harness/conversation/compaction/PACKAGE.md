@@ -54,9 +54,7 @@ reach.
 
 The newest exchange is left as it is below `AGGRESSIVE`; at `AGGRESSIVE`, when it may be
 compacted and the turns answering the model carry tool results, the call and its results get
-one summary of their own, so the model keeps what it just learned. Each result is summarized
-in a call of its own first and the exchange's summary is written from those, so results that
-are large together never go to the summarizing model in one prompt. That summary stands in
+one summary of their own, so the model keeps what it just learned. That summary stands in
 for the turn about to be answered, so it carries that turn's response handler and output
 budget; every other summary carries no handler and renders as its text alone. What the summary model
 reads is what your model read: a call with its input, a result with its payload. Below
@@ -74,9 +72,9 @@ answer also fits is a separate check, made by the client before it sends.
 ## What must survive
 
 Compaction rewrites the list of messages; the objective and the tools are never touched.
-The summary model reads each tool result with the artifacts it shows, states in its summary
-the facts it took from them, and keeps the reference of every artifact the summary relies
-on. After each level the conversation releases the artifacts its text no longer names
+The artifacts are no part of what is summarized either: the summary model reads each tool
+result without the artifacts it shows, where an artifact is named by its reference alone,
+and keeps the reference of every artifact the summary relies on. After each level the conversation releases the artifacts its text no longer names
 (`ConversationContext.releaseUnnamedArtifacts`); a kept reference keeps its artifact with
 everything it contains, and the model reads it whole with `read_artifacts`.
 
