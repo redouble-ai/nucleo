@@ -49,7 +49,7 @@ public class ErrorsHierarchyContractTest {
             CorrectableRuntimeLLMException.class, UncorrectableRuntimeLLMException.class,
             InvalidInputException.class, Http400Exception.class, Http413Exception.class, Http422Exception.class,
             ResourceNotFoundException.class, Http404Exception.class,
-            GuardrailException.class, JsonParseException.class, ResponseValidationException.class,
+            GuardrailException.class, JsonParseException.class, ResponseValidationException.class, ToolResultTooLargeException.class,
             ExternalServiceException.class, Http500Exception.class, Http502Exception.class, Http503Exception.class,
             HttpUnmappedStatusException.class, UpstreamThrottleException.class, Http429Exception.class,
             UnauthorizedException.class, Http401Exception.class, Http403Exception.class,

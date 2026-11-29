@@ -5,6 +5,9 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A tool result larger than the thinker's context window no longer ends the run.** The
+  model reads a correctable `ToolResultTooLargeException` with the result's size and the
+  window's in its place, and calls again for less.
 - **A model calls a tool of its catalog by name.** A call to a catalog tool that was not
   requested first is admitted through the admission rules and runs, where it was answered
   "Unknown tool"; a conversation that continues on a new thinker keeps using its tools.

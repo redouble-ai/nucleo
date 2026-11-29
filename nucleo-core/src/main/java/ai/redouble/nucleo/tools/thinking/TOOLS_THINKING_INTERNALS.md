@@ -45,6 +45,12 @@ doers](../TOOLS_INTERNALS.md).
   tool_result blocks, however the tools fail; unanswered ids are backfilled at
   reconciliation (`ToolResultReconciliationTest`,
   `ThinkingResponseHandlerToolUseTest`).
+- **A result larger than the window is refused.** A tool result of more tokens than the
+  window the thinker works within (the smaller of its comfort window and the model's
+  context) is not added to the conversation; the model reads a
+  `ToolResultTooLargeException` with both sizes in its place and calls again for less. A
+  result that fits the window is delivered however full the conversation is
+  (`ToolResultTooLargeTest`).
 - **Corrections are bounded and typed.** Parse and required-field failures go back to the
   model under `ResponseCorrection`'s budget; on exhaustion either failure surfaces, a parse
   failure as `JsonParseException` and a missing required field as

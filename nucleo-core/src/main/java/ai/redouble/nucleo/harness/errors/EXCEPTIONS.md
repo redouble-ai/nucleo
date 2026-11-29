@@ -260,6 +260,11 @@ that declined the call (`ProviderRefusalException`), which carries the model, th
 and the provider's explanation for a caller that resubmits elsewhere. All of them are
 uncorrectable.
 
+One exception of the runtime is correctable and is read by the model alone: a tool result
+of more tokens than the thinker's context window is not added to the conversation, and the
+model reads a `ToolResultTooLargeException` in its place, with the result's size and the
+window's, and calls again for less.
+
 ## How it works inside
 
 The whole hierarchy, where each member lives, and the exceptions that are addressed to the

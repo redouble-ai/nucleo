@@ -26,6 +26,7 @@ LLMReadableException (sealed, extends LLMReadable)
 |     |     GuardrailException           - policy violation: PII, prohibited content
 |     |     JsonParseException           - the model's reply was not the JSON object asked for
 |     |     ResponseValidationException  - the reply parsed but left required fields empty
+|     |     ToolResultTooLargeException  - a tool result of more tokens than the thinker's window
 |     +-- UncorrectableLLMException (non-sealed abstract) - isCorrectable() = false
 |           ExternalServiceException     - API down, HTTP 500+, network failure
 |             |   Http500Exception, Http502Exception, Http503Exception

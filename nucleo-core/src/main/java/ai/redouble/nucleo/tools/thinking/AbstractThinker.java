@@ -795,6 +795,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
                 else {
                     resultJson = "[Tool returned no result]";
                 }
+                refuseResultLargerThanWindow(toolCall, resultJson, conversation);
                 conversation.addToolResult(toolCall.getToolUseId(), resultJson, false);
                 answeredIds.add(toolCall.getToolUseId());
 
@@ -838,6 +839,23 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // is untouched and the model sees the tool appear when it appeared. Declarations
         // are add-only: a drifted definition of an already-declared name is discarded.
         conversation.addTools(buildToolDefinitionBlocks());
+    }
+
+    /**
+     * Refuses a tool result that is larger than the window this thinker works within, the
+     * smaller of its comfort window and the model's context. Such a result fits no call
+     * whatever compaction removes around it, and summarizing it would hand the model a
+     * digest in place of what it asked for. The model reads the two sizes and calls again
+     * for less. A result that fits the window is never refused here, however full the
+     * conversation is: room for it is compaction's to make.
+     */
+    private void refuseResultLargerThanWindow(ToolCall toolCall, String resultJson, ConversationContext conversation) throws ToolResultTooLargeException {
+        ModelSpec spec = accountingSpec(conversation);
+        int window = new ContextWindowManager(spec, this, comfortContextTokens, compactionTrigger).effectiveLimit();
+        int resultTokens = spec.tokenCounter().countTokens(resultJson);
+        if (resultTokens > window) {
+            throw new ToolResultTooLargeException(toolCall.getToolName(), resultTokens, window);
+        }
     }
 
     /**
