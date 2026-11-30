@@ -148,6 +148,15 @@ the run fails with the last refusal. It takes the answer class in its constructo
 `getSystemPromptText()` is abstract. `addTool` throws: a tool handed to it could never be
 offered to the model.
 
+## A tool result larger than the window
+
+A tool result of more tokens than the window the thinker works within (its comfort window, or
+the model's context when that is smaller) is not added to the conversation. The model reads a
+`ToolResultTooLargeException` in its place, which states the result's size and the window's,
+says the call completed, and asks for a narrower call. The other calls of the same turn are
+answered as usual. A result that fits the window is delivered however full the conversation
+already is; making room for it is the job of compaction.
+
 ## How it works inside
 
 The classes of this package seat by seat, and the contracts they keep - the declaration, the
