@@ -5,6 +5,10 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A rule registered on the hub decides a `request_tools` and a `request_skill`.** Its
+  guardrail failed to start while the thinker ran, and the model was told of an internal
+  error; a catalog tool called by name was not affected
+  ([#56](https://github.com/redouble-ai/nucleo/issues/56)).
 - **A tool result larger than the thinker's context window no longer ends the run.** The
   model reads a correctable `ToolResultTooLargeException` with the result's size and the
   window's in its place, and calls again for less.

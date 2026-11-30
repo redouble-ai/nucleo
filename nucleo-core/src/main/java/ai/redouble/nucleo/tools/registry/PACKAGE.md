@@ -83,6 +83,8 @@ ToolHub.getInstance().registerAdmission(ResearchCoordinator.class, "github_*", C
 
 `ResearchCoordinator` and `CodeAccessGuardrail` stand for your own thinker and admission
 guardrail. The third argument builds a fresh guardrail per check from the requesting thinker.
+The guardrail runs as that thinker's child and gives one answer whichever way the model reaches
+the tool, through `request_tools` or by calling it by name.
 The admission guardrails a tool class declares itself run as well. A guardrail's refusal reaches the model
 as the reason the tool was not granted, and a guardrail that crashes reaches it as an internal
 error, never as a verdict. Every grant and refusal goes through this one door, so the record

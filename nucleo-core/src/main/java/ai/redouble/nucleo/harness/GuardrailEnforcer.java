@@ -172,15 +172,51 @@ public final class GuardrailEnforcer {
      * a GuardrailException anywhere in the failure chain rethrows as the refusal;
      * anything else rethrows as itself - fail closed with the cause preserved.
      */
+    /**
+     * Runs an admission guardrail that judges a grant, such as a tool a thinker asks for,
+     * and returns when it passed. The guardrail's parent is the job the grant is for.
+     * Called on the thread of that job or of one of its descendants, the guardrail is
+     * submitted on the running job's behalf; called outside any job, it is submitted as any
+     * job is. The outcomes are those of every guard this class runs: a
+     * {@link GuardrailException} is the refusal, any other failure is thrown as it is, and
+     * a guardrail refused at the door is a {@link SystemException}.
+     *
+     * @param guard the guardrail, already given its {@link AdmissionContext}
+     */
+    public static void admit(AdmissionGuardrail guard) throws Exception {
+        JobContext<?> running = JobContext.currentJob();
+        if (running == null) {
+            await(JobDispatcher.getInstance().submit(guard));
+            return;
+        }
+        JobHandle<Void> handle;
+        try {
+            handle = JobDispatcher.getInstance().submitForAncestor(guard, running);
+        }
+        catch (GuardrailException refusedAtDoor) {
+            throw refusedAtTheDoor(guard, running, refusedAtDoor);
+        }
+        await(handle);
+    }
+
+    private static SystemException refusedAtTheDoor(Guardrail<?> guard, JobContext<?> gated, GuardrailException refusedAtDoor) {
+        return new SystemException("GuardrailEnforcer", guard.getClass().getSimpleName() + " was refused admission on behalf of "
+                + gated.getJob().getClass().getSimpleName() + " (job " + gated.getJobId() + "): " + refusedAtDoor.getLLMMessage(), refusedAtDoor);
+    }
+
     private static void run(Guardrail<?> guard, JobContext<?> gated) throws Exception {
         JobHandle<Void> handle;
         try {
             handle = JobDispatcher.getInstance().submitInternal(guard, gated);
         }
         catch (GuardrailException refusedAtDoor) {
-            throw new SystemException("GuardrailEnforcer", guard.getClass().getSimpleName() + " was refused admission on behalf of "
-                    + gated.getJob().getClass().getSimpleName() + " (job " + gated.getJobId() + "): " + refusedAtDoor.getLLMMessage(), refusedAtDoor);
+            throw refusedAtTheDoor(guard, gated, refusedAtDoor);
         }
+        await(handle);
+    }
+
+    /** Waits for a guard and throws its refusal, or what it failed of. */
+    private static void await(JobHandle<Void> handle) throws Exception {
         try {
             handle.get();
         }

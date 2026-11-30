@@ -355,6 +355,39 @@ public enum JobDispatcher {
     }
 
     /**
+     * The internal door for an admission guardrail that a running job submits for a grant
+     * to one of its ancestors: a thinker's request for a tool reaches the hub on the thread
+     * of the tool the model asked through, and the guardrail that judges the grant is the
+     * thinker's child. The parent wall is lifted for exactly that case and no wider: a
+     * live parent must be the running job itself or a live ancestor of it, and anything
+     * else is refused as at the public door. The scope wall holds as in
+     * {@link #submitInternal}, against the guard the running job was admitted under.
+     */
+    JobHandle<Void> submitForAncestor(AdmissionGuardrail guard, JobContext<?> running) throws LLMReadableCheckedException {
+        String parentId = guard.getParentJobId();
+        if (parentId != null && liveJobs.containsKey(parentId) && !isSelfOrLiveAncestor(parentId, running)) {
+            throw new SystemException("JobDispatcher",
+                    "Submission of " + guard.getClass().getSimpleName() + " names live job " + parentId
+                            + " as parent but runs on the thread of " + running.getJobId()
+                            + ", which is neither that job nor a descendant of it.", null);
+        }
+        judgeAndSeal(guard, flowGuardOf(running));
+        return dispatch(guard, null, null, false);
+    }
+
+    /** Whether the job with this id is the running job or one of its live ancestors. */
+    private boolean isSelfOrLiveAncestor(String jobId, JobContext<?> running) {
+        for (JobContext<?> each = running; each != null; ) {
+            if (jobId.equals(each.getJobId())) {
+                return true;
+            }
+            String parentId = each.getJob().getParentJobId();
+            each = parentId == null ? null : liveJobs.get(parentId);
+        }
+        return false;
+    }
+
+    /**
      * The guard a gated job was admitted under. An orchestrator carries it sealed on
      * itself. A leaf carries nothing, but its live parent is its submitter by the
      * parent wall, and the parent's sealed guard is precisely what the leaf's claim was

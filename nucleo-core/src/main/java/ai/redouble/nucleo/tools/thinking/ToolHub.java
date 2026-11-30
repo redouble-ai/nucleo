@@ -256,12 +256,12 @@ public class ToolHub {
      * correct. The first refusal ends the run.
      */
     private static String runAdmission(List<AdmissionGuardrail> guardrails, AdmissionContext admissionContext,
-                                       String subject, Thinker<?, ?> thinker, JobDispatcher dispatcher) {
+                                       String subject, Thinker<?, ?> thinker) {
         for (AdmissionGuardrail guardrail : guardrails) {
             try {
                 guardrail.init(admissionContext);
-                JobHandle<Void> handle = dispatcher.submit(guardrail);
-                handle.get();
+                // the request reaches the hub on the thinker's thread or on that of the tool the model asked through
+                GuardrailEnforcer.admit(guardrail);
             }
             catch (Exception e) {
                 Throwable cause = e;
@@ -310,7 +310,6 @@ public class ToolHub {
 
         List<String> admitted = new ArrayList<>();
         List<RequestToolsResult.RejectedTool> rejected = new ArrayList<>();
-        JobDispatcher dispatcher = JobDispatcher.getInstance();
         for (String toolName : toolNames) {
             if (targetRegistry.hasTool(toolName)) {
                 admitted.add(toolName);
@@ -350,7 +349,7 @@ public class ToolHub {
                 }
             }
             if (rejectionReason == null) {
-                rejectionReason = runAdmission(guardrails, admissionContext, toolName, thinker, dispatcher);
+                rejectionReason = runAdmission(guardrails, admissionContext, toolName, thinker);
             }
             if (rejectionReason == null) {
                 targetRegistry.register(provider);
@@ -463,7 +462,6 @@ public class ToolHub {
         }
         List<String> admitted = new ArrayList<>();
         List<RequestSkillResult.RejectedSkill> rejected = new ArrayList<>();
-        JobDispatcher dispatcher = JobDispatcher.getInstance();
         for (String skillName : skillNames) {
             if (loaded.contains(skillName)) {
                 admitted.add(skillName);
@@ -479,7 +477,7 @@ public class ToolHub {
                 guardrails.add(factory.apply(thinker));
             }
             AdmissionContext admissionContext = new AdmissionContext(thinker.getUserId(), thinker.getClass().getName(), null);
-            String rejectionReason = runAdmission(guardrails, admissionContext, "skill " + skillName, thinker, dispatcher);
+            String rejectionReason = runAdmission(guardrails, admissionContext, "skill " + skillName, thinker);
             if (rejectionReason == null) {
                 conversation.addSkill(skill);
                 loaded.add(skillName);
