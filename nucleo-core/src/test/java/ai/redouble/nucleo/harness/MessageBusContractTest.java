@@ -197,6 +197,27 @@ class MessageBusContractTest {
     }
 
     @Test
+    void stopWaitsForAnObserverThatKeepsReceiving_howeverLongItsQueueTakes() {
+        LinkedQueueMessageBus own = new LinkedQueueMessageBus();
+        own.start();
+        RecordingObserver<JobEvent> steady = new RecordingObserver<>(50);
+        own.subscribe(Job.class, JobEvent.class, steady);
+        for (int i = 0; i < 20; i++) {
+            own.publish(started("job-" + i, "wf-long-queue"));
+        }
+        own.stop(200);
+        assertEquals(20, steady.seen.size(), "a second of events, each received well inside the 200 ms timeout: the timeout bounds one event, never the queue");
+    }
+
+    @Test
+    void stopRefusesATimeoutThatIsNotPositive() {
+        LinkedQueueMessageBus own = new LinkedQueueMessageBus();
+        own.start();
+        assertThrows(IllegalArgumentException.class, () -> own.stop(0));
+        own.stop();
+    }
+
+    @Test
     void stopSaysWhichObserverDidNotReceiveHowManyEvents() {
         LinkedQueueMessageBus own = new LinkedQueueMessageBus();
         own.start();
@@ -212,7 +233,10 @@ class MessageBusContractTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            own.stop();
+            long before = System.nanoTime();
+            own.stop(300);
+            long tookMs = (System.nanoTime() - before) / 1_000_000;
+            assertTrue(tookMs < 30_000, "an observer stuck in one event is interrupted at the stop timeout, not waited for: " + tookMs + " ms");
             List<String> errors = appender.list.stream().filter(e -> e.getLevel() == ch.qos.logback.classic.Level.ERROR)
                     .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList();
             assertEquals(List.of("Observer " + RecordingObserver.class.getName() + " did not receive 9 events queued for it when the bus stopped"), errors,

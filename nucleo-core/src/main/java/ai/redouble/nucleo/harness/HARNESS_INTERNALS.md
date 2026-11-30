@@ -270,11 +270,11 @@ stays live, shown as CANCELLED, until it ends. A job that publishes an
 says IDLE.
 
 **The bus.** `LinkedQueueMessageBus` drops a message published before `start()` or after
-`stop()`; what was published before `stop()` is delivered before it returns, each consumer
-getting up to 5 seconds to drain its queue. A normally-paced observer's backlog is delivered
-whole; an observer whose backlog cannot clear within that window is interrupted and the
+`stop()`; what was published before `stop()` is delivered before it returns. An observer
+that keeps receiving is waited for to the end of its queue; an observer that spends longer
+than the stop timeout inside a single event is interrupted and the
 remainder dropped, with one error log line that names the observer's class and the number of
-events it did not receive, the bound existing so a wedged or slow observer cannot hang shutdown. An
+events it did not receive, the bound existing so a stuck observer cannot hang shutdown. An
 unsubscribed observer likewise receives what was already enqueued for it and nothing more,
 and the unsubscribe never blocks its caller. A second `start()` is a
 no-op; `stop()` on a bus that is not running, or a second

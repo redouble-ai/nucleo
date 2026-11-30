@@ -133,6 +133,12 @@ one, say one that writes to a database, delays only itself. An observer that thr
 logged and goes on receiving. Subscribing the same observer twice (two equal observers)
 gives one subscription and a warning.
 
+`JobDispatcher.shutdown(timeoutMs)` returns when every observer has received every event
+published before it was called, however many an observer has queued. Only a stuck observer
+bounds the wait: one that spends longer than the shutdown timeout on a single event is
+interrupted, the events it had not received are dropped, and an error log names the observer
+and the number. A stuck observer costs the others nothing.
+
 ## Publishing events of your own
 
 Inside a job, publish through the `JobContext` your `execute` method receives:

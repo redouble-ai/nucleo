@@ -62,11 +62,23 @@ public interface MessageBus {
     void start();
 
     /**
-     * Stops the message bus gracefully.
-     * Waits for in-flight messages to be processed. When it drops events an observer had not
-     * yet received, it logs an error that names the observer and the number dropped.
+     * Stops the message bus gracefully, with {@link JobDispatcher#DEFAULT_SHUTDOWN_TIMEOUT_MS}
+     * as the timeout of {@link #stop(long)}.
      */
     void stop();
+
+    /**
+     * Stops the message bus gracefully. Returns when every observer has received every event
+     * published before the call: an observer that keeps receiving is waited for, however many
+     * events are queued for it. Only a stuck observer bounds the wait: one that spends longer
+     * than {@code timeoutMs} inside a single event is interrupted, the events it had not yet
+     * received are dropped, and an error log names the observer and the number dropped.
+     *
+     * @param timeoutMs the longest an observer may spend on one event, in milliseconds; positive
+     */
+    default void stop(long timeoutMs) {
+        stop();
+    }
 
     /**
      * Removes stale subscriptions by calling isStale() on all observers.

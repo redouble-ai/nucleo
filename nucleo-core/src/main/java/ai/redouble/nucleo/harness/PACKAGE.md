@@ -349,8 +349,10 @@ MessageBus routes by type + workflow + job class
 [Events and the message bus](../events/PACKAGE.md) lists the events.
 
 A subscriber slower than the run it watches still has events queued when the dispatcher
-stops. Each subscriber gets 5 seconds to work through its queue, the rest is dropped, and an
-error log names the subscriber and the number of events it did not receive.
+stops. The dispatcher waits for it to work through its whole queue, however long that is.
+Only a subscriber that spends longer than the shutdown timeout on a single event is
+interrupted: the rest of its queue is dropped, and an error log names the subscriber and the
+number of events it did not receive.
 
 ## Asking the dispatcher what it holds
 

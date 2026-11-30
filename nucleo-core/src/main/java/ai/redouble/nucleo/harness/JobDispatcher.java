@@ -758,10 +758,21 @@ public enum JobDispatcher {
     /** The graceful drain window a {@link #shutdown} caller uses when it has no deployment-specific number. */
     public static final long DEFAULT_SHUTDOWN_TIMEOUT_MS = 30_000;
 
+    /** The timeout a shutdown runs on: the caller's when it is positive, the configured one otherwise. */
+    private long effectiveShutdownTimeout(long timeoutMs) {
+        return timeoutMs > 0 ? timeoutMs : config.shutdownTimeoutMillis();
+    }
+
     /**
-     * Shuts down the dispatcher and all active schedulers.
+     * Shuts down the dispatcher and all active schedulers. Returns when every observer on the
+     * message bus has received every event published before the call, however many events an
+     * observer has queued. The timeout bounds two things: how long running jobs are waited for
+     * before they are interrupted, and how long an observer may spend on a single event before
+     * it is interrupted as stuck and the events it had not received are dropped, with an error
+     * log that names the observer and the number.
      *
-     * @param timeoutMs maximum time to wait for shutdown
+     * @param timeoutMs the shutdown timeout in milliseconds; zero or less means the configured
+     *                  {@code shutdownTimeoutMillis}
      */
     public void shutdown(long timeoutMs) {
         if (!state.compareAndSet(State.STARTED, State.STOPPING)) {
@@ -808,7 +819,7 @@ public enum JobDispatcher {
 
         // Stop message bus
         try {
-            messageBus.stop();
+            messageBus.stop(effectiveShutdownTimeout(timeoutMs));
         }
         catch (Exception e) {
             log.error("Error stopping message bus: {}", e.getMessage());
@@ -827,8 +838,7 @@ public enum JobDispatcher {
      * Shuts down unified execution components.
      */
     private void shutdownUnifiedExecution(long timeoutMs) {
-        // Use config timeout if provided timeout is default
-        long effectiveTimeout = timeoutMs > 0 ? timeoutMs : config.shutdownTimeoutMillis();
+        long effectiveTimeout = effectiveShutdownTimeout(timeoutMs);
         // Stop queue processing threads
         if (standardQueueThread != null) {
             standardQueueThread.interrupt();

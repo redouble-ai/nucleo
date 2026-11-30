@@ -21,11 +21,12 @@ import java.util.function.*;
  *
  * <p>Lifecycle: a message published before {@link #start()} or after {@link #stop()} is
  * dropped; what was published before {@code stop()} is delivered before it returns, as
- * {@link MessageBus#stop()} promises, each consumer getting up to 5 seconds to drain its
- * queue. A normally-paced observer's backlog is delivered whole; an observer whose backlog
- * cannot clear within that window is interrupted and the remainder dropped, with an error
- * log that names the observer's class and the number of events it did not receive - the bound
- * exists so a wedged or slow observer cannot hang shutdown. An unsubscribed observer likewise
+ * {@link MessageBus#stop()} promises. An observer that keeps receiving is waited for to the
+ * end of its queue, however many events it holds; an observer that spends longer than the
+ * stop timeout inside a single event is stuck, and is interrupted and the remainder dropped,
+ * with an error log that names the observer's class and the number of events it did not
+ * receive - the bound exists so a stuck observer cannot hang shutdown, and it costs the
+ * other observers nothing. An unsubscribed observer likewise
  * receives what was already enqueued for it and nothing more; the unsubscribe never blocks
  * its caller. A second {@code start()} is a no-op; {@code stop()} on
  * a bus that is not running, or a second time, throws {@link IllegalStateException}, as does
@@ -453,6 +454,14 @@ public class LinkedQueueMessageBus implements MessageBus {
 
     @Override
     public void stop() {
+        stop(JobDispatcher.DEFAULT_SHUTDOWN_TIMEOUT_MS);
+    }
+
+    @Override
+    public void stop(long timeoutMs) {
+        if (timeoutMs <= 0) {
+            throw new IllegalArgumentException("timeoutMs must be positive: " + timeoutMs);
+        }
         if (!running.get()) {
             throw new IllegalStateException("Cannot stop: MessageBus is not running");
         }
@@ -476,17 +485,19 @@ public class LinkedQueueMessageBus implements MessageBus {
 
             // Drain, then stop. shuttingDown is set, so publish already drops and each
             // queue's content is fixed: what was published before stop. beginDrain turns
-            // each consumer from waiting into exiting-on-empty; the 5-second join per
-            // consumer exists so a wedged or slow observer cannot hang shutdown - one
-            // whose backlog cannot clear within it is interrupted by the stop below and
-            // the remainder dropped.
+            // each consumer from waiting into exiting-on-empty. A consumer that keeps
+            // receiving is waited for to the end of its queue, however long that is; one
+            // that spends longer than the timeout inside a single event is stuck, and is
+            // interrupted so that it cannot hang shutdown. The consumers drain side by
+            // side, so waiting on one costs the others nothing.
             List<Thread> threads = List.copyOf(subscriptionThreads);
-            for (SubscriptionImpl sub : subscriptionsById.values()) {
+            List<SubscriptionImpl> subscriptions = List.copyOf(subscriptionsById.values());
+            for (SubscriptionImpl sub : subscriptions) {
                 sub.beginDrain();
             }
-            for (Thread thread : threads) {
+            for (SubscriptionImpl sub : subscriptions) {
                 try {
-                    thread.join(5000);
+                    sub.awaitDrained(timeoutMs);
                 }
                 catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -494,14 +505,14 @@ public class LinkedQueueMessageBus implements MessageBus {
             }
 
             // Stop all subscriptions; a drained consumer has already exited
-            for (SubscriptionImpl sub : subscriptionsById.values()) {
+            for (SubscriptionImpl sub : subscriptions) {
                 sub.stop();
             }
 
-            // Wait for the interrupted stragglers to finish
+            // An interrupted consumer gets the same timeout to leave its observer
             for (Thread thread : threads) {
                 try {
-                    thread.join(5000);
+                    thread.join(timeoutMs);
                 }
                 catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -568,7 +579,13 @@ public class LinkedQueueMessageBus implements MessageBus {
         private final AtomicBoolean active;
         /** Set by stop()'s drain: the consumer exits when its queue is empty instead of waiting. */
         private volatile boolean draining;
-        private Thread processingThread;
+        private volatile Thread processingThread;
+        /** Guards {@link #observing} and {@link #eventStartNanos}, so stop() judges one event and interrupts that one. */
+        private final Object eventMonitor = new Object();
+        /** True while the observer holds an event. */
+        private boolean observing;
+        /** When the observer was handed the event it holds. */
+        private long eventStartNanos;
 
         @SuppressWarnings("unchecked")
         SubscriptionImpl(String id, Class<? extends Job> jobType, Class<? extends JobEvent> messageType, String workflowId, JobObserver<?> observer) {
@@ -664,6 +681,31 @@ public class LinkedQueueMessageBus implements MessageBus {
             draining = true;
         }
 
+        /**
+         * Returns when the consumer has emptied its queue and exited, or has been interrupted
+         * for spending longer than {@code timeoutMs} inside one event. Each wait ends at the
+         * deadline of the event the observer holds, so a consumer that moves from event to
+         * event is waited for without limit.
+         */
+        void awaitDrained(long timeoutMs) throws InterruptedException {
+            Thread thread = processingThread;
+            if (thread == null) {
+                return;
+            }
+            long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+            while (thread.isAlive()) {
+                long remainingNanos;
+                synchronized (eventMonitor) {
+                    remainingNanos = observing ? timeoutNanos - (System.nanoTime() - eventStartNanos) : timeoutNanos;
+                    if (remainingNanos <= 0) {
+                        stop();
+                        return;
+                    }
+                }
+                thread.join(Math.max(1, TimeUnit.NANOSECONDS.toMillis(remainingNanos)));
+            }
+        }
+
         void stop() {
             active.set(false);
             if (processingThread != null) {
@@ -684,6 +726,10 @@ public class LinkedQueueMessageBus implements MessageBus {
                         }
                         continue;
                     }
+                    synchronized (eventMonitor) {
+                        eventStartNanos = System.nanoTime();
+                        observing = true;
+                    }
                     try {
                         // Event already filtered by predicate, just observe it
                         observer.observe(message);
@@ -691,6 +737,11 @@ public class LinkedQueueMessageBus implements MessageBus {
                     catch (Exception e) {
                         // Log but don't stop processing
                         log.error("Error in message observer: {}", e.getMessage(), e);
+                    }
+                    finally {
+                        synchronized (eventMonitor) {
+                            observing = false;
+                        }
                     }
                 }
                 catch (InterruptedException e) {

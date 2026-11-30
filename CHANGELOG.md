@@ -5,6 +5,11 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Shutting the dispatcher down no longer drops events an observer was still working
+  through.** `JobDispatcher.shutdown(timeoutMs)` waits for every observer to receive what was
+  published before the call, however long its queue takes; the timeout bounds one event, so
+  only a stuck observer is interrupted. The fixed five seconds per observer are gone, and
+  `MessageBus` gains `stop(timeoutMs)`.
 - **A rule registered on the hub decides a `request_tools` and a `request_skill`.** Its
   guardrail failed to start while the thinker ran, and the model was told of an internal
   error; a catalog tool called by name was not affected
