@@ -53,7 +53,8 @@ A model that already knows a catalog tool may call it by name without asking fir
 call is checked by the same admission rules, the tool is added to the palette, and the call
 runs; a refusal comes back with the reason and nothing runs. A conversation that continues
 on a new thinker still shows the model the tools it was granted earlier, and this is how it
-goes on using them. A name that is in neither the palette nor the thinker's catalog for the
+goes on using them. The description of `request_tools` tells the model so: a tool already
+among its tools is called directly, without being activated again. A name that is in neither the palette nor the thinker's catalog for the
 turn is answered "Unknown tool".
 
 A catalog of more than `SommelierSettings.listedTools` tools, 30 as shipped, is not listed.

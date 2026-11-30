@@ -50,11 +50,16 @@ public final class RequestToolsProvider implements ToolProvider {
     /** The input's one field as the wire spells it: {@link RequestToolsInput#getToolNames()} in snake_case. */
     public static final String TOOL_NAMES = "tool_names";
 
+    // a conversation that continues on a new thinker still shows the model the tools it was granted, and a
+    // call to one is admitted by name: without the last sentence a model activates them again every turn
+    private static final String ALREADY_ACTIVE =
+            " A tool that is already among your tools is active, even when the catalog lists it too: call it directly, without activating it again.";
+
     private static final String DESCRIPTION =
-            "Activate tools from the catalog. Pass tool names to load their full schemas so you can call them.";
+            "Activate tools from the catalog. Pass tool names to load their full schemas so you can call them." + ALREADY_ACTIVE;
 
     private static final String UNLISTED_DESCRIPTION =
-            "Activate tools from the catalog. Pass the tool names find_tools returned to load their full schemas so you can call them.";
+            "Activate tools from the catalog. Pass the tool names find_tools returned to load their full schemas so you can call them." + ALREADY_ACTIVE;
 
     private final Set<ToolProvider> catalog;
     private final boolean listed;

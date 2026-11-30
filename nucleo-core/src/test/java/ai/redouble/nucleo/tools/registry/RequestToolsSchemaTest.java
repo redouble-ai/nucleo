@@ -53,6 +53,25 @@ public class RequestToolsSchemaTest {
      * snake_case and drops unknown keys silently, so a schema spelling the field any other
      * way makes every model call arrive with no names at all.
      */
+    /**
+     * A conversation that continues on a new thinker shows the model both a tool it was granted and
+     * the catalog that lists it. The description says such a tool is called directly, so that a model
+     * does not spend a round activating it again; the tool's own class and both forms of the
+     * declaration say the same.
+     */
+    @Test
+    void theDescriptionSaysAToolAlreadyAmongTheModelsToolsIsCalledWithoutActivatingItAgain() {
+        Set<ToolProvider> catalog = Set.of(ClassToolProvider.of(CurrentTimeTool.class));
+        String told = "A tool that is already among your tools is active, even when the catalog lists it too: call it directly, without activating it again.";
+        String listed = new RequestToolsProvider(catalog).description();
+        String unlisted = new RequestToolsProvider(catalog, false).description();
+        assertTrue(listed.endsWith(told), listed);
+        assertTrue(unlisted.endsWith(told), unlisted);
+        assertTrue(unlisted.contains("find_tools"), "a catalog too long to list still points at find_tools: " + unlisted);
+        assertEquals(listed, RequestToolsTool.class.getAnnotation(ai.redouble.nucleo.harness.schema.LLMDescription.class).value(),
+                "the tool's class describes itself as its listed declaration does");
+    }
+
     @Test
     void aCallSpelledAsTheSchemaPublishesItParsesToTheNames() throws Exception {
         RequestToolsProvider provider = new RequestToolsProvider(Set.of(ClassToolProvider.of(CurrentTimeTool.class)));
