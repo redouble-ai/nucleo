@@ -560,8 +560,9 @@ public abstract class AbstractLLMClient<B> extends AbstractRateLimitedClient imp
     /**
      * The {@code reasoning_effort} word for a call's depth on a {@link ThinkingMode#REASONING_EFFORT}
      * model. The model always reasons - there is no "none" - so IMMEDIATE and QUICK map to the floor
-     * (low), STANDARD to medium, and the thorough depths to high. Shared by every client that speaks
-     * that vocabulary (OpenAI direct, gpt-oss on Bedrock Converse) so depth means one thing.
+     * (low), STANDARD to medium, and the thorough depths to high: the three words every model of
+     * that vocabulary accepts. A client asks {@link #reasoningEffortFor(ModelSpec, Depth)}, which
+     * raises {@link Depth#ULTRA_THOROUGH} to the model's own top effort.
      */
     protected static String reasoningEffortFor(Depth depth) {
         return switch (depth) {
@@ -569,6 +570,20 @@ public abstract class AbstractLLMClient<B> extends AbstractRateLimitedClient imp
             case STANDARD -> "medium";
             case THOROUGH, ULTRA_THOROUGH -> "high";
         };
+    }
+
+    /**
+     * The effort word of a call's depth on a model: the model's own top effort
+     * ({@link ModelSpec#getTopEffort()}) at {@link Depth#ULTRA_THOROUGH} when its catalog entry
+     * declares one, and the three-word ladder of {@link #reasoningEffortFor(Depth)} otherwise.
+     * The one translation for every provider that takes an effort word, so the deepest seat
+     * reasons as hard as whichever model serves it allows.
+     */
+    protected static String reasoningEffortFor(ModelSpec model, Depth depth) {
+        if (depth == Depth.ULTRA_THOROUGH && model.getTopEffort() != null) {
+            return model.getTopEffort();
+        }
+        return reasoningEffortFor(depth);
     }
 
     /**

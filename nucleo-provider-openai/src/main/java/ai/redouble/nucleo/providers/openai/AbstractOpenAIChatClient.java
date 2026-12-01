@@ -108,7 +108,7 @@ public abstract class AbstractOpenAIChatClient extends AbstractLLMClient<ObjectN
         // sets how much of it the model spends. Left unset the provider defaults to medium.
         ConversationContext context = request.getContext();
         if (context.getModel().getThinkingMode() == ThinkingMode.REASONING_EFFORT) {
-            requestJson.put("reasoning_effort", reasoningEffortFor(context.resolveDepth()));
+            requestJson.put("reasoning_effort", reasoningEffortFor(context.getModel(), context.resolveDepth()));
         }
         if (temperature != null) {
             requestJson.put("temperature", this.temperature);
@@ -469,7 +469,7 @@ public abstract class AbstractOpenAIChatClient extends AbstractLLMClient<ObjectN
         // reasoning comes back encrypted so it can go back verbatim on the next turn
         requestJson.put("store", false);
         if (context.getModel().getThinkingMode() == ThinkingMode.REASONING_EFFORT) {
-            requestJson.putObject("reasoning").put("effort", reasoningEffortFor(context.resolveDepth()));
+            requestJson.putObject("reasoning").put("effort", reasoningEffortFor(context.getModel(), context.resolveDepth()));
             requestJson.putArray("include").add("reasoning.encrypted_content");
         }
         if (context.getLastOutgoingMessage().getResponseHandler().formatName() != null) {

@@ -43,6 +43,7 @@ public abstract class AbstractModelSpec implements ModelSpec {
     private boolean unverified;
     private boolean requiresLax;
     private boolean toolsSuspendReasoning;
+    private String topEffort;
     private int cacheBreakpoints;
     private int tpm;
     private int rpm;
@@ -204,6 +205,11 @@ public abstract class AbstractModelSpec implements ModelSpec {
     public boolean toolsSuspendReasoning() {return toolsSuspendReasoning;}
 
     public void setToolsSuspendReasoning(boolean toolsSuspendReasoning) {this.toolsSuspendReasoning = toolsSuspendReasoning;}
+
+    @Override
+    public String getTopEffort() {return topEffort;}
+
+    public void setTopEffort(String topEffort) {this.topEffort = topEffort;}
 
     @Override
     public int getCacheBreakpoints() {return cacheBreakpoints;}

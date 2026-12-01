@@ -55,7 +55,8 @@ written in the deployment's `models.json`, and the discovery keeps them as writt
 ## What it serves
 
 Chat with tool calls in OpenAI's own format, pictures, streaming through OpenAI's own
-client, and the reasoning effort of the request's depth on reasoning models; and
+client, and the reasoning effort of the request's depth on reasoning models (`low`, `medium`
+and `high`, and at `Depth.ULTRA_THOROUGH` the `top_effort` the catalog entry states); and
 embeddings. The library ships a small
 catalog of OpenAI entries with the public facts and OpenAI's tier-1 limits, used when the
 deployment has no `models.json` of its own. OpenAI lists no rate limits; each response

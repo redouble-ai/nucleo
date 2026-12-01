@@ -13,6 +13,7 @@ import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.errors.retry.*;
 import ai.redouble.nucleo.harness.llm.encode.*;
 import ai.redouble.nucleo.harness.models.*;
+import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.harness.tokens.*;
 import org.junit.jupiter.api.*;
 
@@ -372,6 +373,19 @@ public class AbstractLLMClientTemplateContractsTest {
         assertEquals("medium", AbstractLLMClient.reasoningEffortFor(Depth.STANDARD));
         assertEquals("high", AbstractLLMClient.reasoningEffortFor(Depth.THOROUGH));
         assertEquals("high", AbstractLLMClient.reasoningEffortFor(Depth.ULTRA_THOROUGH));
+    }
+
+    @Test
+    void reasoningEffort_ultraThoroughTakesTheModelsTopEffort() {
+        StandardModelSpec declared = NucleoJsonSerializer.convert(NucleoJsonSerializer.valueToTree(TestModels.small()), StandardModelSpec.class);
+        declared.setTopEffort("max");
+        assertEquals("max", AbstractLLMClient.reasoningEffortFor(declared, Depth.ULTRA_THOROUGH),
+                "the deepest depth sends the top effort the catalog entry declares");
+        assertEquals("high", AbstractLLMClient.reasoningEffortFor(declared, Depth.THOROUGH),
+                "the top effort belongs to the deepest depth only");
+        assertEquals("low", AbstractLLMClient.reasoningEffortFor(declared, Depth.IMMEDIATE));
+        assertEquals("high", AbstractLLMClient.reasoningEffortFor(TestModels.small(), Depth.ULTRA_THOROUGH),
+                "an entry that declares no top effort sends the ladder's high");
     }
 
     @Test

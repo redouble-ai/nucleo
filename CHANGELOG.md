@@ -5,6 +5,10 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A call at `Depth.ULTRA_THOROUGH` reasons at the highest effort its model accepts.** A
+  catalog entry states it as `top_effort` (`xhigh`, `max`), and every client that sends an
+  effort word sends that one at the deepest depth; an entry that states none sends `high` as
+  before. `ModelSpec` gains `getTopEffort()`.
 - **Shutting the dispatcher down no longer drops events an observer was still working
   through.** `JobDispatcher.shutdown(timeoutMs)` waits for every observer to receive what was
   published before the call, however long its queue takes; the timeout bounds one event, so

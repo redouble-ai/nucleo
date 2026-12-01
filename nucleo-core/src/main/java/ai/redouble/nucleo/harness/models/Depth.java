@@ -17,7 +17,9 @@ package ai.redouble.nucleo.harness.models;
  *
  * <p>Depth is also the single vocabulary for thinking effort: a model's extended-thinking
  * budget scales from it ({@link ModelSpec#getThinkingBudget(Depth)}), and adaptive models
- * receive it as their effort level. {@link #IMMEDIATE} attaches no thinking.
+ * receive it as their effort level. {@link #ULTRA_THOROUGH} sends the highest effort its
+ * model accepts where the catalog entry states one ({@link ModelSpec#getTopEffort()}).
+ * {@link #IMMEDIATE} attaches no thinking.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-02-21)

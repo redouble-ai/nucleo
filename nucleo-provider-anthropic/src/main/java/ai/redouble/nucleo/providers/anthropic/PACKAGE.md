@@ -15,7 +15,8 @@ says how a credential reaches the runtime.
 Claude, with the features the Messages API carries: pictures and PDF documents sent as
 themselves, tool calls in the API's own format, the model's extended or adaptive thinking
 (set per catalog entry by `thinking_mode`, and passed back to the model on the next turn
-exactly as it came), and prompt caching, with the number of cache breakpoints the entry
+exactly as it came; an adaptive model is sent the effort of the request's depth, and at
+`Depth.ULTRA_THOROUGH` the `top_effort` the entry states), and prompt caching, with the number of cache breakpoints the entry
 allows (`cache_breakpoints`).
 
 The library ships a small catalog of its own: the current Claude model of each family on

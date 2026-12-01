@@ -81,6 +81,10 @@ limits, and the same identity. An entry from the Anthropic library's shipped cat
   carry. An entry without it is a model that takes none: it caches by itself or not at all.
   What a client does with them is on the
   [Conversations](../conversation/PACKAGE.md) page.
+- `top_effort` is the highest reasoning effort word the endpoint accepts, such as `xhigh` or
+  `max`. A call at `Depth.ULTRA_THOROUGH` sends it. An entry without it sends `high` at that
+  depth, the same word as `Depth.THOROUGH`. State only a word the provider documents for that
+  model on that endpoint: a word it refuses comes back as the provider's error.
 
 **Where the file comes from.** Every provider library ships a small catalog of its own: the
 current model of each family, with its public facts, list prices and the provider's

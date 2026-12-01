@@ -206,7 +206,7 @@ public class BedrockConverseClient extends AbstractLLMClient<ContentBlock> {
         // thinking budget as headroom above the declared answer.
         if (context.getModel().getThinkingMode() == ThinkingMode.REASONING_EFFORT) {
             requestBuilder.additionalModelRequestFields(software.amazon.awssdk.core.document.Document.mapBuilder()
-                    .putString("reasoning_effort", reasoningEffortFor(context.resolveDepth()))
+                    .putString("reasoning_effort", reasoningEffortFor(context.getModel(), context.resolveDepth()))
                     .build());
         }
         if (!systemBlocks.isEmpty()) {

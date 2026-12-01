@@ -221,7 +221,7 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
             case EXTENDED -> paramsBuilder.thinking(ThinkingConfigEnabled.builder().budgetTokens(thinkingBudget).build());
             case ADAPTIVE -> {
                 paramsBuilder.thinking(ThinkingConfigAdaptive.builder().display(ThinkingConfigAdaptive.Display.SUMMARIZED).build());
-                paramsBuilder.outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.of(depthToAnthropicEffort(depth))).build());
+                paramsBuilder.outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.of(depthToAnthropicEffort(model, depth))).build());
             }
             case NONE -> { return false; }
             // a reasoning-effort model (OpenAI direct, gpt-oss on Converse) never reaches an
@@ -231,13 +231,17 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
         return true;
     }
 
-    private static String depthToAnthropicEffort(Depth depth) {
-        return switch (depth) {
-            case QUICK -> "low";
-            case STANDARD -> "medium";
-            case THOROUGH, ULTRA_THOROUGH -> "high";
-            case IMMEDIATE -> throw new IllegalArgumentException("IMMEDIATE depth should not reach adaptive config");
-        };
+    /**
+     * The {@code output_config.effort} word of a call's depth on an adaptive-thinking model:
+     * the shared translation of {@link #reasoningEffortFor(ModelSpec, Depth)}, so
+     * {@link Depth#ULTRA_THOROUGH} sends the entry's top effort. IMMEDIATE attaches no thinking
+     * and never asks.
+     */
+    static String depthToAnthropicEffort(ModelSpec model, Depth depth) {
+        if (depth == Depth.IMMEDIATE) {
+            throw new IllegalArgumentException("IMMEDIATE depth should not reach adaptive config");
+        }
+        return reasoningEffortFor(model, depth);
     }
 
     /**

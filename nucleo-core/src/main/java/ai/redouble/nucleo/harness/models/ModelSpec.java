@@ -254,6 +254,15 @@ public interface ModelSpec {
     boolean toolsSuspendReasoning();
 
     /**
+     * The highest reasoning effort word this endpoint accepts, declared in the catalog
+     * ({@code top_effort}): a call at {@link Depth#ULTRA_THOROUGH} sends it. Providers extend
+     * their effort ladders model by model ({@code xhigh}, {@code max}), so how far it goes is
+     * a fact of the model on that surface. Null on an entry that declares none, whose
+     * {@link Depth#ULTRA_THOROUGH} call sends {@code high}, the word of {@link Depth#THOROUGH}.
+     */
+    String getTopEffort();
+
+    /**
      * How many prompt-cache breakpoints one request to this endpoint may carry, declared in
      * the catalog ({@code cache_breakpoints}). Zero is an endpoint that takes none: it caches
      * by itself or not at all, and its client marks nothing. A client whose provider writes
