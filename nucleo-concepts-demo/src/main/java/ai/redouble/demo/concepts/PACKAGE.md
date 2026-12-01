@@ -72,8 +72,10 @@ so the two limits bind in turn; the classes' own documentation says why each is 
 **Benchmark.** The order agent raced on every model of every grade the deployment can call,
 judged blind by the strongest against a reference run, as
 [Racing a grade](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/benchmark/PACKAGE.md)
-describes. The page counts the runs as they land, then shows the five best models with score
-and cost, and the cheapest and the dearest of those with the top score.
+describes. Before the race, a spoiler lists the models it will run, by grade. The race draws in
+the demo's own table (the engine's `race.js`): one row per run, live, sorted by the judge's
+score, cost and score coloured from green to red, the judge's verdict folded under each row.
+Under it, the cheapest and the dearest of the models with the top score.
 
 ## Endpoints
 
@@ -88,6 +90,7 @@ documents for the agent run and the benchmark.
 - `POST /artifacts/handoff` - `{query}`: the orders passed on by handoff, every model turn carrying its request as sent
 - `POST /exceptions` - `{query}`: the shipment agent
 - `POST /admission` - `{entries}`: the ledger drill, at least one posting
+- `GET /benchmark/models` - the catalog ids of the models a race runs now
 - `POST /benchmark` - `{query, runs}`: the race, at least one run per model
 
 `NucleoConceptsApplicationTest` runs the page's door, the whole drill and a model section's

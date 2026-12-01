@@ -72,6 +72,7 @@
 <section id="benchmark">
   <h2><span class="n">5</span> Benchmark</h2>
   <p class="lead">One agent, every model, judged blind.</p>
+  <details id="benchmark-models" class="models" hidden><summary></summary><div></div></details>
   <form id="benchmark-form">
     <label class="grow">Question<input name="query" value="Where are my orders A-1002 and A-1005?" required></label>
     <label>Runs<input name="runs" type="number" min="1" value="1" required></label>
@@ -80,6 +81,8 @@
   <div id="benchmark-out" class="result"></div>
 </section>
 </main>
+<script src="common.js"></script>
+<script src="race.js"></script>
 <script src="concepts.js"></script>
 </body>
 </html>

@@ -102,7 +102,9 @@ role the process runs under: whatever the AWS default chains resolve).
 ## Endpoints
 
 - `GET /` - the page, `nucleo-demo-engine`'s `META-INF/resources/index.html`, over the stylesheet
-  `demo.css` and the script `demo.js` beside it: the credentials and the catalog at the top
+  `demo.css` and the scripts beside it: `common.js` (the formats and the streamed-line reader),
+  `race.js` (the live benchmark table, which the concepts demo draws too) and `demo.js` (the
+  page itself). The credentials and the catalog sit at the top
   (stating the shipped defaults as the starting state until Discover writes the catalog), then
   one form per step below, each rendering its endpoint's result as tables. The benchmark's cost
   and judge columns are heat-mapped from best to worst, as the runtime's log table is. Each

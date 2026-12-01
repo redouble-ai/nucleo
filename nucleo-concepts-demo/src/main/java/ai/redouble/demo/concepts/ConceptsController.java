@@ -142,6 +142,19 @@ public class ConceptsController {
     }
 
     /**
+     * The catalog ids of the models a benchmark races now: every model of every grade this
+     * deployment can call, the same list {@link #benchmark} hands the race.
+     */
+    @GetMapping("/benchmark/models")
+    public List<String> benchmarkModels() {
+        List<String> ids = new ArrayList<>();
+        for (ModelSpec spec : DemoBenchmark.everyRung()) {
+            ids.add(spec.getId());
+        }
+        return ids;
+    }
+
+    /**
      * Benchmark: the examples' order agent raced on every model of every grade this deployment
      * can call, {@code runs} times each, judged blind by the strongest, as the engine's race
      * streams it.

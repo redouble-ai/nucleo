@@ -2,10 +2,8 @@
 // arrive. Every run line comes from the demo engine's AgentTrace (or BenchmarkRace for the
 // benchmark); DEMO_INTERNALS.md in nucleo-demo documents their shape.
 
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+// $, esc, money and readLines come from the engine's common.js; the race table from its race.js.
 const badge = (cls, text) => `<span class="badge ${cls}">${esc(text)}</span>`;
-const money = (v, cur) => v == null ? '' : `${v < 0.01 ? v.toFixed(5) : v.toFixed(3)} ${esc(cur || '')}`;
 
 /** Posts the body and calls onLine with every JSON line of the streamed answer; a refused request is thrown with its message. */
 async function stream(path, body, onLine) {
@@ -14,20 +12,7 @@ async function stream(path, body, onLine) {
     const failure = await response.json().catch(() => ({}));
     throw new Error(failure.message || `${response.status} ${response.statusText}`);
   }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = '';
-  for (;;) {
-    const {value, done} = await reader.read();
-    if (done) break;
-    buffered += decoder.decode(value, {stream: true});
-    let cut;
-    while ((cut = buffered.indexOf('\n')) >= 0) {
-      const text = buffered.slice(0, cut).trim();
-      buffered = buffered.slice(cut + 1);
-      if (text) onLine(JSON.parse(text));
-    }
-  }
+  await readLines(response, onLine);
 }
 
 /** Runs a form's section: disables the button while the run is on, and shows a refused request in place of the result. */
@@ -103,6 +88,26 @@ async function loadStatus() {
   $('status').innerHTML = configured.length
       ? `${badge('b-ok', 'connected')}${small ? ` SMALL: <code>${esc(small)}</code>` : ''}`
       : `${badge('b-warn', 'no provider')} Export a provider's credential before starting the process (AGENTS.md names the variables). Admission runs without one.`;
+  await loadRaced(status);
+}
+
+/** The models a race runs now, by grade, behind a spoiler: the server's own list, graded from the catalog. */
+async function loadRaced(status) {
+  const ids = await (await fetch('benchmark/models')).json();
+  if (!ids.length) return;
+  // race.js's grade map, which its table reads too
+  gradeOf = Object.fromEntries(status.entries.map(e => [e.id, e.grade]));
+  const byGrade = new Map();
+  for (const id of ids) {
+    const grade = gradeOf[id];
+    if (!byGrade.has(grade)) byGrade.set(grade, []);
+    byGrade.get(grade).push(id);
+  }
+  const spoiler = $('benchmark-models');
+  spoiler.querySelector('summary').textContent = `${ids.length} models available`;
+  spoiler.querySelector('div').innerHTML = [...byGrade].map(([grade, models]) =>
+      `<div class="grade"><span class="dim">${esc(grade)}</span> ${models.map(m => `<code>${esc(m)}</code>`).join(' ')}</div>`).join('');
+  spoiler.hidden = false;
 }
 
 // ---- 1. scope -----------------------------------------------------------------------------
@@ -407,33 +412,37 @@ section('admission-form', async data => {
 
 // ---- 5. benchmark -------------------------------------------------------------------------
 
+// The demo's own race table (race.js): live rows, heat-coloured cost and score, the judge's
+// verdict per row. Under it, the line the section is for: the same top score, cheapest and dearest.
 section('benchmark-form', async data => {
   const out = $('benchmark-out');
-  const finished = new Set();
-  let planned = 0;
-  let result = null;
-  const draw = () => {
-    out.innerHTML = result || `<span class="spinner"></span> ${finished.size} of ${planned} runs done`;
-  };
-  draw();
-  await stream('benchmark', {query: data.get('query'), runs: Number(data.get('runs'))}, l => {
-    if (l.type === 'status' && l.status === 'plan') planned = l.rows.length;
-    if (l.type === 'progress' && !l.child && (l.kind === 'completed' || l.kind === 'failed')) finished.add(l.row);
-    if (l.type === 'workflow_complete') {
-      // the judge's mean score (this race sets no scorer in code); scored models only, best score first, cheaper first among equals
-      const scored = l.report.summaries.filter(s => !s.reference && s.meanJudgeScore != null)
-          .sort((a, b) => b.meanJudgeScore - a.meanJudgeScore || (a.meanCost ?? 0) - (b.meanCost ?? 0));
-      const best = scored.filter(s => s.meanJudgeScore === scored[0].meanJudgeScore);
-      const cheapest = best[0];
-      const dearest = best[best.length - 1];
-      result = `<table><tr><th>model</th><th class="num">score</th><th class="num">cost</th></tr>`
-          + scored.slice(0, 5).map(s => `<tr><td>${esc(s.modelId)}</td><td class="num">${s.meanJudgeScore.toFixed(1)}</td><td class="num">${money(s.meanCost, s.currency)}</td></tr>`).join('')
-          + `</table><div class="answer">Same score: <code>${esc(cheapest.modelId)}</code> ${money(cheapest.meanCost, cheapest.currency)}, `
-          + `<code>${esc(dearest.modelId)}</code> ${money(dearest.meanCost, dearest.currency)}.</div>`;
-    }
-    if (l.type === 'workflow_failed') result = `<div class="callout bad">${esc(l.message)}</div>`;
-    draw();
-  });
+  const board = document.createElement('div');
+  const summary = document.createElement('div');
+  out.innerHTML = '';
+  out.append(board, summary);
+  // the reference run's reply heads the table, as the order agent's OrderAnswer carries it
+  const race = mountRace(board, answer => answer.reply);
+  try {
+    await stream('benchmark', {query: data.get('query'), runs: Number(data.get('runs'))}, l => {
+      if (l.type === 'workflow_complete') {
+        finishRace(race, l);
+        // the judge's mean score (this race sets no scorer in code); scored models only, best score first, cheaper first among equals
+        const ranked = l.report.summaries.filter(s => !s.reference && s.meanJudgeScore != null)
+            .sort((a, b) => b.meanJudgeScore - a.meanJudgeScore || (a.meanCost ?? 0) - (b.meanCost ?? 0));
+        if (!ranked.length) return;
+        const best = ranked.filter(s => s.meanJudgeScore === ranked[0].meanJudgeScore);
+        const cheapest = best[0];
+        const dearest = best[best.length - 1];
+        summary.innerHTML = `<div class="answer">Same score: <code>${esc(cheapest.modelId)}</code> ${money(cheapest.meanCost, cheapest.currency)}, `
+            + `<code>${esc(dearest.modelId)}</code> ${money(dearest.meanCost, dearest.currency)}.</div>`;
+      }
+      else if (l.type === 'workflow_failed') summary.innerHTML = `<div class="callout bad">${esc(l.message)}</div>`;
+      else { raceEvent(race, l); race.paint(); }
+    });
+  }
+  finally {
+    race.stop();
+  }
 });
 
 loadStatus().catch(e => { $('status').textContent = e.message; });
