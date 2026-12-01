@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>ai.redouble</groupId>
+        <artifactId>nucleo-parent</artifactId>
+        <version>0.1.6</version>
+    </parent>
+
+    <artifactId>nucleo-concepts-demo</artifactId>
+    <packaging>jar</packaging>
+
+    <name>Nucleo concepts demo</name>
+    <description>
+        A Spring Boot process with one page that shows five things the runtime keeps under the
+        application's control, each running: scope, artifacts, exceptions, admission and the
+        benchmark. Built on the demo engine and the examples, beside the demo on its own port.
+    </description>
+
+    <properties>
+        <!-- The demo, run from the checkout: never published to Maven Central -->
+        <skipPublishing>true</skipPublishing>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- The runtime's pins come first: Boot manages Jackson 2 as well, and the first
+                 import to name an artifact wins, so the runtime keeps the line it is built on -->
+            <dependency>
+                <groupId>ai.redouble</groupId>
+                <artifactId>nucleo-bom</artifactId>
+                <version>${project.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- The demo engine: the catalog, the status, the streamed runs, the stylesheet and the
+             embedded documentation -->
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-demo-engine</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- The examples: the agents and tools the page runs are the code the documentation shows -->
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-examples</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-spring-boot-starter</artifactId>
+        </dependency>
+        <!-- One provider artifact per vendor the process may call; each is served only when its
+             credential is in the environment -->
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-provider-anthropic</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-provider-openai</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-provider-bedrock</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-provider-bedrock-anthropic</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-provider-systemone</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- Tests -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+            <!-- The tests run the real runtime against a real context; nothing is mocked -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.mockito</groupId>
+                    <artifactId>mockito-core</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.mockito</groupId>
+                    <artifactId>mockito-junit-jupiter</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- A stable jar name, so the instructions' `java -jar target/nucleo-concepts-demo.jar`
+             survives a version bump -->
+        <finalName>nucleo-concepts-demo</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- The tests prove the process with NO credentials, as the demo's do: AWS's own
+                         chain is pointed at files that do not exist and away from instance
+                         metadata, and the tests run on a catalog of their own -->
+                    <systemPropertyVariables>
+                        <aws.configFile>${project.build.directory}/no-aws-config</aws.configFile>
+                        <aws.sharedCredentialsFile>${project.build.directory}/no-aws-credentials</aws.sharedCredentialsFile>
+                        <aws.disableEc2Metadata>true</aws.disableEc2Metadata>
+                        <nucleo.models>${project.basedir}/../nucleo-demo/src/test/resources/test-models.json</nucleo.models>
+                    </systemPropertyVariables>
+                    <excludedEnvironmentVariables>
+                        <excludedEnvironmentVariable>AWS_REGION</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>AWS_ACCESS_KEY_ID</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>AWS_SECRET_ACCESS_KEY</excludedEnvironmentVariable>
+                    </excludedEnvironmentVariables>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <version>${spring-boot.version}</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

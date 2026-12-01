@@ -1,0 +1,23 @@
+/* The concepts page, over the demo's own demo.css: only what that sheet has no rule for. */
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.columns h3 { margin: .5rem 0; }
+.calls { width: 100%; }
+.calls td { vertical-align: top; }
+.calls td.depth1 { padding-left: 0; }
+.calls td.depth2 { padding-left: 1.5rem; }
+.calls td.depth3 { padding-left: 3rem; }
+.doc { font-size: .85em; opacity: .85; }
+.said { line-height: 1.6; }
+.said mark.kept { background: rgba(40, 160, 80, .25); }
+.said mark.changed { background: rgba(220, 60, 60, .35); }
+.twotext { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.twotext pre { white-space: pre-wrap; margin: .25rem 0; }
+.board { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.2rem, 1fr)); gap: .3rem; margin: .75rem 0; }
+.cell { border-radius: .3rem; padding: .35rem 0; text-align: center; font-size: .8em; border: 1px solid rgba(128, 128, 128, .35); }
+.cell.queued { opacity: .5; }
+.cell.waiting { background: rgba(230, 160, 30, .35); }
+.cell.running { background: rgba(60, 120, 230, .4); }
+.cell.done { background: rgba(40, 160, 80, .35); }
+.meters { display: grid; grid-template-columns: max-content 1fr max-content; gap: .3rem .75rem; align-items: center; }
+.meter { height: .7rem; border-radius: .35rem; background: rgba(128, 128, 128, .2); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: rgba(60, 120, 230, .7); }

@@ -1,0 +1,83 @@
+# The concepts demo
+
+Five things a Java engineer already knows, which an agent needs as much as anything else that
+runs in an application, each shown running on one page: scope, artifacts, exceptions,
+admission and the benchmark. Every section runs the code of the
+[examples](../../../../../../../../nucleo-docs/CONTENTS.md#examples) in this process, against
+the models your own credentials reach, and draws what happens as it happens.
+
+It is a Spring Boot application beside [the demo](../../../../../../../../nucleo-demo/src/main/java/ai/redouble/demo/PACKAGE.md),
+on its own port, built on the same demo engine: the catalog and the status come from it, and
+every run streams through its traces.
+
+## Running it
+
+From the repository root, after `mvn install -DskipTests`, with a provider's credential
+exported as [Set up and run the demo](../../../../../../../../AGENTS.md) describes:
+
+```
+java -jar nucleo-concepts-demo/target/nucleo-concepts-demo.jar
+```
+
+and open `http://localhost:8081`. The catalog is this module's own
+`src/main/resources/models.json`, written the way the demo's is:
+
+```
+cd nucleo-concepts-demo
+java -jar target/nucleo-concepts-demo.jar discover 2>&1 | tee discovery.txt
+```
+
+With no credential the page opens, the admission section runs whole, since it calls no model,
+and every other section ends in the runtime's message naming what to provide.
+
+## The sections
+
+**Scope.** The claim review of [A scope that holds across agents](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md),
+run twice side by side as the adjuster, who may read every customer's file: unbound, and bound
+to customer C-100. The page lists every call the models decided on, at every depth, with the
+customer it names and its outcome. A call that never became a job was refused at submission,
+before it existed: the page knows it from the decided call that no job carried out, once its
+caller moved on or the run ended. Unbound, the reviewing agent reads C-200's file; bound, that
+read is refused two agents below the binding.
+
+**Artifacts.** The selecting agent of [Data the model cannot alter](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md).
+The page sets what the model wrote beside what the caller received, the tool's own records,
+and marks every order number and date in the model's prose: kept when a record holds that
+value, changed when none does.
+
+**Exceptions.** `ShipmentAgent`, the order agent of [Your first agent](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/agent/PACKAGE.md)
+with one more tool, `CarrierTrackingTool`, whose service is down. One question meets a
+malformed order number (`InvalidInputException`, correctable), an order that does not exist
+(`ResourceNotFoundException`, correctable) and the broken service (`SystemException`, not
+correctable). For each failed call the page shows the message that went to the log beside the
+text the model read and whether it was told it may fix the call.
+
+**Admission.** `LedgerDrill` submits a batch of `PostEntryTool` jobs at once. Each declares a
+connection of `LedgerConnections`, a pool of four, and a slot of `PostingRate`, five postings a
+second, and holds both for 700 ms; no model is called. Admission grants each posting both
+together or neither, so a posting waiting for the rate holds no connection. The page draws
+every posting as a cell, waiting, working or posted, with each limit's use and its waiters,
+and ends with how many waited, the longest wait and how many retried. The numbers are chosen
+so the two limits bind in turn; the classes' own documentation says why each is what it is.
+
+**Benchmark.** The order agent raced on every model of every grade the deployment can call,
+judged blind by the strongest against a reference run, as
+[Racing a grade](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/benchmark/PACKAGE.md)
+describes. The page shows each run as it lands, then each model's mean score, cost and time.
+
+## Endpoints
+
+Every run endpoint answers with newline-delimited JSON, the lines [Inside the
+demo](../../../../../../../../nucleo-demo/src/main/java/ai/redouble/demo/DEMO_INTERNALS.md)
+documents for the agent run and the benchmark.
+
+- `GET /` - forwards to the page, `concepts.html`
+- `GET /status` - the demo engine's status: providers, catalog, who serves each grade
+- `POST /scope` - `{bound}`: the claim review, unbound or bound to C-100
+- `POST /artifacts` - `{query}`: the selecting agent
+- `POST /exceptions` - `{query}`: the shipment agent
+- `POST /admission` - `{entries}`: the ledger drill, at least one posting
+- `POST /benchmark` - `{query, runs}`: the race, at least one run per model
+
+`NucleoConceptsApplicationTest` runs the page's door, the whole drill and a model section's
+refusal with no credential.
