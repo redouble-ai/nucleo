@@ -49,6 +49,7 @@ public final class Transcript {
                     case ToolResultBlock result -> sb.append("<tool result id=").append(result.toolUseId()).append(result.isError() ? " error" : "").append("> ")
                             .append(result.resultJson()).append('\n');
                     case SkillBlock skill -> sb.append("<skill ").append(skill.skill().name()).append(">\n");
+                    case InfoBlock info -> sb.append(info.modelJson()).append('\n');
                     case ImageBlock image -> sb.append("<image ").append(image.mimeType()).append(">\n");
                     case FileBlock file -> sb.append("<file ").append(file.filename()).append(">\n");
                     case ToolDefinitionBlock definition -> { }

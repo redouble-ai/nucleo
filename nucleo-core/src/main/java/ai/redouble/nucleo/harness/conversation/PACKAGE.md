@@ -31,7 +31,8 @@ A message is a list of content blocks, one per part: `TextBlock` for text, `Pojo
 a Java object, `ImageBlock` and `FileBlock` for attachments (each refuses to exist without
 its base64 payload), `ToolUseBlock` for a call the
 model made and `ToolResultBlock` for what the tool returned, `ThinkingBlock` for the
-model's own reasoning. They are declared in `ContentBlocks`, and each provider's client
+model's own reasoning, `InfoBlock` for a note the runtime or the application writes into a
+user turn. They are declared in `ContentBlocks`, and each provider's client
 turns every kind into that provider's format.
 
 ## Composing a turn
@@ -61,6 +62,21 @@ with one line naming it, so a conversation of many turns carries one definition.
 handler set is the one that parses, and a turn with none is refused before anything is sent.
 `setRequestedOutputTokens` caps this one call's answer. `addUtterance` adds a person's own
 words: a turn carrying them is kept verbatim through compaction, whatever else it carries.
+
+`addInfo(text, humanText, severity)` adds a note: text for the model to read that no person
+typed, such as "the message above got no answer". Use it, and never `addText`, for anything
+your code says to the model inside a user turn. A note is an `InfoBlock`:
+
+- The model is sent it as a JSON object in its place among the turn's blocks, holding its
+  type (`info`), severity, the time it was added and `text`. It travels as text, so no
+  provider client knows the block
+- A stored conversation keeps it under its own type. `ContentBlockSnapshot` states `info`
+  with both texts, the severity and the time, so whatever shows the conversation to a person
+  tells the note from the person's words
+- `humanText` is what a person may be shown in the note's place, and is never sent to the
+  model. Pass null for a note that is the model's business alone, and a person is shown
+  nothing
+
 `setCacheTurns(true)` has the conversation cache its turns: a message that states no
 `Cacheability` of its own is rendered `AUTO`, where it is `UNLIKELY` otherwise.
 
@@ -100,9 +116,9 @@ it, and where it does not disturb the cached start of the request.
 A thinker declares its tools with `addTools`, and a tool is declared once: declaring the
 same name again changes nothing. At the first call, the tools join the objective, preceded
 by a short guide to the cost annotation each tool carries. A tool declared later, once the
-objective has been sent, arrives as a message at that point ("Additional tools now
-available:"), so the start of the request stays the same and the record shows the tool
-appearing when it appeared.
+objective has been sent, arrives in the turn being sent at that point: a note that names the
+new tools, followed by their definitions. So the start of the request stays the same and the
+record shows the tool appearing when it appeared.
 
 How a definition reaches the model depends on the provider. Anthropic and OpenAI have a
 tools parameter of their own, and their clients send every definition there; the model

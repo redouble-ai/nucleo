@@ -154,6 +154,8 @@ public class AnthropicContentFormatter implements ContentFormatter {
                     // The canonical in-message skill text - the literal lives in Skill, never here
                     sb.append(ai.redouble.nucleo.prompt.skill.Skill.renderBody(sb2.skill()));
                 }
+                case InfoBlock info -> throw new IllegalStateException(
+                        "InfoBlock should have been processed by ContentProcessor before reaching the formatter: " + info.severity());
             }
         }
 

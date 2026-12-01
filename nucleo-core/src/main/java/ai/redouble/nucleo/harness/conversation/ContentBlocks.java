@@ -6,11 +6,13 @@
 
 package ai.redouble.nucleo.harness.conversation;
 
+import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.prompt.skill.*;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
 
+import java.time.*;
 import java.util.*;
 
 /**
@@ -27,7 +29,7 @@ public class ContentBlocks {
      * Sealed to ensure exhaustive pattern matching.
      */
     public sealed interface ContentBlock
-        permits TextBlock, PojoBlock, JsonBlock, ToolDefinitionBlock, ImageBlock, FileBlock, ToolUseBlock, ToolResultBlock, ThinkingBlock, RedactedThinkingBlock, SkillBlock {}
+        permits TextBlock, PojoBlock, JsonBlock, ToolDefinitionBlock, ImageBlock, FileBlock, ToolUseBlock, ToolResultBlock, ThinkingBlock, RedactedThinkingBlock, SkillBlock, InfoBlock {}
     /**
      * Plain text content.
      *
@@ -166,6 +168,40 @@ public class ContentBlocks {
     public record SkillBlock(Skill skill) implements ContentBlock {}
 
     /**
+     * A note the runtime or the application adds to a user turn for the model to read, which
+     * no person typed: that an attempt ended without an answer, that a reply did not parse,
+     * that further tools are available. It keeps its own type in a stored conversation, so
+     * whatever shows that conversation to a person can tell the note from the person's words.
+     *
+     * <p>A person and the model read different text. {@code text} is written for the model
+     * and is always there; {@code humanText} is what a person may be shown in its place, and
+     * is null for a note that is the model's business alone. The model is sent the note as a
+     * JSON object ({@link #toJsonNode}) holding its type, severity, time and {@code text},
+     * then {@code details} when the note has any, and never {@code humanText}.
+     *
+     * <p>{@code details} is what a note says better as structure than as a sentence: an
+     * example, a list of names. It is the text of a JSON value, and the model reads it as
+     * that value, nested in the note's object and escaped nowhere.
+     *
+     * @param text what the model reads; the block does not police it
+     * @param detailsJson what the note states as structure, as the text of a JSON value; null for a note of words alone
+     * @param humanText what a person is shown, null when a person is shown nothing
+     * @param severity how a person's text is to be read; never null
+     * @param timestamp when the note was added to the conversation; never null
+     */
+    public record InfoBlock(String text, String detailsJson, String humanText, UserNotificationEvent.Severity severity, Instant timestamp) implements ContentBlock {
+        public InfoBlock {
+            Objects.requireNonNull(severity, "an info block states its severity");
+            Objects.requireNonNull(timestamp, "an info block states when it was added");
+        }
+
+        /** The JSON object the model is sent for this note, as text. */
+        public String modelJson() {
+            return toJsonNode(this).toString();
+        }
+    }
+
+    /**
      * Serializes a content block to a JSON node with a type discriminator.
      * JSON string fields (JsonBlock.json, ToolUseBlock.inputJson, etc.) are parsed
      * into the tree so the entire document is navigable without double-escaping.
@@ -238,6 +274,16 @@ public class ContentBlocks {
                 node.put("type", "skill");
                 node.put("name", sb.skill().name());
                 node.set("skill", parseJsonString(NucleoJsonSerializer.writeSummarized(sb.skill())));
+            }
+            case InfoBlock ib -> {
+                // what the model is sent, in this order: a later request's cached prefix holds these bytes
+                node.put("type", "info");
+                node.put("severity", ib.severity().name());
+                node.put("timestamp", ib.timestamp().toString());
+                node.put("text", ib.text());
+                if (ib.detailsJson() != null) {
+                    node.set("details", parseJsonString(ib.detailsJson()));
+                }
             }
         }
         return node;

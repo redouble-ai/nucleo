@@ -153,6 +153,15 @@ public class OutgoingMessage<T> implements Message, Serializable {
         }
     }
 
+    /**
+     * Adds a note that is ready: one the conversation made ({@link ConversationContext#addInfo})
+     * or one read back from storage. Nothing outside the package puts a note into a message.
+     */
+    void addInfo(InfoBlock info) {
+        contentBlocks.add(Objects.requireNonNull(info));
+        cachedRawContent = null;
+    }
+
     /** The framework's own blocks, the legend and a tool announcement, appended by the conversation's render. */
     void addBlocks(List<ContentBlock> blocks) {
         contentBlocks.addAll(blocks);
@@ -273,6 +282,10 @@ public class OutgoingMessage<T> implements Message, Serializable {
                 }
                 case SkillBlock sb2 -> {
                     sb.append("[Skill: ").append(sb2.skill().name()).append("]");
+                }
+                case InfoBlock info -> {
+                    // a placeholder, as for every block that is no words of the turn: the note's text is the model's to read
+                    sb.append("[Info: ").append(info.severity()).append("]");
                 }
                 }
             }

@@ -159,12 +159,13 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
                 catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     log.info("Turn interrupted");
-                    saveAbnormalEnd(conversation, CANCELLED_MARKER);
+                    // a cancellation publishes no event of its own, so the note has no text for a person
+                    saveAbnormalEnd(conversation, CANCELLED_MARKER, UserNotificationEvent.Severity.WARNING, null);
                     break;
                 }
                 catch (CancellationException | JobContext.CancellationException e) {
                     log.info("Turn cancelled: {}", e.getMessage());
-                    saveAbnormalEnd(conversation, markerFor(e, CANCELLED_MARKER));
+                    saveAbnormalEnd(conversation, markerFor(e, CANCELLED_MARKER), UserNotificationEvent.Severity.WARNING, null);
                     break;
                 }
                 catch (Exception e) {
@@ -173,8 +174,10 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
                     if (errorMessage == null || errorMessage.isEmpty()) {
                         errorMessage = e.getClass().getSimpleName();
                     }
-                    saveAbnormalEnd(conversation, markerFor(e, ERROR_MARKER));
-                    context.publish(new MessageCompleteEvent(context.getSnapshot(), false, errorMessage));
+                    // a person reading the stored conversation is told what the event tells them now, in its words
+                    MessageCompleteEvent failed = new MessageCompleteEvent(context.getSnapshot(), false, errorMessage);
+                    saveAbnormalEnd(conversation, markerFor(e, ERROR_MARKER), UserNotificationEvent.Severity.ERROR, failed.getHumanMessage());
+                    context.publish(failed);
                     // The turn ends as the failure it is: a thinker completing over a dead
                     // exchange would report success nothing produced - the user watches a
                     // silent chat while the job record says everything went fine
@@ -255,9 +258,9 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
                 // is the one unacceptable outcome, so the last call must ANSWER from
                 // whatever evidence the exchange has already gathered
                 log.warn("Iteration budget ({}) exhausted; forcing a final answer", maxIterationsPerMessage);
-                context.publishUserNotification(UserNotificationEvent.Severity.WARNING, "Investigation Budget Exhausted",
-                        "Answering from the evidence gathered so far");
-                conversation.addText(CLOSING_INSTRUCTION);
+                context.publishUserNotification(UserNotificationEvent.Severity.WARNING, "Investigation Budget Exhausted", BUDGET_EXHAUSTED_NOTICE);
+                // the note's text for a person is the notification's own
+                conversation.addInfo(CLOSING_INSTRUCTION, BUDGET_EXHAUSTED_NOTICE, UserNotificationEvent.Severity.WARNING);
             }
             else {
                 // Steering: follow-ups sent while this exchange runs are appended at the
@@ -343,7 +346,8 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
             else if (!nudged) {
                 nudged = true;
                 log.warn("LLM turn ended with neither answer nor tool calls; nudging for the final answer");
-                conversation.addText(NUDGE_INSTRUCTION);
+                // nothing is published for a nudge, so a person is shown nothing of it
+                conversation.addInfo(NUDGE_INSTRUCTION, null, UserNotificationEvent.Severity.INFO);
             }
             else {
                 log.warn("LLM provided neither response nor tool calls, even after the nudge");
@@ -374,6 +378,9 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
             INVESTIGATION BUDGET EXHAUSTED. Do not call any more tools. Answer the user's question NOW, \
             using only the evidence already gathered in this exchange. Be explicit about which parts of \
             the question remain unverified because the budget ran out, and what you would have checked next.""";
+
+    /** What a person is told when the budget runs out: the notification published then, and the stored note's text for a person. */
+    private static final String BUDGET_EXHAUSTED_NOTICE = "Answering from the evidence gathered so far";
 
     private static final String NUDGE_INSTRUCTION = """
             Your previous turn ended without an answer and without tool calls - whatever you were \
@@ -427,15 +434,21 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
 
     /**
      * The abnormal-end save: rolls the conversation back to the last user utterance,
-     * adds the marker to that utterance's turn as a note on the user side, and persists.
+     * adds the marker to that utterance's turn as a note on the user side
+     * ({@link ConversationContext#addInfo}), and persists. The note is stored as a note, so
+     * what replays the conversation to a person never shows it as that person's words.
      * The failed exchange's partial turns - possibly an assistant tool_use with no
      * results yet - must reach neither the store nor the next LLM call: a history
      * carrying an unpaired tool_use is rejected wholesale by the provider. The marker is
      * never an assistant turn: the model gave no reply, and words it did not write are
      * not put in its mouth.
      * Package-private for same-package tests.
+     *
+     * @param marker what the model reads of the end
+     * @param severity an error, or a cancellation the person asked for
+     * @param humanText what a person is shown of the end; null when nothing is
      */
-    void saveAbnormalEnd(ConversationContext conversation, String marker) {
+    void saveAbnormalEnd(ConversationContext conversation, String marker, UserNotificationEvent.Severity severity, String humanText) {
         List<Message> messages = conversation.getMessages();
         int anchor = lastUserUtterance != null ? messages.lastIndexOf(lastUserUtterance) : -1;
         if (anchor < 0) {
@@ -448,7 +461,7 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
         messages.subList(anchor + 1, messages.size()).clear();
         // the utterance's turn is the last message again, so the note joins it, and so will
         // the next utterance: the model reads the unanswered message, why, and the new one
-        conversation.addText(marker);
+        conversation.addInfo(marker, humanText, severity);
         ai.redouble.nucleo.harness.conversation.ConversationService.getInstance().saveConversation(conversation, this);
     }
 
@@ -471,11 +484,12 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
      * Abnormal-end markers. They become part of the conversation, after the utterance
      * that went unanswered and in its turn, so a resumed model sees that the previous
      * attempt ended without an answer instead of a user message hanging unanswered.
-     * They are worded as the runtime speaking, since the model reads them on the user side.
+     * Each is the text of a note ({@code InfoBlock}): the model reads it inside an object that
+     * says it is a note of the runtime, so the words do not say so again.
      */
-    private static final String INCOMPLETE_PREFIX = "System note: the message above got no answer. ";
-    private static final String ERROR_MARKER = "System note: the message above got no answer. An internal error ended the attempt.";
-    private static final String CANCELLED_MARKER = "System note: the message above got no answer. The attempt was cancelled.";
+    private static final String INCOMPLETE_PREFIX = "The message above got no answer. ";
+    private static final String ERROR_MARKER = "The message above got no answer. An internal error ended the attempt.";
+    private static final String CANCELLED_MARKER = "The message above got no answer. The attempt was cancelled.";
 
     /**
      * The turn's inbox: a tiny state machine guarded by its own monitor. A message is

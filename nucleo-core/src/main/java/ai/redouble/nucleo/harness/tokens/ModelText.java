@@ -47,6 +47,7 @@ public final class ModelText {
             case ThinkingBlock th -> "";
             case RedactedThinkingBlock rt -> "";
             case SkillBlock sb -> Skill.renderBody(sb.skill());
+            case InfoBlock info -> info.modelJson();
         };
     }
 

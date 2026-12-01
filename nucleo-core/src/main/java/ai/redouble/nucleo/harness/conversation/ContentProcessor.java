@@ -56,6 +56,7 @@ public class ContentProcessor {
     /**
      * Processes a single content block for LLM consumption.
      * PojoBlocks are processed through NucleoJsonSerializer.writeSummarizedWithRefs to handle artifacts,
+     * an InfoBlock becomes a text block holding the JSON the model reads for it,
      * while other blocks pass through unchanged. The artifacts the block refers to are not
      * shown by this method; {@link #processForLLM(List)} shows them.
      *
@@ -66,6 +67,10 @@ public class ContentProcessor {
         if (block instanceof PojoBlock(Object pojo)) {
             String json = NucleoJsonSerializer.writeSummarizedWithRefs(pojo, context.getArtifactRegistry());
             return new JsonBlock(json);
+        }
+        if (block instanceof InfoBlock info) {
+            // a note travels as the text of its JSON, so every provider client is sent text
+            return new TextBlock(info.modelJson());
         }
         return block;
     }

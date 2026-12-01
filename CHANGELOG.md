@@ -5,6 +5,22 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A note the runtime adds to a user turn is a block of its own, `InfoBlock`.** It is
+  stored under its own type, so an application that replays a stored conversation to a
+  person no longer shows the note as a message that person sent. `ConversationContext.addInfo`
+  adds one: text for the model, an optional text for a person, and a severity; it is stamped
+  with the time it is added. The model is sent the note as a JSON object in its place in the
+  turn, as text, so no provider client changes. `ReactiveThinker` writes its notes with it (a
+  failed or cancelled exchange, the exhausted tool budget, the empty turn), and so does the
+  correction sent back for a reply that does not parse. The legend of the schema notation
+  and the announcement of tools declared after the first request are notes too, each with
+  its structure as JSON: the legend's example, the names of the new tools. Changed wording
+  the model reads: the notes of an unanswered message lose their "System note: " prefix, and
+  the tools announcement reads "Additional tools are now available. Their definitions
+  follow." A custom `ContentFormatter` or block encoder with a switch over every block type
+  needs a case for `InfoBlock`; it is never handed one, since `ContentProcessor` lowers the
+  block to text first.
+
 - **A request declares the context window it needs, and the picker serves it from an entry
   that large.** `ModelBinding.setContextWindow(tokens)` passes over every smaller entry: the
   next of the grade's order serves, then the nearest grade above, never a weaker one, and a

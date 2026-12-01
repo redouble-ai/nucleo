@@ -6,6 +6,7 @@
 
 package ai.redouble.nucleo.tools.thinking;
 
+import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
@@ -14,6 +15,7 @@ import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.tools.*;
 import org.junit.jupiter.api.*;
 
+import java.time.*;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,7 +29,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * fallback otherwise, so a resumed model never sees a user message hanging
  * unanswered without explanation. The marker is a note on the user side, added to
  * the turn of the utterance that went unanswered, where the next utterance joins
- * it; the thinker never writes an assistant turn the model did not give.
+ * it; the thinker never writes an assistant turn the model did not give. The note is
+ * an {@code InfoBlock}: it keeps what a person is shown of the end beside what the
+ * model reads, and is never a text block, which a replay takes for the person's words.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-08-25)
@@ -43,13 +47,41 @@ public class ReactiveThinkerAbnormalEndTest {
         thinker.appendUserMessage(conversation, "second question");
         conversation.getMessages().add(reply("partial tool_use turn"));
         conversation.getMessages().add(debris("half-written results"));
-        thinker.saveAbnormalEnd(conversation, "MARKER-TEXT");
+        Instant before = Instant.now();
+        thinker.saveAbnormalEnd(conversation, "MARKER-TEXT", UserNotificationEvent.Severity.ERROR, "HUMAN-TEXT");
         List<Message> messages = conversation.getMessages();
         assertEquals(3, messages.size(), "everything after the second question is gone, and no message took its place");
         OutgoingMessage<?> unanswered = (OutgoingMessage<?>) messages.get(2);
         assertEquals("user", unanswered.getRole(), "the marker is a note on the user side, never an assistant turn the model did not give");
-        assertEquals(List.of(new TextBlock("second question"), new TextBlock("MARKER-TEXT")), unanswered.getContentBlocks(),
-                "the marker follows the utterance it is about, in that utterance's turn");
+        assertEquals(List.of("second question", "note:MARKER-TEXT"), written(unanswered),
+                "the marker follows the utterance it is about, in that utterance's turn, and is a note, never a text block a replay takes for the person's words");
+        InfoBlock note = (InfoBlock) unanswered.getContentBlocks().get(1);
+        assertEquals("HUMAN-TEXT", note.humanText(), "what a person is shown of the end is kept beside what the model reads");
+        assertEquals(UserNotificationEvent.Severity.ERROR, note.severity());
+        assertNull(note.detailsJson());
+        assertFalse(note.timestamp().isBefore(before), "the note is stamped when it is added");
+        assertFalse(note.timestamp().isAfter(Instant.now()));
+    }
+
+    @Test
+    void aCancelledEndLeavesANoteWithNothingForAPerson() {
+        ProbeReactive thinker = new ProbeReactive(root());
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        thinker.appendUserMessage(conversation, "the question");
+        thinker.saveAbnormalEnd(conversation, "MARKER-TEXT", UserNotificationEvent.Severity.WARNING, null);
+        InfoBlock note = (InfoBlock) ((OutgoingMessage<?>) conversation.getMessages().getFirst()).getContentBlocks().get(1);
+        assertNull(note.humanText(), "nothing is published to a person for a cancellation, so nothing is stored for one");
+        assertEquals(UserNotificationEvent.Severity.WARNING, note.severity());
+        assertEquals("MARKER-TEXT", note.text());
+    }
+
+    /** The blocks of a turn in order: a person's text as it is, and a note as "note:" and what the model reads of it. */
+    private static List<String> written(OutgoingMessage<?> turn) {
+        return turn.getContentBlocks().stream().map(block -> switch (block) {
+            case TextBlock text -> text.text();
+            case InfoBlock info -> "note:" + info.text();
+            default -> block.getClass().getSimpleName();
+        }).toList();
     }
 
     @Test
@@ -58,13 +90,13 @@ public class ReactiveThinkerAbnormalEndTest {
         ConversationContext conversation = TestModels.conversation(TestModels.small());
         thinker.appendUserMessage(conversation, "the question");
         conversation.getMessages().add(reply("partial tool_use turn"));
-        thinker.saveAbnormalEnd(conversation, "MARKER-TEXT");
+        thinker.saveAbnormalEnd(conversation, "MARKER-TEXT", UserNotificationEvent.Severity.ERROR, "HUMAN-TEXT");
         thinker.appendUserMessage(conversation, "the next question");
         List<Message> messages = conversation.getMessages();
         assertEquals(1, messages.size(), "one user turn: what went unanswered, why, and what is asked now");
         OutgoingMessage<?> turn = (OutgoingMessage<?>) messages.getFirst();
-        assertEquals(List.of(new TextBlock("the question"), new TextBlock("MARKER-TEXT"), new TextBlock("the next question")),
-                turn.getContentBlocks());
+        assertEquals(List.of("the question", "note:MARKER-TEXT", "the next question"), written(turn),
+                "the two questions are text blocks and the note between them is not");
         assertFalse(turn.isCompactable(), "a turn carrying a person's words stays verbatim through compaction");
     }
 
@@ -77,11 +109,11 @@ public class ReactiveThinkerAbnormalEndTest {
         conversation.getMessages().add(reply("iteration one"));
         thinker.appendUserMessage(conversation, "steering injection");
         conversation.getMessages().add(reply("iteration two"));
-        thinker.saveAbnormalEnd(conversation, "MARKER-TEXT");
+        thinker.saveAbnormalEnd(conversation, "MARKER-TEXT", UserNotificationEvent.Severity.ERROR, "HUMAN-TEXT");
         List<Message> messages = conversation.getMessages();
         assertEquals(3, messages.size(), "only the debris after the injected utterance goes");
-        assertEquals(List.of(new TextBlock("steering injection"), new TextBlock("MARKER-TEXT")),
-                ((OutgoingMessage<?>) messages.getLast()).getContentBlocks(),
+        assertEquals(List.of("steering injection", "note:MARKER-TEXT"),
+                written((OutgoingMessage<?>) messages.getLast()),
                 "the injected utterance is the anchor - it survives, and the marker joins its turn");
     }
 

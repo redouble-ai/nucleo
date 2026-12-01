@@ -126,7 +126,11 @@ outgoing message carries a handler that names a reply format gets the legend und
 never carries it. The tool-weight guidance lands under `toolWeights` when declared
 tools first render, and never for a tool-less conversation - a dangling "Available
 tools:" header primes weak models. If the notation or a tool first appears after the
-freeze, its companion arrives as blocks of the turn about to be sent. Because
+freeze, its companion arrives as blocks of the turn about to be sent, introduced by a note
+(`InfoBlock`) and never by a text block: the legend as a note whose text is its rules and
+whose details are its example, the schema and the instance each a JSON value; a tool as a
+note naming the new tools, followed by their definitions. Such a note carries the time of
+the message it follows, so a pure render and the render that commits write the same bytes. Because
 these slots derive from what the conversation renders, a nuke does not silence them: as
 long as the contract or the declarations remain, the next render re-places them.
 
@@ -322,7 +326,7 @@ Messages contain typed content blocks via a sealed interface:
 public sealed interface ContentBlock
     permits TextBlock, PojoBlock, JsonBlock, ToolDefinitionBlock,
             ImageBlock, FileBlock, ToolUseBlock, ToolResultBlock,
-            ThinkingBlock, RedactedThinkingBlock, SkillBlock {}
+            ThinkingBlock, RedactedThinkingBlock, SkillBlock, InfoBlock {}
 ```
 
 | Block Type | Purpose | Serialization |
@@ -338,6 +342,7 @@ public sealed interface ContentBlock
 | `ThinkingBlock` | Anthropic thinking | Text + opaque signature, echoed back VERBATIM on later turns (the provider 400s otherwise) |
 | `RedactedThinkingBlock` | Policy-hidden thinking | Opaque data, replayed verbatim |
 | `SkillBlock` | Admitted skill bundle | The skill lives on `ConversationContext.loadedSkills`; snapshot restores by registry name |
+| `InfoBlock` | A note the runtime or the application writes into a user turn | To the model, the text of one JSON object: type, severity, timestamp, text, then details when it has any. Stored under type `info` with both texts, the details, severity and timestamp |
 
 ### Reading a conversation as text
 
@@ -354,6 +359,7 @@ the judge, a person reads it as the trajectory (`TranscriptTest`).
 When preparing messages for LLM:
 
 1. `PojoBlock` → `NucleoJsonSerializer.writeSummarizedWithRefs()` → artifacts replaced with `{"@ref": "..."}` → `JsonBlock`
+2. `InfoBlock` → `InfoBlock.modelJson()` → a `TextBlock` holding that JSON. An encoder or a formatter that is handed an `InfoBlock` throws, as for an unprocessed `PojoBlock`
 2. `ToolDefinitionBlock` → travels typed on `PreparedConversation`; the client's dialect decides native-vs-text (see "The channel contract")
 3. Other blocks → pass through
 

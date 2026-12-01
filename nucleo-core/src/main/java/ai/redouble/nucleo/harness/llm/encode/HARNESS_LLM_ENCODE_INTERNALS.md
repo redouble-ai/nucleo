@@ -25,6 +25,7 @@ an edit to a shared dispatch.
 | `ThinkingBlockEncoder` / `RedactedThinkingBlockEncoder` | Base drop encoders: emit nothing (no thinking channel on the text path) |
 | `ToolDefinitionBlockEncoder` | Renders the tool's one text form (`renderText`, also the string every token count measures); a client with a native tools API overrides to null and sweeps the blocks into its tools parameter instead |
 | `PojoBlockEncoder` | Invariant guard: a `PojoBlock` reaching a client is a bug, thrown loudly |
+| `InfoBlockEncoder` | Invariant guard: an `InfoBlock` is lowered to the text of its JSON by `ContentProcessor`, so one reaching a client is a bug, thrown loudly |
 
 The provider-native encoders live in the provider modules, next to the clients that register them:
 

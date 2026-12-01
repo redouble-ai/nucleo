@@ -499,6 +499,7 @@ public abstract class AbstractLLMClient<B> extends AbstractRateLimitedClient imp
         m.put(RedactedThinkingBlock.class, base(RedactedThinkingBlockEncoder.class));
         m.put(ToolDefinitionBlock.class, base(ToolDefinitionBlockEncoder.class));
         m.put(PojoBlock.class, base(PojoBlockEncoder.class));
+        m.put(InfoBlock.class, base(InfoBlockEncoder.class));
         return m;
     }
 

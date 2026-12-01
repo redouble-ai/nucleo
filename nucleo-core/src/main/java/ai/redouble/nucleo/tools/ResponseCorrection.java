@@ -6,6 +6,7 @@
 
 package ai.redouble.nucleo.tools;
 
+import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.errors.retry.*;
@@ -121,7 +122,8 @@ public final class ResponseCorrection {
     private <T> ResponseCorrectionRetryException correctionRetry(LLMReadableException failure, OutgoingMessage<T> original,
                                                                  ConversationContext conversation) {
         used++;
-        conversation.addText(failure.explainToLLM());
+        // a note of the runtime, never the person's words; a person is shown nothing of it
+        conversation.addInfo(failure.explainToLLM(), null, UserNotificationEvent.Severity.INFO);
         conversation.setResponseHandler(original.getResponseHandler());
         conversation.setRequestedOutputTokens(original.getRequestedOutputTokens());
         return new ResponseCorrectionRetryException(conversation.getModel().getId(), used, (Throwable) failure);

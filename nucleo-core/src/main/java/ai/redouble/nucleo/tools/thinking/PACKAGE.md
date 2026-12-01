@@ -130,6 +130,14 @@ What a chat does differently from an agent working toward one answer:
   the user side, and the turn ends with the failure. The next message starts a new turn over
   the saved conversation and joins that same user turn, so the model reads what went
   unanswered, why, and what is asked now.
+- **What the thinker says to the model is stored as a note, never as the person's words.**
+  The note of a failed or cancelled exchange, the instruction to answer when the budget runs
+  out, the request to state the answer after an empty turn, and the correction sent back for
+  a reply that does not parse are each an `InfoBlock` (`ConversationContext.addInfo`). An
+  application that replays a stored chat to the person shows none of them as a message that
+  person sent. Two carry a text for the person, the one published to them at that moment: a
+  failed exchange ("Message processing failed", severity `ERROR`) and the exhausted budget
+  ("Answering from the evidence gathered so far", `WARNING`). The others carry none.
 - **The strongest model, by declaration.** A chat that wants the best model the deployment
   serves declares `Grade.CEILING`; a chat with a narrower job declares its rung.
 

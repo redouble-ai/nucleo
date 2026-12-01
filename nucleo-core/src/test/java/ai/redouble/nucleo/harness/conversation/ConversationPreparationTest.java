@@ -132,11 +132,14 @@ public class ConversationPreparationTest {
         OutgoingMessage<?> last = conversation.getLastOutgoingMessage();
         assertTrue(textOf(last.getContentBlocks()).contains("now answer structured"),
                 "the ask stays the last outgoing message, the one its answer is read against");
-        assertTrue(textOf(last.getContentBlocks()).contains("keys beginning with @"),
-                "and carries the legend after what it already said");
+        assertFalse(textOf(last.getContentBlocks()).contains("keys beginning with @"),
+                "the legend is no text block of the turn, which a replay would take for the person's words");
+        assertInstanceOf(ContentBlocks.InfoBlock.class, last.getContentBlocks().getLast(),
+                "it is a note of the framework, after what the turn already said");
+        assertTrue(((ContentBlocks.InfoBlock) last.getContentBlocks().getLast()).text().contains("keys beginning with @"));
         assertNotNull(last.getResponseHandler(), "and keeps the handler that parses the answer");
         prepare(conversation);
-        assertEquals(1, countOf(last, "keys beginning with @"),
+        assertEquals(1, last.getContentBlocks().stream().filter(ContentBlocks.InfoBlock.class::isInstance).count(),
                 "presence is derived from content, so the reconcile is idempotent");
     }
 
@@ -262,8 +265,17 @@ public class ConversationPreparationTest {
         OutgoingMessage<?> last = conversation.getLastOutgoingMessage();
         assertTrue(textOf(last.getContentBlocks()).contains(USER_TURN),
                 "the turn stays the last outgoing message, the one its answer is read against");
-        assertTrue(textOf(last.getContentBlocks()).contains("Additional tools now available"),
+        List<ContentBlocks.InfoBlock> notes = last.getContentBlocks().stream()
+                .filter(ContentBlocks.InfoBlock.class::isInstance).map(ContentBlocks.InfoBlock.class::cast).toList();
+        assertEquals(1, notes.size(), "an admission is introduced by one note of the framework, never by a text block a replay takes for the person's words");
+        assertTrue(notes.getFirst().text().contains("Additional tools are now available"),
                 "an admission is introduced as an addition, not presented as the initial palette");
+        assertEquals("{\"tools\":[\"second_tool\"]}", notes.getFirst().detailsJson(), "the note names the admitted tools as a list");
+        assertNull(notes.getFirst().humanText(), "a person is shown nothing of it");
+        assertFalse(textOf(last.getContentBlocks()).contains("Additional tools"), "no text block of the turn carries the announcement");
+        String sent = textOf(prepared.turns().getLast());
+        assertTrue(sent.contains("\"type\":\"info\"") && sent.contains("\"details\":{\"tools\":[\"second_tool\"]}"),
+                "the model is sent the note as a JSON object, in text: " + sent);
         assertEquals(List.of(second),
                 last.getContentBlocks().stream().filter(b -> b instanceof ContentBlocks.ToolDefinitionBlock).toList(),
                 "the turn carries only the newly admitted tool's definition");

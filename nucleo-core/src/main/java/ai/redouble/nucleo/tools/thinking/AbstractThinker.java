@@ -1446,10 +1446,11 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
     /**
      * Feeds a correctable error back to the model as the next user turn, in the one shape every
-     * seat that corrects uses: the LLM-readable explanation and nothing else.
+     * seat that corrects uses: the LLM-readable explanation and nothing else. It is a note of
+     * the runtime ({@link ConversationContext#addInfo}) with nothing for a person in it.
      */
     protected void appendCorrection(ConversationContext conversation, LLMReadableException error) {
-        conversation.addText(error.explainToLLM());
+        conversation.addInfo(error.explainToLLM(), null, UserNotificationEvent.Severity.INFO);
     }
 
     /**

@@ -147,6 +147,7 @@ public class MessageSnapshot  {
                             // if a snapshot carries one on a message, restore by name into the conversation
                             // when available, otherwise drop silently here (snapshot-safe).
                         }
+                        case InfoBlock info -> message.addInfo(info);
                     }
                 }
             }

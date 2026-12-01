@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.harness.conversation;
 
 import ai.redouble.nucleo.*;
+import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
@@ -254,6 +255,21 @@ public class ConversationContext implements Serializable {
         OutgoingMessage<?> turn = pendingTurn();
         turn.addText(text);
         turn.setCompactable(false);
+    }
+
+    /**
+     * Adds a note to the turn about to be sent: text the runtime or the application writes for
+     * the model to read, which no person typed ({@link InfoBlock}). The note is stamped with
+     * the time of this call. The model is sent it as a JSON object in its place among the
+     * turn's blocks; a stored conversation keeps it under its own type, so it is never taken
+     * for the person's words.
+     *
+     * @param text what the model reads
+     * @param humanText what a person may be shown in its place; null when a person is shown nothing
+     * @param severity how a person's text is to be read
+     */
+    public void addInfo(String text, String humanText, UserNotificationEvent.Severity severity) {
+        pendingTurn().addInfo(new InfoBlock(text, null, humanText, severity, Instant.now()));
     }
 
     /** Adds a POJO, rendered by the conversation's serializer, to the turn about to be sent. */
@@ -636,12 +652,16 @@ public class ConversationContext implements Serializable {
      */
     private void placeFrameworkVoice(Map<String, ContentBlock> head, List<Message> stream, boolean committing) {
         List<ContentBlock> notes = new ArrayList<>();
-        placeLegend(head, notes);
-        placeDeclaredTools(head, notes);
+        // A note of the framework carries the time of the message it follows: the turn it joins,
+        // or the reply it opens a turn after. That time is the same for a pure render and for the
+        // render that commits, so an estimate renders the very bytes the next request sends.
+        int last = stream.size() - 1;
+        Instant at = last >= 0 && stream.get(last).getTimestamp() != null ? stream.get(last).getTimestamp() : createdAt;
+        placeLegend(head, notes, at);
+        placeDeclaredTools(head, notes, at);
         if (notes.isEmpty()) {
             return;
         }
-        int last = stream.size() - 1;
         if (last >= 0 && stream.get(last) instanceof OutgoingMessage<?> turn && "user".equals(turn.getRole())) {
             if (committing) {
                 turn.addBlocks(notes);
@@ -672,7 +692,7 @@ public class ConversationContext implements Serializable {
      * added when no message asks for the notation or the legend is already in place.
      * Presence is derived from the conversation content, never a side field.
      */
-    private void placeLegend(Map<String, ContentBlock> head, List<ContentBlock> notes) {
+    private void placeLegend(Map<String, ContentBlock> head, List<ContentBlock> notes, Instant at) {
         boolean needed = false;
         for (Message message : messages) {
             if (message instanceof OutgoingMessage<?> outgoing
@@ -692,7 +712,32 @@ public class ConversationContext implements Serializable {
         if (head.containsKey(KEY_LEGEND) || legendInStream()) {
             return;
         }
-        notes.add(new TextBlock(SCHEMA_NOTATION_GUIDANCE));
+        notes.add(legendNote(at));
+    }
+
+    // where the legend's example stands in its text: the schema, then the instance of it
+    private static final String LEGEND_SCHEMA_MARK = "\nschema    ";
+    private static final String LEGEND_INSTANCE_MARK = "\ninstance  ";
+    /** The legend's rules, without its example: what {@link #SCHEMA_NOTATION_GUIDANCE} says before the schema it shows. */
+    static final String LEGEND_RULES = SCHEMA_NOTATION_GUIDANCE.substring(0, SCHEMA_NOTATION_GUIDANCE.indexOf(LEGEND_SCHEMA_MARK));
+
+    /**
+     * The legend as a note: its rules as the note's text, and its example as the note's
+     * details, the schema and the instance each a JSON value of its own. Both are read out of
+     * {@link #SCHEMA_NOTATION_GUIDANCE}, so the legend is written in one place.
+     */
+    static InfoBlock legendNote(Instant at) {
+        int schema = SCHEMA_NOTATION_GUIDANCE.indexOf(LEGEND_SCHEMA_MARK);
+        int instance = SCHEMA_NOTATION_GUIDANCE.indexOf(LEGEND_INSTANCE_MARK);
+        // each part of the example is the text of a JSON value already, so the two make an object as they stand
+        String example = "{\"schema\":" + SCHEMA_NOTATION_GUIDANCE.substring(schema + LEGEND_SCHEMA_MARK.length(), instance)
+                + ",\"instance\":" + SCHEMA_NOTATION_GUIDANCE.substring(instance + LEGEND_INSTANCE_MARK.length()) + "}";
+        return frameworkNote(LEGEND_RULES, example, at);
+    }
+
+    /** A note of the framework's own that is the model's business alone: a person is shown nothing of it. */
+    private static InfoBlock frameworkNote(String text, String detailsJson, Instant at) {
+        return new InfoBlock(text, detailsJson, null, UserNotificationEvent.Severity.INFO, at);
     }
 
     /** Whether a prior stream message already carries the legend; the text is a fixed constant, so containment is deterministic. */
@@ -700,6 +745,10 @@ public class ConversationContext implements Serializable {
         for (Message message : messages) {
             if (message instanceof OutgoingMessage<?> outgoing) {
                 for (ContentBlock block : outgoing.getContentBlocks()) {
+                    if (block instanceof InfoBlock info && info.text().contains(LEGEND_RULES)) {
+                        return true;
+                    }
+                    // a conversation stored before the legend was a note holds it as plain text
                     if (block instanceof TextBlock(String text) && text.contains(SCHEMA_NOTATION_GUIDANCE)) {
                         return true;
                     }
@@ -732,7 +781,7 @@ public class ConversationContext implements Serializable {
      * and every later one reads it. That write changes nothing the model sees, which is what
      * a pure render promises.
      */
-    private void placeDeclaredTools(Map<String, ContentBlock> head, List<ContentBlock> notes) {
+    private void placeDeclaredTools(Map<String, ContentBlock> head, List<ContentBlock> notes, Instant at) {
         Map<String, ToolDefinitionBlock> announced = announcedTools();
         List<ToolDefinitionBlock> pending = declaredTools.values().stream()
             .filter(declared -> !announced.containsKey(declared.name()))
@@ -751,7 +800,13 @@ public class ConversationContext implements Serializable {
             }
         }
         else {
-            notes.add(new TextBlock("Additional tools now available:"));
+            // the names as a list of the note; the definitions follow it, each a block of its own
+            com.fasterxml.jackson.databind.node.ObjectNode named = NucleoJsonSerializer.createObjectNode();
+            com.fasterxml.jackson.databind.node.ArrayNode names = named.putArray("tools");
+            for (ToolDefinitionBlock td : pending) {
+                names.add(td.name());
+            }
+            notes.add(frameworkNote("Additional tools are now available. Their definitions follow.", named.toString(), at));
             notes.addAll(pending);
         }
     }

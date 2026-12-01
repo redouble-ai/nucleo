@@ -6,11 +6,13 @@
 
 package ai.redouble.nucleo.harness.conversation;
 
+import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.prompt.skill.*;
 
+import java.time.*;
 import java.util.*;
 
 /**
@@ -47,6 +49,11 @@ public class ContentBlockSnapshot  {
     private String data;
     // Skill-block data. Restore looks the skill up by name from SkillRegistry.
     private String skillName;
+    // Info-block data. `text` is reused for what the model reads and `json` for the note's details;
+    // `humanText` is what a person is shown, when anything.
+    private String humanText;
+    private String severity;
+    private String timestamp;
     public ContentBlockSnapshot() {}
     /**
      * The block as it is stored. A prompt object is written whole with each artifact in it
@@ -116,6 +123,14 @@ public class ContentBlockSnapshot  {
                 snapshot.type = "skill";
                 snapshot.skillName = sb.skill().name();
             }
+            case InfoBlock info -> {
+                snapshot.type = "info";
+                snapshot.text = info.text();
+                snapshot.json = info.detailsJson();
+                snapshot.humanText = info.humanText();
+                snapshot.severity = info.severity().name();
+                snapshot.timestamp = info.timestamp().toString();
+            }
         }
         return snapshot;
     }
@@ -163,8 +178,36 @@ public class ContentBlockSnapshot  {
                 }
                 yield new SkillBlock(s);
             }
+            case "info" -> new InfoBlock(text, json, humanText, UserNotificationEvent.Severity.valueOf(severity), Instant.parse(timestamp));
             default -> throw new IllegalStateException("Unknown block type: " + type);
         };
+    }
+
+    /** What a person is shown for an info block; null on any other block and on a note a person is shown nothing of. */
+    public String getHumanText() {
+        return humanText;
+    }
+
+    public void setHumanText(String humanText) {
+        this.humanText = humanText;
+    }
+
+    /** The severity of an info block, by the name of its {@code UserNotificationEvent.Severity}; null on any other block. */
+    public String getSeverity() {
+        return severity;
+    }
+
+    public void setSeverity(String severity) {
+        this.severity = severity;
+    }
+
+    /** When an info block was added to its conversation, as an ISO-8601 instant; null on any other block. */
+    public String getTimestamp() {
+        return timestamp;
+    }
+
+    public void setTimestamp(String timestamp) {
+        this.timestamp = timestamp;
     }
 
     public String getSkillName() {

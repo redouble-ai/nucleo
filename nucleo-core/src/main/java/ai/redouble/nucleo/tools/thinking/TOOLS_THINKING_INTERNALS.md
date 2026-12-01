@@ -57,6 +57,7 @@ doers](../TOOLS_INTERNALS.md).
   `ResponseValidationException`, so no caller receives an answer lacking a required field
   (`LLMCallCorrectionTest`, `AbstractToolCorrectionTest`).
 - **The turn ends cleanly or says why.** `ReactiveThinker` rolls an abnormal end back to
-  the last user utterance and records the LLM-readable reason as a marker, so a resumed
-  model never sees a question hanging unanswered
+  the last user utterance and records the LLM-readable reason as a marker, an `InfoBlock`
+  in that utterance's turn, so a resumed model never sees a question hanging unanswered and
+  a replay never shows the marker as the person's words
   (`ReactiveThinkerAbnormalEndTest`, `ReactiveThinkerInboxTest`).

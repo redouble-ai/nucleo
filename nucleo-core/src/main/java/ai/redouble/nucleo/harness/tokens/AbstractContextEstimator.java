@@ -124,6 +124,7 @@ public abstract class AbstractContextEstimator implements ContextEstimator {
             case ThinkingBlock th -> 0;
             case RedactedThinkingBlock rt -> 0;
             case SkillBlock sb -> counter.countTokens(ModelText.render(sb));
+            case InfoBlock info -> counter.countTokens(ModelText.render(info));
         };
     }
 
