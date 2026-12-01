@@ -8,6 +8,7 @@ package ai.redouble.demo;
 
 import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.*;
+import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.tools.*;
@@ -135,6 +136,37 @@ class AgentTraceTest {
         assertEquals("workflow_failed", lines.get(2).get("type").asText());
         assertEquals("no model serves MEGA", lines.get(2).get("message").asText());
         assertTrue(trace.awaitEnd(Duration.ZERO));
+    }
+
+    @Test
+    void aFailedToolCarriesWhatTheModelReadsAndWhetherItMayFixTheCall() {
+        trace.observe(new JobScheduled(snapshot(AGENT, null, DemoAgent.class, JobType.THINKER, "DemoAgent", null)));
+        JobSnapshot tool = snapshot("job-tool-1", AGENT, CurrentTimeTool.class, JobType.TOOL, "Get Current Time", 1L);
+        trace.observe(new JobFailedEvent(tool, new InvalidInputException("zone", "Mars", "an IANA time zone, like Europe/Paris"), 1, null, null));
+        JsonNode correctable = lines.get(1);
+        assertTrue(correctable.get("correctable").asBoolean(), "an invalid input is the caller's mistake to fix");
+        assertTrue(correctable.get("llmMessage").asText().contains("like Europe/Paris"), "the model reads the rule: " + correctable.get("llmMessage").asText());
+        assertTrue(correctable.get("llmMessage").asText().contains("may be correctable"), "and the line about retrying: " + correctable.get("llmMessage").asText());
+        trace.observe(new JobFailedEvent(tool, new SystemException("clock service", "connection refused to clock-02.internal:9443", null), 1, null, null));
+        JsonNode system = lines.get(2);
+        assertFalse(system.get("correctable").asBoolean(), "a broken service is not the caller's to fix");
+        assertTrue(system.get("message").asText().contains("clock-02.internal"), "the log's message is technical: " + system.get("message").asText());
+        assertFalse(system.get("llmMessage").asText().contains("clock-02.internal"), "the model's is not: " + system.get("llmMessage").asText());
+        trace.observe(new JobFailedEvent(tool, new IllegalStateException("not one of Nucleo's"), 1, null, null));
+        assertNull(lines.get(3).get("llmMessage"), "an exception outside Nucleo's set states nothing for the model on the line");
+    }
+
+    @Test
+    void anAdmissionLineCarriesTheLimitsCounters() {
+        JobSnapshot tool = snapshot("job-tool-1", AGENT, CurrentTimeTool.class, JobType.TOOL, "Get Current Time", 1L);
+        trace.observe(new JobScheduled(snapshot(AGENT, null, DemoAgent.class, JobType.THINKER, "DemoAgent", null)));
+        trace.observe(new LimiterEvent(tool, Instant.now(), "ledger", "semaphore", 4, 4, 7, LimiterEvent.Type.HELD, 0, null, null, 1));
+        JsonNode held = lines.get(1);
+        assertEquals("admission", held.get("kind").asText());
+        assertEquals("held", held.get("state").asText());
+        assertEquals(4, held.get("capacity").asLong(), "the limit's capacity");
+        assertEquals(4, held.get("inUse").asLong(), "how much of it is in use after the transition");
+        assertEquals(7, held.get("waiters").asInt(), "how many jobs wait on it");
     }
 
     @Test

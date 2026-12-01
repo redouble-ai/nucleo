@@ -49,7 +49,7 @@ import java.util.function.*;
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-25)
  */
-public final class AgentTrace implements JobObserver<JobEvent> {
+public final class AgentTrace implements StreamedRun {
     private static final Logger log = LoggerFactory.getLogger(AgentTrace.class);
     private final Function<Object, String> toJson;
     private final String workflowId;
@@ -153,6 +153,9 @@ public final class AgentTrace implements JobObserver<JobEvent> {
                 line.put("limiter", limiter.limiterName());
                 line.put("state", limiter.type().name().toLowerCase());
                 line.put("waitMs", limiter.waitNanos() / 1_000_000);
+                line.put("capacity", limiter.capacity());
+                line.put("inUse", limiter.inUse());
+                line.put("waiters", limiter.waiters());
                 line.put("message", limiter.message());
             }
             case JobCompletedEvent<?> completed -> {
@@ -175,6 +178,11 @@ public final class AgentTrace implements JobObserver<JobEvent> {
             case JobFailedEvent failed -> {
                 line.put("kind", "failed");
                 line.put("message", failed.getError() != null ? failed.getError().getMessage() : failed.message());
+                // a Nucleo exception says what the calling model reads, word for word, and whether it may fix the call
+                if (failed.getError() instanceof LLMReadableException readable) {
+                    line.put("llmMessage", readable.explainToLLM());
+                    line.put("correctable", readable.isCorrectable());
+                }
             }
             case JobTimedOut timedOut -> {
                 line.put("kind", "timed_out");

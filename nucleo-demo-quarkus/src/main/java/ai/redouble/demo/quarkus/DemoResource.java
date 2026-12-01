@@ -103,30 +103,7 @@ public class DemoResource {
         }
         BlockingQueue<String> lines = new LinkedBlockingQueue<>();
         AgentTrace trace = new AgentTrace(this::toJson, workflow.getWorkflowId(), agent.getId(), lines::add, () -> lines.add(END));
-        MessageBus.Subscription subscription = runtime.dispatcher().subscribe(trace, JobEvent.class);
-        JobHandle<DemoAnswer> handle = runtime.dispatcher().submit(agent);
-        Thread.ofVirtual().name("agent-trace-" + agent.getId()).start(() -> {
-            try {
-                Throwable settled = null;
-                try {
-                    handle.get();
-                }
-                catch (ExecutionException e) {
-                    settled = e.getCause() != null ? e.getCause() : e;
-                }
-                if (!trace.awaitEnd(TERMINAL_EVENT_WAIT)) {
-                    trace.fail(settled != null ? settled
-                            : new IllegalStateException("The run settled without its terminal event reaching the stream"));
-                }
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                trace.fail(e);
-            }
-            finally {
-                subscription.unsubscribe();
-            }
-        });
+        RunStream.start(runtime.dispatcher(), agent, trace, "agent-trace");
         return Response.ok(stream(lines)).build();
     }
 
@@ -370,8 +347,6 @@ public class DemoResource {
         return await(runtime.dispatcher().submit(doer));
     }
 
-    /** How long the handle's holder waits for the run's own terminal event to end the stream once the handle settled. */
-    static final Duration TERMINAL_EVENT_WAIT = Duration.ofSeconds(5);
     /** The line that ends a streamed run's queue. */
     private static final String END = "\u0000";
 
@@ -397,30 +372,7 @@ public class DemoResource {
         finder.setInput(new Folder(corpus.directory().toString()));
         BlockingQueue<String> lines = new LinkedBlockingQueue<>();
         DecisionTrace trace = new DecisionTrace(workflow.getWorkflowId(), finder.getId(), lines::add, () -> lines.add(END));
-        MessageBus.Subscription subscription = runtime.dispatcher().subscribe(trace, JobEvent.class);
-        JobHandle<?> handle = runtime.dispatcher().submit(finder);
-        Thread.ofVirtual().name("decision-trace-" + finder.getId()).start(() -> {
-            try {
-                Throwable settled = null;
-                try {
-                    handle.get();
-                }
-                catch (ExecutionException e) {
-                    settled = e.getCause() != null ? e.getCause() : e;
-                }
-                if (!trace.awaitEnd(TERMINAL_EVENT_WAIT)) {
-                    trace.fail(settled != null ? settled
-                            : new IllegalStateException("The run settled without its terminal event reaching the stream"));
-                }
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                trace.fail(e);
-            }
-            finally {
-                subscription.unsubscribe();
-            }
-        });
+        RunStream.start(runtime.dispatcher(), finder, trace, "decision-trace");
         return Response.ok(stream(lines)).build();
     }
 

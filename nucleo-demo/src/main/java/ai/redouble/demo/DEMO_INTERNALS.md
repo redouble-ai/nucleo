@@ -261,10 +261,13 @@ role the process runs under: whatever the AWS default chains resolve).
   percent, note with the notification's `title`, `severity` and `message` (the model's
   reasoning between turns comes as one titled "Reasoning"), answer with the streamed answer's
   `content` (the typed answer as JSON), retry with which kind in `retry`, admission with the
-  limiter's name, `state` and `waitMs`, completed (a model turn's carrying `turn`:
+  limiter's name, `state`, `waitMs`, and its `capacity`, `inUse` and `waiters` after the
+  transition, completed (a model turn's carrying `turn`:
   `finalAnswer`, `reasoning`, `toolCalls` as `[{name, input}]`, and `call`: the entry, the
   model that served it, tokens, latency, price, stop reason; a tool's carrying `result` as
-  the tool returned it), failed, timed_out and cancelled with the message. Every terminal
+  the tool returned it), failed, timed_out and cancelled with the message; a failed line
+  whose error is one of Nucleo's exceptions also carries `llmMessage`, the text the calling
+  model reads (`explainToLLM()`), and `correctable`. Every terminal
   line carries `measured`, the run's totals so far (`RunMeasure`: calls, tokens, latency,
   cost, the model that served, the wall time), summed the way the benchmark's rows are. The
   last line is `workflow_complete` with the `DemoAnswer` (`answer`, `skillsUsed`) and the
