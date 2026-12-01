@@ -20,18 +20,20 @@ import java.util.function.*;
  * call, and one that has written {@code pins} into its {@code models.json} runs on its order,
  * with no picker class in either case.
  *
- * <p>A request declares its grade and the inputs beyond text it sends ({@link Situation#getSends()},
- * from {@code ModelBinding.setSends}). It is served by the first entry, in this order, that can
- * serve it - not closed, a provider artifact on the classpath serving it, its data-share posture
- * provisioned where it needs one, its provider's credential in the store, permitted by the
- * request's compliance envelope, not turned off by the availability probe - and accepts every
- * declared input:
+ * <p>A request declares its grade, the inputs beyond text it sends ({@link Situation#getSends()},
+ * from {@code ModelBinding.setSends}) and, when it needs one, a context window
+ * ({@link Situation#getContextWindow()}, from {@code ModelBinding.setContextWindow}). It is
+ * served by the first entry, in this order, that can serve it - not closed, a provider artifact
+ * on the classpath serving it, its data-share posture provisioned where it needs one, its
+ * provider's credential in the store, permitted by the request's compliance envelope, not turned
+ * off by the availability probe - accepts every declared input and has a context window at least
+ * as large as the declared one:
  * <ol>
  *   <li>The grade's entries in the deployment's order ({@link CatalogPins#grades()}), the first
  *       being the grade's default. One that cannot serve is skipped, logged once naming it and
  *       why: the order names the fallback the deployment chose, so refusing would ignore it.
- *       One that does not accept a declared input is passed over silently; that is what the
- *       order is for.</li>
+ *       One that does not accept a declared input, or is smaller than the declared window, is
+ *       passed over silently; that is what the order is for.</li>
  *   <li>The grade's other entries, cheapest first by list price per million, input plus output
  *       (an unpriced entry after every priced one, in catalog order), logged once naming the
  *       entry and saying the choice was not the deployment's.</li>
@@ -43,7 +45,11 @@ import java.util.function.*;
  *       logged once per seat and grade, saying the request is served below the grade it
  *       declared. A model call served by a weaker model with a warning in the log beats one
  *       that is not served, so a deployment with one small model answers every seat.
- *       {@link ModelSettings#fallbackToWeaker} off skips this step.</li>
+ *       {@link ModelSettings#fallbackToWeaker} off skips this step, and so does a declared
+ *       window that refused an entry at the grade or above: a window never moves a request to
+ *       a weaker grade. Entries that could serve the request and are all too small refuse it
+ *       with an {@code UncorrectableRuntimeLLMException} stating the declared window and the
+ *       largest one available.</li>
  *   <li>Nothing the walk reached can serve the request: a {@link ModelResolutionError} naming,
  *       per provider in the pool, what to provide - the deployment cannot serve the seat,
  *       which is a broken deployment, not a correctable fault.</li>
@@ -51,8 +57,9 @@ import java.util.function.*;
  * A request declaring {@link Grade#CEILING} asks for the strongest entry this application may
  * call: it is served from {@code MEGA} downward whatever the flags say, and finding its answer
  * below {@code MEGA} is not a fall worth a warning. The payload never chooses: a request that carries images or
- * files it did not declare is refused at the gate, so a conversation never changes model
- * because of what its history holds. Nothing is cached, so the choice follows the credentials,
+ * files it did not declare is refused at the gate, and a window is declared, never measured from
+ * what the request carries, so a conversation never changes model because of what its history
+ * holds. Nothing is cached, so the choice follows the credentials,
  * the probe and the order as they change.
  *
  * <p>The embeddings declaration and the decision declaration are single pins: the pin, unless
@@ -105,29 +112,47 @@ public class DefaultModelPicker extends OpenModelPicker {
         Set<Input> sends = situation.getSends() != null ? situation.getSends() : Set.of();
         boolean best = seat.grade() == Grade.CEILING;
         Grade asked = best ? Grade.MEGA : seat.grade();
+        Integer window = situation.getContextWindow();
         List<Grade> walked = walk(asked, best);
+        // the largest entry the declared window alone refused, or -1 while it has refused none
+        int largestTooSmall = -1;
         for (Grade rung : walked) {
-            ModelSpec spec = fromGrade(rung, sends, situation.getEnvelope());
+            // a declared window never moves a request to a weaker grade: once it has refused an
+            // entry that could otherwise serve, the grades below the asked one are not walked
+            if (largestTooSmall >= 0 && !best && !rung.atLeast(asked)) {
+                break;
+            }
+            ModelSpec spec = fromGrade(rung, sends, window, situation.getEnvelope());
             if (spec == null) {
+                if (window != null) {
+                    largestTooSmall = Math.max(largestTooSmall, largestServing(rung, sends, situation.getEnvelope()));
+                }
                 continue;
             }
-            if (rung != asked && !best && logged.add("walk/" + seat.jobClass().getName() + "/" + asked + "/" + rung + "/" + sends)) {
+            if (rung != asked && !best && logged.add("walk/" + seat.jobClass().getName() + "/" + asked + "/" + rung + "/" + sends + "/" + window)) {
                 boolean above = rung.atLeast(asked);
                 log.warn("Nothing of grade {}{} can serve seat {} ({}): serving {} ({} via {}) of grade {}, the nearest {}{}."
                                 + " Provide the credential for an entry of {}, or place one in the grade's order in models.json (\"pins\").",
-                        asked, describe(sends), seat.jobClass().getSimpleName(), explain(qualifying(asked, sends)), spec.getId(),
+                        asked, describe(sends, window), seat.jobClass().getSimpleName(), explain(qualifying(asked, sends)), spec.getId(),
                         spec.getIdentity(), spec.getProviderKey(), rung, above ? "above" : "below",
                         above ? "" : ", so the seat runs below the grade it declared", asked);
             }
             return spec;
         }
+        if (largestTooSmall >= 0) {
+            // entries can serve the seat and none is large enough: the request is refused, where
+            // a seat nothing can serve at all is a broken deployment
+            throw new UncorrectableRuntimeLLMException("Seat " + seat.jobClass().getSimpleName() + " (grade " + seat.grade()
+                    + ") declares a context window of " + window + " tokens, and the largest entry" + describe(sends, null)
+                    + " this deployment can call for it has " + largestTooSmall + ".");
+        }
         List<ModelSpec> pool = new ArrayList<>();
         for (Grade rung : walked) {
             pool.addAll(qualifying(rung, sends));
         }
-        throw new ModelResolutionError("No catalog entry of grade " + reach(asked, walked) + describe(sends) + " can serve seat "
+        throw new ModelResolutionError("No catalog entry of grade " + reach(asked, walked) + describe(sends, null) + " can serve seat "
                 + seat.jobClass().getSimpleName() + " (grade " + seat.grade() + "). "
-                + (pool.isEmpty() && !sends.isEmpty() ? "The catalog carries no entry of grade " + reach(asked, walked) + describe(sends) + " at all."
+                + (pool.isEmpty() && !sends.isEmpty() ? "The catalog carries no entry of grade " + reach(asked, walked) + describe(sends, null) + " at all."
                 : explain(pool))
                 + " Or place an entry for " + asked + " in models.json (\"pins\").");
     }
@@ -166,13 +191,14 @@ public class DefaultModelPicker extends OpenModelPicker {
     }
 
     /**
-     * The grade's server for a request sending these inputs: the first entry of the deployment's
-     * order that is eligible, permitted by the envelope and accepts them, else the grade's
+     * The grade's server for a request sending these inputs and declaring this context window
+     * (null for none): the first entry of the deployment's order that is eligible, permitted by
+     * the envelope, accepts the inputs and is at least as large as the window, else the grade's
      * cheapest other such entry, else null when nothing of the grade qualifies. An entry the
      * envelope refuses is skipped like one that cannot be called: the order names the fallback,
      * so the grade is served by it rather than refused at the gate.
      */
-    private ModelSpec fromGrade(Grade grade, Set<Input> sends, ComplianceEnvelope envelope) {
+    private ModelSpec fromGrade(Grade grade, Set<Input> sends, Integer window, ComplianceEnvelope envelope) {
         List<String> order = order(grade);
         for (String id : order) {
             ModelSpec spec = Models.spec(id);
@@ -184,13 +210,13 @@ public class DefaultModelPicker extends OpenModelPicker {
                 }
                 continue;
             }
-            if (acceptsAll(spec, sends)) {
+            if (acceptsAll(spec, sends) && holds(spec, window)) {
                 return spec;
             }
         }
         List<ModelSpec> others = new ArrayList<>();
         for (ModelSpec candidate : Models.pool(grade)) {
-            if (!order.contains(candidate.getId()) && whyNot(candidate, envelope) == null && acceptsAll(candidate, sends)) {
+            if (!order.contains(candidate.getId()) && whyNot(candidate, envelope) == null && acceptsAll(candidate, sends) && holds(candidate, window)) {
                 others.add(candidate);
             }
         }
@@ -200,13 +226,33 @@ public class DefaultModelPicker extends OpenModelPicker {
         // stable: entries of equal price, and every unpriced one, keep their catalog order
         others.sort(Comparator.comparingDouble(DefaultModelPicker::listPrice));
         ModelSpec cheapest = others.get(0);
-        if (logged.add("fill/" + grade + "/" + sends + "/" + cheapest.getId())) {
+        if (logged.add("fill/" + grade + "/" + sends + "/" + window + "/" + cheapest.getId())) {
             log.warn("{} for grade {}{}: serving {} ({} via {}), the cheapest entry of the grade this deployment can call. Place an"
                             + " entry in the grade's order in models.json (\"pins\": {{\"{}\": [\"<catalog id>\"]}}) to make the choice deliberate.",
-                    order.isEmpty() ? "No order" : "Nothing in the order qualifies", grade, describe(sends), cheapest.getId(),
+                    order.isEmpty() ? "No order" : "Nothing in the order qualifies", grade, describe(sends, window), cheapest.getId(),
                     cheapest.getIdentity(), cheapest.getProviderKey(), grade);
         }
         return cheapest;
+    }
+
+    /** Whether the entry's context window is at least the declared one; every entry holds a request that declared none. */
+    private static boolean holds(ModelSpec spec, Integer window) {
+        return window == null || spec.getMaxContextTokens() >= window;
+    }
+
+    /**
+     * The largest context window among the grade's entries that could serve a request sending
+     * these inputs (eligible, permitted by the envelope, accepting them), or -1 when the grade
+     * has none: what a refusal for a declared window states beside the window.
+     */
+    private int largestServing(Grade grade, Set<Input> sends, ComplianceEnvelope envelope) {
+        int largest = -1;
+        for (ModelSpec candidate : Models.pool(grade)) {
+            if (whyNot(candidate, envelope) == null && acceptsAll(candidate, sends)) {
+                largest = Math.max(largest, candidate.getMaxContextTokens());
+            }
+        }
+        return largest;
     }
 
     /** The grade's entries in the deployment's order, empty when the catalog places none. */
@@ -235,10 +281,15 @@ public class DefaultModelPicker extends OpenModelPicker {
         return true;
     }
 
-    /** The inputs in words for a message: nothing for a text-only request, " that accepts images and documents" otherwise. */
-    private static String describe(Set<Input> sends) {
+    /**
+     * What the request declared, in words for a message: nothing for a text-only request with no
+     * window, " that accepts images and documents" for inputs, " with a context window of at
+     * least N tokens" for a window, both when both are declared.
+     */
+    private static String describe(Set<Input> sends, Integer window) {
+        String size = window == null ? "" : " with a context window of at least " + window + " tokens";
         if (sends.isEmpty()) {
-            return "";
+            return size;
         }
         List<String> words = new ArrayList<>();
         for (Input input : Input.values()) {
@@ -246,7 +297,7 @@ public class DefaultModelPicker extends OpenModelPicker {
                 words.add(input.name().toLowerCase(Locale.ROOT));
             }
         }
-        return " that accepts " + String.join(" and ", words);
+        return " that accepts " + String.join(" and ", words) + size;
     }
 
     /** The entry's list price per million tokens, input plus output; an unpriced entry sorts after every priced one. */
@@ -416,7 +467,7 @@ public class DefaultModelPicker extends OpenModelPicker {
         Map<Grade, ModelSpec> result = new EnumMap<>(Grade.class);
         for (Grade grade : Grade.rungs()) {
             for (Grade rung : walk(grade, false)) {
-                ModelSpec spec = fromGrade(rung, Set.of(), candidate -> true);
+                ModelSpec spec = fromGrade(rung, Set.of(), null, candidate -> true);
                 if (spec != null) {
                     result.put(grade, spec);
                     break;

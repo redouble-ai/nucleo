@@ -224,7 +224,7 @@ public final class ModelPickers {
         }
     }
 
-    /** The checks every resolution passes, picked or pinned: kind, envelope, inputs, deprecation. */
+    /** The checks every resolution passes, picked or pinned: kind, envelope, inputs, the declared context window, deprecation. */
     private static void gate(ModelSpec spec, Seat seat, Situation situation, String source) {
         ComplianceEnvelope envelope = situation.getEnvelope();
         if (seat.kind() != spec.kind()) {
@@ -258,6 +258,14 @@ public final class ModelPickers {
                         + inputWord(input) + " (" + (input == Input.IMAGES ? "supports_vision" : "supports_documents")
                         + " in the catalog)");
             }
+        }
+        // the window is declared like the inputs, and an entry smaller than it is refused by
+        // name whoever chose it: a custom picker, a pin, a role
+        Integer window = situation.getContextWindow();
+        if (window != null && spec.getMaxContextTokens() < window) {
+            throw new UncorrectableRuntimeLLMException(source + " " + spec.getId() + " for seat " + describe(seat)
+                    + ", which declares a context window of " + window + " tokens, and " + spec.getId() + " has "
+                    + spec.getMaxContextTokens());
         }
         if (spec.getStatus() != ModelStatus.OPEN) {
             throw new UncorrectableRuntimeLLMException(source + " " + spec.getStatus() + " spec " + spec.getId()

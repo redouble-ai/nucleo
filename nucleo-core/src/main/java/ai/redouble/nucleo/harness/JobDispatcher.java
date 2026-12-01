@@ -2093,6 +2093,7 @@ public enum JobDispatcher {
             situation.setDepth(binding.getDepth());
             situation.setInteractive(binding.isInteractive());
             situation.setSends(binding.getSends());
+            situation.setContextWindow(binding.getContextWindow());
             ConversationContext conversation = binding.getConversation();
             if (conversation != null) {
                 situation.setInteractive(binding.isInteractive() || conversation.isInteractive());

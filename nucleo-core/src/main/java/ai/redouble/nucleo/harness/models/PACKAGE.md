@@ -209,10 +209,30 @@ request whose conversation carries an image it did not declare is refused before
 sent. The model a request gets is therefore decided by what the code declared, and a
 conversation never changes model because of something in its history.
 
+**A context window.** A request that knows how much it may have to read declares it the
+same way, in tokens:
+
+```java
+ModelBinding binding = wireConversation(req, Depth.STANDARD, this::build);
+binding.setContextWindow(700_000);
+```
+
+The picker then passes over every entry whose `max_context_tokens` is smaller, exactly as
+it passes over one that cannot be called: the next entry of the grade's order serves, then
+the grade's other entries, then the nearest grade above. A window never moves a request to
+a weaker grade. When entries could serve the request and none at or above its grade is
+large enough, or stronger fallback is off and the grade has none, the request is refused
+with an `UncorrectableRuntimeLLMException` that names the window declared and the largest
+entry there was. The window is declared, never measured: the picker does not count the
+conversation, and a request that declares none is served as before. Compaction declares
+the window of the conversation it summarizes
+([Compaction](../conversation/compaction/PACKAGE.md)).
+
 **The checks every answer passes.** Whichever picker answered, the runtime checks the entry
 before the call goes out: it is of the kind the request asked for (a chat model, an
 embeddings model or a decision model), the compliance envelope permits it, it accepts what
-the request sends, and it is open. The grade is the picker's to honour, and a picker that
+the request sends, it is at least as large as the context window the request declared, and
+it is open. The grade is the picker's to honour, and a picker that
 serves a request from another grade says so in the log.
 
 **The compliance envelope** is the application's standing rule about which models may see

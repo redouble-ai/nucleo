@@ -5,6 +5,18 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A request declares the context window it needs, and the picker serves it from an entry
+  that large.** `ModelBinding.setContextWindow(tokens)` passes over every smaller entry: the
+  next of the grade's order serves, then the nearest grade above, never a weaker one, and a
+  window nothing holds refuses the request with both sizes named. A custom picker's answer
+  is held to the same window.
+- **Compaction of a thinker with a large comfort window is written by a model that can
+  read it.** Each summary declares the conversation's window, so a comfort window larger
+  than the compaction grade's first entry no longer fails the summaries. The one summary of
+  the whole history, at `AGGRESSIVE` and `MAXIMUM`, is written by the conversation's own
+  model from the conversation at its full length, which a provider's prompt cache already
+  holds; a conversation too large for that is summarized as before.
+  `ConversationContext` gains `copy()`.
 - **A call at `Depth.ULTRA_THOROUGH` reasons at the highest effort its model accepts.** A
   catalog entry states it as `top_effort` (`xhigh`, `max`), and every client that sends an
   effort word sends that one at the deepest depth; an entry that states none sends `high` as

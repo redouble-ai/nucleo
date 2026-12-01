@@ -102,7 +102,10 @@ public class ContextWindowManager {
      * ({@link ConversationContext#removeShownArtifacts}) and stops there when the conversation
      * then fits. Otherwise the ladder walks LIGHT, MODERATE and AGGRESSIVE as best-effort rungs (a failed summary keeps the
      * originals and the walk continues), then MAXIMUM, whose failures propagate loudly instead
-     * of degrading. Each rung is measured once, by a fresh estimate of the compacted
+     * of degrading. The summaries of LIGHT and MODERATE come from a model of the compactor's
+     * grade whose context window is at least {@link #effectiveLimit()}; the one summary of the
+     * whole history at AGGRESSIVE and MAXIMUM comes from this manager's model, read from a
+     * copy of the conversation taken before the artifacts were removed. Each rung is measured once, by a fresh estimate of the compacted
      * conversation.
      *
      * @TODO gh-1: MAXIMUM currently performs the same collapse as AGGRESSIVE, so this
@@ -122,6 +125,9 @@ public class ContextWindowManager {
         CompactionLevel[] levels = {
                 CompactionLevel.LIGHT, CompactionLevel.MODERATE, CompactionLevel.AGGRESSIVE, CompactionLevel.MAXIMUM};
         ConversationContext current = context;
+        // Kept as it stands, before anything is shortened: the last rungs ask the conversation's
+        // own model for the summary of the whole history, and it reads this
+        ConversationContext uncompacted = context.copy();
         // The artifacts go first: the registry holds them, a model reads them by reference,
         // and no summary is written from them. Often nothing more is needed.
         current.removeShownArtifacts();
@@ -130,7 +136,7 @@ public class ContextWindowManager {
             log.info("Context fits without the artifacts its messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
             return current;
         }
-        ContextCompactor compactor = newCompactor();
+        ContextCompactor compactor = newCompactor(uncompacted);
         for (CompactionLevel level : levels) {
             current = compactor.compact(current, level);
             // the artifacts the compacted text no longer names leave with the text that showed them
@@ -154,9 +160,19 @@ public class ContextWindowManager {
                 + ", limit: " + Formats.compactNumber(absoluteLimit) + "; by part: " + measured.inputByPart());
     }
 
-    /** The compactor the ladder runs. Package-private so tests can drive the ladder deterministically. */
-    ContextCompactor newCompactor() {
-        return new LLMContextCompactor(parent);
+    /**
+     * The compactor the ladder runs: its summary jobs declare {@link #effectiveLimit()} as the
+     * context window they need, and the summary of the whole history is the model's own,
+     * written from the conversation as it stood before compaction began. Package-private so
+     * tests can drive the ladder deterministically.
+     *
+     * @param uncompacted a copy of the conversation taken before anything was shortened
+     */
+    ContextCompactor newCompactor(ConversationContext uncompacted) {
+        LLMContextCompactor compactor = new LLMContextCompactor(parent);
+        compactor.setDeclaredWindow(effectiveLimit());
+        compactor.setOwnModel(model, uncompacted);
+        return compactor;
     }
 
     /**

@@ -67,6 +67,7 @@ public class ModelBinding {
     private final ModelSpec pinnedSpec;
     private boolean interactive;
     private Set<Input> sends;
+    private Integer contextWindow;
     private ConversationContext conversation;
     private volatile ModelSpec spec;
     private volatile TokenLedger reservation;
@@ -318,6 +319,23 @@ public class ModelBinding {
      */
     public void setSends(Set<Input> sends) {
         this.sends = Set.copyOf(sends);
+    }
+
+    /** The context window this request declared it needs, in tokens; null when it declared none. */
+    public Integer getContextWindow() {
+        return contextWindow;
+    }
+
+    /**
+     * Declares the context window the request needs, in tokens, before it is resolved: the
+     * picker serves it only from an entry whose context window is at least that large, from a
+     * stronger grade when its own grade has none, and the gate refuses a smaller entry.
+     * Declared, never measured: the size of what the request happens to carry moves it
+     * nowhere, so every request that declares the same window is served by the same choice
+     * whatever each one carries.
+     */
+    public void setContextWindow(int tokens) {
+        this.contextWindow = tokens;
     }
 
     public ConversationContext getConversation() {

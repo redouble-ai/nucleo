@@ -30,7 +30,8 @@ import java.util.concurrent.*;
  * <p>A seat with a {@link ModelRole} is served from the role's entry before {@code pick} is
  * asked, when that entry can serve the request ({@link #whyNot(ModelSpec, Situation)}: in
  * this catalog, open, its provider on the classpath with a credential, permitted by the
- * envelope, accepting the declared inputs, not turned off); otherwise one WARN per role and
+ * envelope, accepting the declared inputs, as large as the declared context window, not
+ * turned off); otherwise one WARN per role and
  * reason, and {@code pick} serves the seat at the role's grade. The family invariant
  * ({@link #vetPick}) and the overload failover apply to a role's entry as to any pick.
  *
@@ -124,7 +125,8 @@ public abstract class AbstractModelPicker implements ModelPicker {
     /**
      * Why the entry cannot serve a request under this situation, in words for a log line, or
      * null when it can: {@link #whyNot(ModelSpec)}, then the compliance envelope, then the
-     * inputs the request declares ({@link Situation#getSends()}).
+     * inputs the request declares ({@link Situation#getSends()}), then the context window it
+     * declares ({@link Situation#getContextWindow()}).
      */
     protected final String whyNot(ModelSpec candidate, Situation situation) {
         String why = whyNot(candidate);
@@ -140,6 +142,10 @@ public abstract class AbstractModelPicker implements ModelPicker {
                     return "it does not accept " + input.name().toLowerCase(Locale.ROOT);
                 }
             }
+        }
+        if (situation.getContextWindow() != null && candidate.getMaxContextTokens() < situation.getContextWindow()) {
+            return "its context window of " + candidate.getMaxContextTokens() + " tokens is smaller than the "
+                    + situation.getContextWindow() + " the request declares";
         }
         return null;
     }

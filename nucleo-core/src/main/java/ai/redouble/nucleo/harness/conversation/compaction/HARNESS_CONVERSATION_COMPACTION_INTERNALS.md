@@ -160,6 +160,37 @@ budget and fails the summary past it; a summary that parses but is blank is refu
 `requireSummary`. Either way prose outside the shape never replaces content, and a model
 that cannot produce the shape fails the summary, which the level's failure rule then decides.
 
+Every `CompactionJob` is built by `LLMContextCompactor.newJob`, which hands it the window
+the compactor was given with `setDeclaredWindow`; the job sets it on its binding
+(`ModelBinding.setContextWindow`), and a compactor given none declares none.
+`ContextWindowManager.newCompactor` gives `effectiveLimit()`, and
+`AbstractThinker.forceCompaction` gives the same number for its thinker.
+
+## The summary of the whole history is the conversation's own model's
+
+`ensureFits` takes `ConversationContext.copy()` of the conversation before it removes the
+artifacts, and hands it to the compactor with the manager's model
+(`LLMContextCompactor.setOwnModel`). The copy renders exactly as the conversation did, head,
+tools, turns and handlers, and shares nothing a compaction rewrites: outgoing turns are
+copied, the registry is a second one holding the same artifacts.
+
+At AGGRESSIVE and MAXIMUM, `compactAggressive` asks `summarizeByOwnModel` first. It copies
+the kept conversation again, so a later rung can ask again, adds
+`OWN_MODEL_SUMMARY_REQUEST` to the turn about to be sent, sets
+`StringResponseHandler.instance` as its handler, clears the turn's requested output and
+declares a `STANDARD` answer. The request fits when its estimated input plus
+`outputReserve` for the model is within `getMaxContextTokens()`; one that does not fit is
+not sent, and the summary is written by `summarize` at the compactor's grade, as it is when
+no own model was given. A request that fits runs as an `OwnModelSummaryJob`: an
+`AbstractModelDependentTool<Void, String>` pinned to the model, a `UTILITY` job with the
+same 6-minute ceiling, at the depth the conversation declares. The conversation still
+declares its tools, so an answer that calls one is refused as no summary, and so is a blank
+answer; the level's failure rule then decides, and no second model is asked. The anchor's
+own summary stays a `CompactionJob`.
+
+A forced compaction sets no own model: the conversation it compacts was just refused as too
+large for that model.
+
 ## Classes
 
 | Class | Role |
@@ -170,6 +201,7 @@ that cannot produce the shape fails the summary, which the level's failure rule 
 | `CompactionLevel` | LIGHT / MODERATE / AGGRESSIVE / MAXIMUM |
 | `CompactionJob` | One summary as a model-dependent tool, corrected like any typed answer |
 | `CompactionResult` | The LLM's typed answer |
+| `OwnModelSummaryJob` | The summary of the whole history, asked of the conversation's own model |
 
 Related packages: [conversation](../PACKAGE.md) (the messages being compacted, the
 `compactable` flags, `ContextOverflowException`), [tokens](../../tokens/PACKAGE.md) (the

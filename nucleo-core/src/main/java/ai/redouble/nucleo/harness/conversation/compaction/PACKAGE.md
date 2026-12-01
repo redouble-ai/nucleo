@@ -92,13 +92,30 @@ everything it contains, and the model reads it whole with `read_artifacts`.
 
 ## What it costs
 
-Every summary is a call to a model, run as a `CompactionJob` of its own: a model-dependent
-tool like every exchange with a model in the runtime, at the `Grade.SMALL` grade unless the
-compactor is built with another, at `Depth.STANDARD` with a `STANDARD` answer, admitted
-against rate limits, recorded and costed like any other call, and corrected like any other
-typed answer when the model answers outside the
-asked-for shape, up to twice before the summary fails. At `LIGHT` the summaries of the
-separate tool results run in parallel, at `MODERATE` those of the separate exchanges.
+Every summary is a call to a model, run as a job of its own, admitted against rate limits,
+recorded and costed like any other call. Which model writes it depends on the summary:
+
+- **The summaries of `LIGHT` and `MODERATE`, and of the newest exchange at `AGGRESSIVE`,**
+  are each a `CompactionJob` at the `Grade.SMALL` grade unless the compactor is built with
+  another, at `Depth.STANDARD` with a `STANDARD` answer, corrected like any other typed
+  answer when the model answers outside the asked-for shape, up to twice before the summary
+  fails. The job declares a context window to the picker
+  ([Models](../../models/PACKAGE.md)): the limit of the conversation being compacted, the
+  smaller of its comfort window and its model's hard limit. A thinker given a comfort
+  window larger than the grade's first entry holds therefore has its summaries written by
+  an entry that is large enough, of that grade or of a stronger one. At `LIGHT` the
+  summaries of the separate tool results run in parallel, at `MODERATE` those of the
+  separate exchanges.
+- **The one summary of the whole conversation, at `AGGRESSIVE` and `MAXIMUM`,** is written
+  by the model the conversation runs on. It is sent the conversation as it stood before
+  compaction began, every message at its full length and every artifact still shown, with
+  a request for the summary added to the turn about to be sent, and it answers in plain
+  text with a `STANDARD` answer. This is the form the model has read all along, so a
+  provider that caches a conversation's prefix serves it from the cache. When that request
+  does not fit the model's hard limit, it is not sent: a `CompactionJob` writes the summary
+  as above, from the conversation as the earlier levels left it, with each message clipped.
+  The same holds for the compaction forced after a call was refused as too large for its
+  model.
 
 ## How it works inside
 

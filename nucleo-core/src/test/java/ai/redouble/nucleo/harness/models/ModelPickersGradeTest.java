@@ -76,6 +76,22 @@ class ModelPickersGradeTest {
                 "the picker chose below the grade and said why in its own log; the gate has no floor to refuse it at");
     }
 
+    /** The declared context window is the gate's to enforce on any picker: an answer smaller than it is refused, naming both sizes. */
+    @Test
+    void anAnswerSmallerThanTheDeclaredWindowIsRefused() {
+        ModelSpec small = TestModels.small();
+        Situation fits = situation();
+        fits.setContextWindow(small.getMaxContextTokens());
+        assertEquals(small.getId(), ModelPickers.resolveWith(new Recording(small, Grade.SMALL), seat(Grade.SMALL), fits).getId(),
+                "an answer exactly as large as the declared window is served");
+        Situation larger = situation();
+        larger.setContextWindow(small.getMaxContextTokens() + 1);
+        UncorrectableRuntimeLLMException ex = assertThrows(UncorrectableRuntimeLLMException.class,
+                () -> ModelPickers.resolveWith(new Recording(small, Grade.SMALL), seat(Grade.SMALL), larger));
+        assertTrue(ex.getMessage().contains("declares a context window of " + (small.getMaxContextTokens() + 1) + " tokens"), ex.getMessage());
+        assertTrue(ex.getMessage().contains(small.getId() + " has " + small.getMaxContextTokens()), ex.getMessage());
+    }
+
     @Test
     void theReportedCeilingIsThePickersWordAndMustNameARung() {
         ModelPickers.use(new Recording(TestModels.small(), Grade.CEILING));

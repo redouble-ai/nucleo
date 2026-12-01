@@ -63,8 +63,20 @@ public class LLMContextCompactor implements ContextCompactor {
     static final String KEEP_REFERENCES = "An artifact is named by a reference written like «artifact:type~id» (e.g., «artifact:link:cite~a1b2c3»). "
             + "The artifacts themselves are kept apart from this text and stay available by their references: "
             + "keep, exactly as written, the reference of every artifact the summary relies on. Leave out the references it does not rely on.";
+    /**
+     * What the conversation's own model is asked when it writes the summary of the whole
+     * history: added to the turn about to be sent, after everything the conversation holds.
+     */
+    static final String OWN_MODEL_SUMMARY_REQUEST = "Set the task aside for this one reply. This conversation has grown too long to continue as it is: "
+            + "everything before your latest turn is about to be replaced by the summary you write now, and the work then continues from that summary. "
+            + "Write it: how the work progressed, what was found, what was decided and what remains to be done, in enough detail to continue without the history. "
+            + "Your latest turn and the results that answered it are kept apart from this summary, so leave them out. " + KEEP_REFERENCES
+            + " Call no tool. Reply with the summary as plain text and nothing else.";
     private final Grade compactionGrade;
     private final Identifiable parent;
+    private Integer declaredWindow;
+    private ModelSpec ownModel;
+    private ConversationContext uncompacted;
 
     /**
      * Creates a compactor using the small/fast model for cheap compaction.
@@ -91,6 +103,30 @@ public class LLMContextCompactor implements ContextCompactor {
         }
         this.compactionGrade = grade;
         this.parent = parent;
+    }
+
+    /**
+     * The context window every summary job of this compactor declares to the picker
+     * ({@link ModelBinding#setContextWindow}): the window of the conversation it compacts, the
+     * thinker's comfort window or its model's context window when that is smaller. A summary
+     * is then served by an entry of the compactor's grade that is at least that large, or by
+     * a stronger grade when the grade has none. Unset, the jobs declare no window.
+     */
+    public void setDeclaredWindow(Integer declaredWindow) {
+        this.declaredWindow = declaredWindow;
+    }
+
+    /**
+     * Lets the model the conversation runs on write the one summary of the whole history at
+     * {@link CompactionLevel#AGGRESSIVE} and {@link CompactionLevel#MAXIMUM}.
+     *
+     * @param ownModel    the model the conversation runs on
+     * @param uncompacted the conversation as it stood before compaction began, a copy this
+     *                    compactor keeps and never rewrites ({@link ConversationContext#copy})
+     */
+    public void setOwnModel(ModelSpec ownModel, ConversationContext uncompacted) {
+        this.ownModel = ownModel;
+        this.uncompacted = uncompacted;
     }
 
     @Override
@@ -267,7 +303,11 @@ public class LLMContextCompactor implements ContextCompactor {
 
     /**
      * AGGRESSIVE: every compactable exchange before the anchor collapses into one summary of
-     * the whole history; non-compactable messages stay verbatim in order ahead of it. The anchor
+     * the whole history; non-compactable messages stay verbatim in order ahead of it. That
+     * summary is written by the conversation's own model from the uncompacted conversation
+     * ({@link #summarizeByOwnModel}) when one was given and the request fits it, else by a
+     * model of the compactor's grade from the history as it stands, the longest messages
+     * clipped. The anchor
      * exchange is summarized on its own, call and results together, when it may be compacted and
      * the turns that answer it carry tool results; otherwise it stays as it is.
      */
@@ -290,7 +330,10 @@ public class LLMContextCompactor implements ContextCompactor {
         }
         List<Message> compacted = new ArrayList<>(verbatim);
         if (!toSummarize.isEmpty()) {
-            String summary = summarize(buildAggressiveSummaryPrompt(toSummarize), CompactionType.AGGRESSIVE_SUMMARY);
+            String summary = summarizeByOwnModel();
+            if (summary == null) {
+                summary = summarize(buildAggressiveSummaryPrompt(toSummarize), CompactionType.AGGRESSIVE_SUMMARY);
+            }
             // a summary is history no model answers: it carries no response handler, so it
             // renders as its text alone
             OutgoingMessage<String> summaryMsg = new OutgoingMessage<>();
@@ -439,8 +482,7 @@ public class LLMContextCompactor implements ContextCompactor {
         Map<CompactionTask, JobHandle<CompactionResult>> handles = new LinkedHashMap<>();
         for (CompactionTask task : tasks) {
             List<Message> contextWindow = extractContextWindow(messages, task.exchange().startIdx);
-            CompactionJob job = new CompactionJob(this.parent, task, contextWindow, messages, compactionGrade);
-            handles.put(task, dispatcher.submit(job));
+            handles.put(task, dispatcher.submit(newJob(task, contextWindow, messages)));
         }
         log.debug("Submitted {} compaction jobs in parallel", handles.size());
         Map<CompactionTask, String> results = new LinkedHashMap<>();
@@ -518,8 +560,63 @@ public class LLMContextCompactor implements ContextCompactor {
      * that comes back empty is a failed compaction, not a summary.
      */
     String summarize(String prompt, CompactionType type) throws Exception {
-        CompactionJob job = new CompactionJob(this.parent, new SummaryTask(prompt, type), List.of(), List.of(), compactionGrade);
-        return requireSummary(JobDispatcher.getInstance().submit(job).get());
+        return requireSummary(JobDispatcher.getInstance().submit(newJob(new SummaryTask(prompt, type), List.of(), List.of())).get());
+    }
+
+    /**
+     * The job of one summary, at the compactor's grade and declaring the compactor's window
+     * ({@link #setDeclaredWindow}). Package-private so tests can read what a summary asks the
+     * picker for.
+     */
+    CompactionJob newJob(CompactionTask task, List<Message> contextWindow, List<Message> messages) {
+        CompactionJob job = new CompactionJob(this.parent, task, contextWindow, messages, compactionGrade);
+        job.setDeclaredWindow(declaredWindow);
+        return job;
+    }
+
+    /**
+     * The summary of the whole history as the conversation's own model writes it, or null
+     * when that model is not to be asked: none was given ({@link #setOwnModel}), or the
+     * request does not fit its context window, and the caller then summarizes the shortened
+     * history through a model of the compactor's grade.
+     *
+     * <p>The request is the conversation as it stood before compaction began, with
+     * {@link #OWN_MODEL_SUMMARY_REQUEST} added to the turn about to be sent and the answer
+     * asked as plain text: the model reads its history at full length, in the form it has
+     * read it all along, which is the form a provider's cache holds. It fits when its input
+     * under the model's estimate plus the room booked for the answer is within the model's
+     * context window. A summary that comes back empty is a failed compaction.
+     */
+    private String summarizeByOwnModel() throws Exception {
+        if (ownModel == null) {
+            return null;
+        }
+        ConversationContext request = uncompacted.copy();
+        request.addText(OWN_MODEL_SUMMARY_REQUEST);
+        request.setResponseHandler(StringResponseHandler.instance);
+        // the answer is a summary, sized as every compaction summary is, whatever the turn it rides on asked for
+        request.setRequestedOutputTokens(null);
+        request.setOutputDeclaration(OutputDeclaration.of(OutputSize.STANDARD));
+        int needed = ownModel.estimate(request).inputTokens() + request.outputReserve(ownModel);
+        if (needed > ownModel.getMaxContextTokens()) {
+            log.info("The uncompacted conversation with room for a summary needs {} tokens and {} holds {}: summarizing the shortened history at grade {}",
+                    needed, ownModel.getId(), ownModel.getMaxContextTokens(), compactionGrade);
+            return null;
+        }
+        String summary = askOwnModel(request, ownModel);
+        if (summary == null || summary.isBlank()) {
+            throw new UncorrectableRuntimeLLMException("The conversation's model returned no summary - cannot compact the context");
+        }
+        return summary;
+    }
+
+    /**
+     * Sends the request for a summary to the conversation's own model through an
+     * {@link OwnModelSummaryJob}, reserved, admitted and recorded like every other LLM call.
+     * Package-private so tests can read the request and answer it without an LLM.
+     */
+    String askOwnModel(ConversationContext request, ModelSpec model) throws Exception {
+        return JobDispatcher.getInstance().submit(new OwnModelSummaryJob(this.parent, request, model)).get();
     }
 
     /**

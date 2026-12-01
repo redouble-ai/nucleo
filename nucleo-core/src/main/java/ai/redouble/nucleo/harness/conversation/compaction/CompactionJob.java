@@ -23,7 +23,8 @@ import java.util.*;
  * placeholder form.
  *
  * <p>A model-dependent tool like every exchange with a model in the runtime: resolved
- * through the picker at the compactor's grade, reserved and admitted for exactly the
+ * through the picker at the compactor's grade, from an entry as large as the window the
+ * compactor declares ({@link #setDeclaredWindow}), reserved and admitted for exactly the
  * conversation it sends, and corrected when the model answers outside the required shape,
  * under the shared {@link ResponseCorrection} budget. Past that budget the summary fails;
  * prose that is not the asked-for object never replaces content.
@@ -35,6 +36,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
     private final LLMContextCompactor.CompactionTask task;
     private final List<Message> contextWindow;
     private final List<Message> allMessages;
+    private Integer declaredWindow;
 
     /**
      * Creates a compaction job.
@@ -74,9 +76,23 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
     @Override
     public JobRequirements getRequirements() {
         JobRequirements req = new JobRequirements();
-        wireConversation(req, Depth.STANDARD, this::buildConversation);
+        ModelBinding binding = wireConversation(req, Depth.STANDARD, this::buildConversation);
+        if (declaredWindow != null) {
+            binding.setContextWindow(declaredWindow);
+        }
         req.setRequiresTransaction(false);
         return req;
+    }
+
+    /**
+     * The context window this summary declares to the picker
+     * ({@link ModelBinding#setContextWindow}): the window of the conversation being compacted,
+     * since what a summary reads out of that conversation can be as large as the conversation
+     * is allowed to grow. Unset, the job declares none and is served by its grade's first
+     * entry.
+     */
+    void setDeclaredWindow(Integer declaredWindow) {
+        this.declaredWindow = declaredWindow;
     }
 
     /** A compaction summary distils an arbitrarily large exchange or tool result into structured prose: the typical structured answer. */

@@ -1430,6 +1430,53 @@ public class ConversationContext implements Serializable {
     }
 
     /**
+     * A second conversation that renders now exactly as this one does: the same head, frozen
+     * or not as this one is, the same declared tools, the same turns with their response
+     * handlers, the same seat declarations (the depth this one declares, its own or its
+     * binding's) and cache settings, under an id of its own. What a
+     * compaction rewrites is not shared: each outgoing turn is a copy and the registry is a
+     * second one holding the same artifacts, so compacting either conversation leaves the
+     * other as it was. The model's replies are shared, since nothing edits one in place.
+     * Unbound, with no job context and no save callback: the job that sends the copy wires
+     * its own binding. Compaction takes one before it shortens anything, so the conversation's
+     * own model can be asked about the history at its full length, in the form a provider's
+     * cache already holds.
+     */
+    public ConversationContext copy() {
+        ConversationContext copy = new ConversationContext();
+        copy.mainObjective.putAll(mainObjective);
+        copy.declaredTools.putAll(declaredTools);
+        copy.frozen = frozen;
+        copy.loadedSkills.addAll(loadedSkills);
+        copy.grade = grade;
+        copy.role = role;
+        copy.interactive = interactive;
+        copy.priorSpecId = priorSpecId;
+        copy.cacheMainObjective = cacheMainObjective;
+        copy.cacheTurns = cacheTurns;
+        copy.title = title;
+        copy.userId = userId;
+        copy.temporary = temporary;
+        copy.depth = declaredDepth();
+        copy.outputDeclaration = outputDeclaration;
+        copy.workflowId = workflowId;
+        copy.compactable = compactable;
+        copy.createdAt = createdAt;
+        for (Message message : messages) {
+            copy.messages.add(message instanceof OutgoingMessage<?> outgoing ? copyOf(outgoing) : message);
+        }
+        copy.setArtifactRegistry(artifactRegistry);
+        copy.objectiveArtifacts.putAll(objectiveArtifacts);
+        return copy;
+    }
+
+    private static <T> OutgoingMessage<T> copyOf(OutgoingMessage<T> turn) {
+        OutgoingMessage<T> copy = OutgoingMessage.copyWithBlocks(turn, turn.getContentBlocks());
+        copy.setAnsweredBeforeRestore(turn.isAnsweredBeforeRestore());
+        return copy;
+    }
+
+    /**
      * Creates a persistence snapshot of this conversation.
      *
      * @return a snapshot suitable for persistence

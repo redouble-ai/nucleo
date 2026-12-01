@@ -1223,7 +1223,10 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         log.warn("Forcing aggressive compaction on {} tokens", Formats.compactNumber(beforeTokens));
 
         // Use aggressive compaction directly
-        ContextCompactor compactor = new LLMContextCompactor(this);
+        LLMContextCompactor compactor = new LLMContextCompactor(this);
+        // the summary reads a conversation that overflowed this thinker's model, so it is written
+        // by a model of the compactor's grade as large as the thinker's window, never by the thinker's own
+        compactor.setDeclaredWindow(new ContextWindowManager(accountingSpec, this, comfortContextTokens, compactionTrigger).effectiveLimit());
         // as every compaction begins: the artifacts the messages show are removed first
         conversation.removeShownArtifacts();
         ConversationContext compacted = compactor.compact(conversation, CompactionLevel.AGGRESSIVE);

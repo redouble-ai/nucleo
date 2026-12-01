@@ -397,6 +397,73 @@ class DefaultModelPickerTest {
         assertTrue(ex.getMessage().contains("[fake-llm]"), ex.getMessage());
     }
 
+    private static Situation declaring(int window) {
+        Situation situation = situation();
+        situation.setContextWindow(window);
+        return situation;
+    }
+
+    private static ObjectNode sized(ObjectNode entry, int contextTokens) {
+        entry.put("max_context_tokens", contextTokens);
+        return entry;
+    }
+
+    /**
+     * A request that declares a context window is served by the first entry of its grade's
+     * order whose context window is at least that large; an entry that is smaller is passed
+     * over like one that cannot be called. The same seat declaring no window gets the order's
+     * first entry, whatever its size.
+     */
+    @Test
+    void aRequestDeclaringAWindowIsServedByTheFirstEntryOfTheOrderThatHoldsIt() {
+        useEdited(root -> {
+            ArrayNode models = (ArrayNode) root.get("models");
+            models.add(sized(entry("roomy-small", "SMALL"), 5000));
+            models.add(sized(entry("roomier-small", "SMALL"), 8000));
+            ((ObjectNode) root.get("pins")).putArray("SMALL").add("pinned-small").add("roomy-small").add("roomier-small");
+        });
+        DefaultModelPicker picker = picker(spec -> true);
+        assertEquals("roomy-small", picker.provide(seat(Grade.SMALL), declaring(3000)).getId(),
+                "pinned-small holds 1000 tokens and is passed over for the order's next, which holds the 3000 declared");
+        assertEquals("roomy-small", picker.provide(seat(Grade.SMALL), declaring(5000)).getId(), "a window exactly as large as the entry's is held");
+        assertEquals("roomier-small", picker.provide(seat(Grade.SMALL), declaring(5001)).getId(), "one token more and the next entry serves");
+        assertEquals("pinned-small", picker.provide(seat(Grade.SMALL), situation()).getId(), "declaring no window, the order's first serves as before");
+        assertEquals("pinned-small", picker.provide(seat(Grade.SMALL), declaring(1000)).getId(), "a window the first entry holds changes nothing");
+    }
+
+    /**
+     * A grade with no entry large enough is served by the nearest grade above that has one,
+     * and by none when stronger fallback is off: a declared window never moves a request to a
+     * weaker grade. The refusal is of the request, an {@link UncorrectableRuntimeLLMException}
+     * naming the window declared and the largest entry that could otherwise have served.
+     */
+    @Test
+    void aWindowNothingOfTheGradeHoldsIsServedFromAboveAndNeverFromBelow() {
+        useEdited(root -> {
+            ArrayNode models = (ArrayNode) root.get("models");
+            models.add(sized(entry("roomy-micro", "MICRO"), 9000));
+            models.add(sized(entry("roomy-large", "LARGE"), 5000));
+        });
+        DefaultModelPicker picker = picker(spec -> true);
+        assertEquals("roomy-large", picker.provide(seat(Grade.SMALL), declaring(3000)).getId(),
+                "nothing of SMALL holds 3000 tokens: the nearest grade above that has an entry that does");
+        UncorrectableRuntimeLLMException tooLarge = assertThrows(UncorrectableRuntimeLLMException.class,
+                () -> picker.provide(seat(Grade.SMALL), declaring(6000)));
+        assertTrue(tooLarge.getMessage().contains("declares a context window of 6000 tokens"), tooLarge.getMessage());
+        assertTrue(tooLarge.getMessage().contains("has 5000"), "the largest entry at or above the grade is named, the 9000 below it is not: " + tooLarge.getMessage());
+        ModelSettings settings = Settings.get(ModelSettings.class);
+        try {
+            settings.fallbackToStronger = false;
+            UncorrectableRuntimeLLMException closed = assertThrows(UncorrectableRuntimeLLMException.class,
+                    () -> picker.provide(seat(Grade.SMALL), declaring(3000)));
+            assertTrue(closed.getMessage().contains("declares a context window of 3000 tokens"), closed.getMessage());
+            assertTrue(closed.getMessage().contains("has 1000"), "with above closed the grade alone was searched, and MICRO below is not offered: " + closed.getMessage());
+        }
+        finally {
+            settings.fallbackToStronger = true;
+        }
+    }
+
     private static ObjectNode priced(ObjectNode entry, double input, double output) {
         entry.put("currency", "USD");
         entry.put("input_price_per_million", input);

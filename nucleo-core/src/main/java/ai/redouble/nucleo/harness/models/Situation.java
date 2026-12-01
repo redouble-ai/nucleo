@@ -42,6 +42,7 @@ public class Situation {
     private Depth depth;
     private boolean interactive;
     private Set<Input> sends;
+    private Integer contextWindow;
     private Set<Input> carried;
     private ComplianceEnvelope envelope;
 
@@ -105,6 +106,20 @@ public class Situation {
 
     public void setSends(Set<Input> sends) {
         this.sends = sends;
+    }
+
+    /**
+     * The context window the request declared it needs, in tokens
+     * ({@code ModelBinding.setContextWindow}): the picker serves it only from an entry whose
+     * context window is at least that large, and the gate refuses a smaller one. Null when
+     * the request declared none.
+     */
+    public Integer getContextWindow() {
+        return contextWindow;
+    }
+
+    public void setContextWindow(Integer contextWindow) {
+        this.contextWindow = contextWindow;
     }
 
     /**

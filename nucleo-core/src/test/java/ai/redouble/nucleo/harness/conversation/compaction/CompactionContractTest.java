@@ -570,7 +570,7 @@ public class CompactionContractTest {
         }
 
         @Override
-        ContextCompactor newCompactor() {
+        ContextCompactor newCompactor(ConversationContext uncompacted) {
             return compactor;
         }
     }
@@ -671,7 +671,7 @@ public class CompactionContractTest {
         }
 
         @Override
-        ContextCompactor newCompactor() {
+        ContextCompactor newCompactor(ConversationContext uncompacted) {
             return new FutileCompactor();
         }
     }
