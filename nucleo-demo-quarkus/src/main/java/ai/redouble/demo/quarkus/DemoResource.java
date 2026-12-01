@@ -137,24 +137,7 @@ public class DemoResource {
         benchmark.setInput(query);
         BlockingQueue<String> lines = new LinkedBlockingQueue<>();
         BenchmarkRace race = new BenchmarkRace(this::toJson, workflow.getWorkflowId(), benchmark.getId(), lines::add, () -> lines.add(END));
-        MessageBus.Subscription subscription = runtime.dispatcher().subscribe(race, JobEvent.class);
-        race.plan(raced, input.runs());
-        JobHandle<DemoAnswer> handle = runtime.dispatcher().submit(benchmark);
-        Thread.ofVirtual().name("benchmark-race-" + benchmark.getId()).start(() -> {
-            try {
-                race.complete(new BenchmarkOutcome(handle.get(), benchmark.report()));
-            }
-            catch (ExecutionException e) {
-                race.fail(e.getCause() != null ? e.getCause() : e);
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                race.fail(e);
-            }
-            finally {
-                subscription.unsubscribe();
-            }
-        });
+        race.start(runtime.dispatcher(), benchmark, raced, input.runs());
         return Response.ok(stream(lines)).build();
     }
 

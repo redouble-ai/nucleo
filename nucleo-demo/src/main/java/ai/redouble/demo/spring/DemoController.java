@@ -347,7 +347,6 @@ public class DemoController {
         DemoQuery query = new DemoQuery();
         query.setQuery(input.query());
         benchmark.setInput(query);
-        // subscribed before the submit, so the first scheduling events are already on the wire
         ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
         BenchmarkRace race = new BenchmarkRace(json::writeValueAsString, workflow.getWorkflowId(), benchmark.getId(), line -> {
             try {
@@ -357,24 +356,7 @@ public class DemoController {
                 throw new UncheckedIOException(e);
             }
         }, emitter::complete);
-        MessageBus.Subscription subscription = runtime.dispatcher().subscribe(race, JobEvent.class);
-        race.plan(raced, input.runs());
-        JobHandle<DemoAnswer> handle = runtime.dispatcher().submit(benchmark);
-        Thread.ofVirtual().name("benchmark-race-" + benchmark.getId()).start(() -> {
-            try {
-                race.complete(new BenchmarkOutcome(handle.get(), benchmark.report()));
-            }
-            catch (ExecutionException e) {
-                race.fail(e.getCause() != null ? e.getCause() : e);
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                race.fail(e);
-            }
-            finally {
-                subscription.unsubscribe();
-            }
-        });
+        race.start(runtime.dispatcher(), benchmark, raced, input.runs());
         return emitter;
     }
 
