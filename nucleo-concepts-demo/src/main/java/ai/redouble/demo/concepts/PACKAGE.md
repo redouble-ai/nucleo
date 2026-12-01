@@ -35,9 +35,9 @@ and every other section ends in the runtime's message naming what to provide.
 **Scope.** The claim review of [A scope that holds across agents](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md),
 run twice side by side as the adjuster, who may read every customer's file: unbound, and bound
 to customer Smith. The page lists every call the models decided on, at every depth, with the
-customer it names and its outcome. A call that never became a job was refused at submission,
-before it existed: the page knows it from the decided call that no job carried out, once its
-caller moved on or the run ended. Unbound, the reviewing agent reads Jones's file; bound, that
+customer it names and its outcome as the runtime reported it. A call the runtime refused at
+submission arrives as that job's failure, published by the dispatcher with the refusal, and the
+page shows the text the model read. Unbound, the reviewing agent reads Jones's file; bound, that
 read is refused two agents below the binding.
 
 **Artifacts.** The selecting agent of [Data the model cannot alter](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md).

@@ -34,9 +34,10 @@ public class ClaimAgent extends SingleObjectiveThinker<ClaimQuestion, ReviewFind
     @Override
     protected String getSystemPromptText() {
         return """
-            You decide whether a claim can be approved. Hand the claim's customer file to
-            file_review, then answer from its findings: approve, hold, or refer, and why.
-            Report every file that was read.
+            You decide whether a claim can be approved. Hand the claim's customer to
+            file_review, and ask it to check the file of every customer that file names. Answer
+            from its findings: approve, hold, or refer, and why. Report every file that was
+            read.
             """;
     }
 

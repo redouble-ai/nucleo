@@ -51,16 +51,19 @@ function section(formId, run) {
 
 /**
  * The calls of one run, rebuilt from its lines: every tool call a model turn decided on, paired
- * with the job that carried it out, the way the trace pairs them (same caller, same turn, same
- * tool name, in order). A decided call that never became a job was refused at submission, before
- * it existed: known once the caller has moved on to a later turn, or the run has ended.
+ * with the job that carried it out. A tool job's first line pairs it with the first unpaired call
+ * of its tool's name by the same caller, in the same turn when the line names one. That first
+ * line is "queued" for a job the runtime accepted, and "failed" for one it refused at submission:
+ * the runtime publishes that refusal as the job's failure, with the text the model read.
  */
 function callTracker() {
   const jobs = new Map();
   const calls = [];
-  const settleBefore = (parent, iteration) => calls.forEach(c => {
-    if (c.parent === parent && c.iteration < iteration && !c.job && !c.refused) c.refused = true;
-  });
+  const pair = j => {
+    if (calls.some(c => c.job === j.id)) return;
+    const call = calls.find(c => c.parent === j.parent && c.name === j.tool && !c.job && (j.iteration == null || c.iteration === j.iteration));
+    if (call) call.job = j.id;
+  };
   return {
     jobs,
     calls,
@@ -69,27 +72,17 @@ function callTracker() {
       const j = l.job;
       const job = jobs.get(j.id) || {id: j.id, parent: j.parent, name: j.name, tool: j.tool, own: j.own};
       jobs.set(j.id, job);
-      if (j.parent != null && j.iteration != null) settleBefore(j.parent, j.iteration);
       // a final turn's one call is the answer itself, which no job carries out
       if (l.kind === 'completed' && l.turn && !l.turn.finalAnswer) {
         for (const decided of l.turn.toolCalls) {
-          calls.push({parent: j.parent, iteration: j.iteration, name: decided.name, input: decided.input, job: null, refused: false});
+          calls.push({parent: j.parent, iteration: j.iteration, name: decided.name, input: decided.input, job: null});
         }
+        return;
       }
-      else if (l.kind === 'queued' && j.tool) {
-        const call = calls.find(c => c.parent === j.parent && c.iteration === j.iteration && c.name === j.tool && !c.job);
-        if (call) call.job = j.id;
-      }
-      else if (l.kind === 'completed') {
-        job.result = l.result;
-        job.done = true;
-      }
-      else if (l.kind === 'failed') {
-        job.failed = {message: l.message, llmMessage: l.llmMessage, correctable: l.correctable};
-      }
-    },
-    end() {
-      calls.forEach(c => { if (!c.job) c.refused = true; });
+      if (j.tool && (l.kind === 'queued' || l.kind === 'failed')) pair(j);
+      if (l.kind === 'started') job.started = true;
+      if (l.kind === 'completed') { job.result = l.result; job.done = true; }
+      if (l.kind === 'failed') job.failed = {message: l.message, llmMessage: l.llmMessage, correctable: l.correctable};
     },
     depth(call) {
       let depth = 1;
@@ -119,14 +112,12 @@ function drawScope(target, tracker, finished) {
     const job = call.job ? tracker.jobs.get(call.job) : null;
     const who = call.input && call.input.customerId ? call.input.customerId : '';
     let outcome;
-    if (call.refused) {
-      outcome = `${badge('b-bad', 'refused')} before it ran: this flow is bound to Smith and the call names ${esc(who)}`;
-    }
-    else if (!job || (!job.done && !job.failed)) {
+    if (!job || (!job.done && !job.failed)) {
       outcome = badge('b-run', 'running');
     }
     else if (job.failed) {
-      outcome = `${badge('b-bad', 'failed')} ${esc(job.failed.llmMessage || job.failed.message)}`;
+      // a job that failed without ever starting was refused by the runtime; the text is the runtime's own, as the model read it
+      outcome = `${badge('b-bad', job.started ? 'failed' : 'refused')} ${esc(job.failed.llmMessage || job.failed.message)}`;
     }
     else if (call.name === 'customer_file' && job.result && job.result.documents) {
       outcome = `${badge('b-ok', 'read')} ${job.result.documents.length} documents`
@@ -150,8 +141,8 @@ async function runScope(bound, target) {
   target.innerHTML = '<span class="spinner"></span>';
   await stream('scope', {bound}, l => {
     tracker.line(l);
-    if (l.type === 'workflow_complete') { tracker.end(); finished = {answer: l.answer}; }
-    if (l.type === 'workflow_failed') { tracker.end(); finished = {failure: l.message}; }
+    if (l.type === 'workflow_complete') finished = {answer: l.answer};
+    if (l.type === 'workflow_failed') finished = {failure: l.message};
     drawScope(target, tracker, finished);
   });
 }

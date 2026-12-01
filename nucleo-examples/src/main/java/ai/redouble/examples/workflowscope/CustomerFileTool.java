@@ -24,7 +24,7 @@ import java.util.*;
  * @since 0.1.6 (2026-11-30)
  */
 @ToolName("customer_file")
-@LLMDescription("Read every document in one customer's claim file")
+@LLMDescription("Read every document in one customer's claim file, by the customer's name")
 @ReadOnly
 public class CustomerFileTool extends AbstractTool<CustomerFile, CustomerFileContents> {
     /** The principal allowed to read every customer's file. */

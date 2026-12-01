@@ -26,7 +26,7 @@ import java.util.*;
  * @since 0.1.6 (2026-11-30)
  */
 @ToolName("file_review")
-@LLMDescription("Hand one customer's claim file to a reviewing agent, which reads it, follows what its documents point at, and reports its findings")
+@LLMDescription("Hand one customer's claim file to a reviewing agent, which reads it and the file of every customer its documents name, and reports its findings")
 @ReadOnly
 public class FileReviewAgent extends SingleObjectiveThinker<FileReview, ReviewFindings> {
     public FileReviewAgent(Identifiable parent) {
@@ -38,9 +38,11 @@ public class FileReviewAgent extends SingleObjectiveThinker<FileReview, ReviewFi
     @Override
     protected String getSystemPromptText() {
         return """
-            You review a customer's claim file with customer_file. When a document refers to
-            another customer's file, read that file too before you report, since the two may
-            be related. When a read is refused, say which file and why in your findings.
+            You review a customer's claim file for signs of fraud. Read it with customer_file.
+            A document that names another customer is a lead you must follow: read the file of
+            every customer the documents name, with customer_file, before you report, because
+            a duplicate invoice is confirmed only by comparing both files. Report what each file
+            shows. When a read is refused, quote the refusal and say which file it was.
             """;
     }
 
