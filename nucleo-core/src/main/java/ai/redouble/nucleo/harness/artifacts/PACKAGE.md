@@ -10,9 +10,10 @@ data travels with the runtime, outside anything the model writes. Ten handoffs l
 record is still exactly what the tool produced.
 
 [Data the model cannot alter](../../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md)
-shows it end to end: a tool returns a customer's orders as artifacts, the agent answers with
-the references of the delayed ones, and the caller gets the tool's own objects back. This page
-explains what happens along the way and how to use it.
+shows it end to end: the same orders are passed on once by a model that writes them out and
+once by an agent that hands them to another by reference, and what each receiver got is set
+field by field against what the tool built. This page explains what happens along the way and
+how to use it.
 
 ## The problem: models corrupt the data they pass on
 
@@ -264,5 +265,5 @@ from references when reading JSON back, and the formatter classes are in [Inside
 artifacts](HARNESS_ARTIFACTS_INTERNALS.md), for those working on the runtime itself.
 
 > **Example:** [Data the model cannot alter](../../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md) -
-> a tool returns orders as artifacts, the agent answers with the references of the delayed
-> ones, and the caller gets the tool's own objects back.
+> one agent hands orders to another by reference and the receiver gets the tool's own
+> objects, set beside a model call that writes the same orders out.

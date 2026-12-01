@@ -264,7 +264,9 @@ role the process runs under: whatever the AWS default chains resolve).
   limiter's name, `state`, `waitMs`, and its `capacity`, `inUse` and `waiters` after the
   transition, completed (a model turn's carrying `turn`:
   `finalAnswer`, `reasoning`, `toolCalls` as `[{name, input}]`, and `call`: the entry, the
-  model that served it, tokens, latency, price, stop reason; a tool's carrying `result` as
+  model that served it, tokens, latency, price, stop reason, and with
+  `setIncludeRequests(true)` `sent`, the request as the provider client sent it; a tool's
+  carrying `result` as
   the tool returned it), failed, timed_out and cancelled with the message; a failed line
   whose error is one of Nucleo's exceptions also carries `llmMessage`, the text the calling
   model reads (`explainToLLM()`), and `correctable`. Every terminal

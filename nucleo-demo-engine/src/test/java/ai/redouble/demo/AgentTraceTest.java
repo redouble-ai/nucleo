@@ -8,6 +8,7 @@ package ai.redouble.demo;
 
 import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.*;
+import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.schema.*;
@@ -87,6 +88,7 @@ class AgentTraceTest {
         assertEquals("get_current_time", completed.get("turn").get("toolCalls").get(0).get("name").asText());
         assertEquals("UTC", completed.get("turn").get("toolCalls").get(0).get("input").get("zone").asText());
         assertTrue(completed.get("turn").get("reasoning").asText().contains("look up the date first"), completed.get("turn").get("reasoning").asText());
+        assertNull(completed.get("sent"), "the request as sent rides only when asked for");
         assertNotNull(completed.get("measured"), "the run's totals ride on every terminal line");
 
         JobSnapshot tool = snapshot("job-tool-1", AGENT, CurrentTimeTool.class, JobType.TOOL, "Get Current Time", 1L);
@@ -137,6 +139,21 @@ class AgentTraceTest {
         assertEquals("workflow_failed", lines.get(2).get("type").asText());
         assertEquals("no model serves MEGA", lines.get(2).get("message").asText());
         assertTrue(trace.awaitEnd(Duration.ZERO));
+    }
+
+    @Test
+    void aModelTurnCarriesTheRequestAsSentWhenAskedFor() {
+        trace.setIncludeRequests(true);
+        JobSnapshot turn = snapshot("job-llm-1", AGENT, LLMCall.class, JobType.LLM_CALL, "Thinking", 1L);
+        ConversationContext conversation = new ConversationContext();
+        conversation.addText("What is the date?");
+        LLMRequest<DemoAnswer> request = new LLMRequest<>(conversation);
+        request.setInputJson("{\"system\":\"Your objective\\n\\n=== ARTIFACTS ===\\n\"}");
+        ThinkingResponse<DemoAnswer> decided = new ThinkingResponse<>();
+        decided.setToolCalls(List.of());
+        trace.observe(new JobCompletedEvent<>(turn, decided, 1, List.of(new LLMResponse<>(request)), null));
+        assertEquals("{\"system\":\"Your objective\\n\\n=== ARTIFACTS ===\\n\"}", lines.get(0).get("sent").asText(),
+                "the provider's wire request, as the client sent it");
     }
 
     @Test

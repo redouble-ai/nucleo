@@ -10,19 +10,18 @@ import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.tools.thinking.*;
 
 /**
- * The selecting agent's answer: a summary in the model's words, and - inherited from
- * {@link ThinkerOutput} - the references of the artifacts it selected, which the runtime
- * resolves to the records the tool produced.
+ * What {@link HandoffAgent} answers: one sentence in its model's words, and in
+ * {@code artifact_refs} the orders the notice was written for.
  *
  * @author Andrey Santrosyan
- * @since 0.1 (2026-09-27)
+ * @since 0.1.6 (2026-11-30)
  */
-public class SelectedOrders extends ThinkerOutput<SimpleReasoning> {
+public class HandoffReport extends ThinkerOutput<SimpleReasoning> {
     @LLMRequired
-    @LLMDescription("One sentence saying which orders were selected and why")
+    @LLMDescription("One sentence saying which orders were handed on and what came back")
     private String summary;
 
-    public SelectedOrders() {
+    public HandoffReport() {
         setReasoning(new SimpleReasoning());
     }
 

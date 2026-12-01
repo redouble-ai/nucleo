@@ -1,21 +1,22 @@
 # Package: ai.redouble.examples.artifacts
 
-When a model passes data along, it retypes it. Ask an agent which of a customer's orders are
-delayed, and the order numbers and dates in its answer are the model's copy of what the tool
-returned, written out again token by token. Most of the time the copy is right. Now and then
-a digit changes, a date is rounded or a note is paraphrased, and nothing in the answer shows
-it. With a chain of agents, each passing results to the next, every hop is another copy.
+In ordinary code, handing an order to the next step is passing a reference: `notify(order)`
+gives the method the very object you hold. Nobody serializes the order to text, has someone
+read it and type it back in, and parses the result, because that is where digits change.
 
-Nucleo keeps the data out of the model's hands. A tool can return its results as artifacts:
-records the runtime keeps in a registry, each under a short reference. The model
-reads the records in full and decides which ones matter, and it answers with their
-references. Your code receives the records themselves, the objects the tool built, however
-many agents stood between the tool and your code.
+Between agents, that is the usual way: one agent's model reads what a tool returned and writes
+it out again for the next agent. Most of the time the copy is right. Now and then an order
+number loses a digit, a date moves by a day or a quantity changes, and nothing downstream can
+tell.
 
-This page lists a customer's orders as artifacts and lets an agent pick the ones a question
-asks for.
+This example passes the same orders on both ways, with the same question and the same grade of
+model, and sets what the receiving side got against what the tool built.
 
-## The artifact
+## The orders
+
+`OrderLedger` holds forty orders of customer C-400, built to be hard to copy: long order
+numbers that differ in a digit or two, promised dates a day apart, exact quantities in the
+notes. Eight of them are delayed. `CustomerOrdersTool` lists them as artifacts:
 
 <!-- sample: OrderRecord.java#artifact -->
 ```java
@@ -31,54 +32,100 @@ public class OrderRecord extends AbstractArtifact {
     private String note;
 ```
 
-An artifact is a plain data class that extends `AbstractArtifact`. `@TypeAlias("order")`
-names its kind, and the name is the first part of every reference to one:
-`«artifact:order~...»`. The `@LLMDescription` on each field tells the model what the field
-holds, as it does on an answer in [Your first agent](../agent/PACKAGE.md).
+An artifact is a plain data class that extends `AbstractArtifact`; `@TypeAlias("order")` names
+its kind, the first part of every reference to one: `«artifact:order~...»`. The tool does
+nothing else about artifacts. As its result reaches a model, the runtime registers each record
+and shows the model its reference beside its fields.
 
-`CustomerOrdersTool` returns a customer's orders as a list of `OrderRecord` and does nothing
-else about artifacts. As the tool's result reaches the model, the runtime registers each
-record in the registry of the agent's conversation and shows the model the record's
-reference beside its fields.
+## By copy: the model writes the orders out
 
-## Selecting
+`PassByCopyDoer` lists the orders with the same tool, turns them into text, and makes one model
+call, `PassOnByCopyTool`, whose answer is the selected orders written out in full:
 
-`SelectingAgent` is an agent like the one in [Your first agent](../agent/PACKAGE.md), with
-`CustomerOrdersTool` as its one tool and a system prompt that tells it to answer with the
-references of exactly the orders the question asks for. Its answer class, `SelectedOrders`,
-has one field of its own, a one-sentence `summary`. Like every agent's answer it extends
-`ThinkerOutput`, and that is where the selection travels: the references the model gives,
-and any it mentions in its text, are looked up in the registry when the agent finishes, and
-`getArtifacts()` returns the records they name.
-
-<!-- sample: SelectOrders.java#select -->
+<!-- sample: PassByCopyDoer.java#copy -->
 ```java
-JobDispatcher dispatcher = JobDispatcher.getInstance();
-dispatcher.start();
-try {
-    SelectingAgent agent = new SelectingAgent(Job.workflow("you", "select-orders"));
-    agent.setInput(new OrderQuestion("Which orders of customer C-100 are delayed?"));
-    SelectedOrders answer = dispatcher.submit(agent).get();
-    System.out.println(answer.getSummary());
-    for (Artifact artifact : answer.getArtifacts()) {
-        // The object the tool built, from the registry: no field of it passed through the model
-        OrderRecord record = (OrderRecord) artifact;
-        System.out.println(record.getArtifactRef() + " " + record);
+OrdersToPass orders = new OrdersToPass();
+orders.setQuestion(getInput().getQuestion());
+orders.setOrders(asText);
+PassOnByCopyTool call = new PassOnByCopyTool(this);
+call.setInput(orders);
+return submitInStep(call).get();
+```
+
+The answer, `PassedByCopy`, is typed and validated, and every value in it is the model's
+tokens: nothing ties an order the model wrote to the record it read.
+
+This path is a model call of its own because the artifact path has no place for a model to
+write an order. A field typed as an artifact is offered to a model as a reference alone, and
+content written beside the reference is dropped ([Artifacts](../../../../../../../../nucleo-core/src/main/java/ai/redouble/nucleo/harness/artifacts/PACKAGE.md)),
+so a wrong order can only come from a path without artifacts.
+
+## By handoff: the model names the orders, the runtime carries them
+
+`HandoffAgent` lists the orders, decides which ones the question asks for, and hands them to
+another agent it calls as a tool, `DelayNoticeAgent`, by their references:
+
+<!-- sample: HandoffAgent.java#agent -->
+```java
+public class HandoffAgent extends SingleObjectiveThinker<OrderQuestion, HandoffReport> {
+    public HandoffAgent(Identifiable parent) {
+        super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT));
+        setAnswerHandler(new PojoResponseHandler<>(HandoffReport.class));
     }
-}
-finally {
-    dispatcher.shutdown(JobDispatcher.DEFAULT_SHUTDOWN_TIMEOUT_MS);
+
+    @StaticPrompt
+    @Override
+    protected String getSystemPromptText() {
+        return """
+            List the customer's orders with customer_orders. Select exactly the orders the
+            question asks for and hand them to delay_notice by their artifact references, so it
+            can write the customer a notice. Answer with one sentence saying what you handed on,
+            and the references of the orders the notice was written for.
+            """;
+    }
+
+    @Override
+    protected List<Class<? extends Tool>> declareDefaultTools() {
+        return List.of(CustomerOrdersTool.class, DelayNoticeAgent.class);
+    }
 }
 ```
 
-Asked "Which orders of customer C-100 are delayed?", the program prints the model's summary
-and then each selected record with its reference. The summary is the model's own prose and
-may paraphrase. The records are the tool's: an account number, a dosage or a promised date
-in them is exactly what the tool wrote.
+What the notice agent receives comes from two places:
+
+- **From the first agent's model:** the input of the call, `NoticeRequest`, in the model's own
+  words, and `artifactRefs`, the list of references it chose.
+- **From the runtime:** the order records those references name, the objects the tool built,
+  shown in full after its objective under `=== ARTIFACTS ===`; nothing else of the first
+  agent's, neither its other orders, nor its conversation, nor its tool results; and its own
+  tools, `depot_contact` and the artifact tools (`read_artifacts` and the rest). It does not
+  have `customer_orders`: it needs neither the tool that fetched the orders nor that tool's
+  permissions, because the runtime carried the data to it.
+
+The notice agent answers with the references of the orders it was handed, and they reach the
+first agent, and from it your code, as the same objects:
+
+<!-- sample: HandOrdersOn.java#handoff -->
+```java
+HandoffAgent handoff = new HandoffAgent(Job.workflow("you", "hand-off"));
+handoff.setInput(new OrderQuestion(question));
+HandoffReport answer = dispatcher.submit(handoff).get();
+List<OrderCopy> received = new ArrayList<>();
+for (Artifact artifact : answer.getArtifacts()) {
+    // the record the notice agent was handed, from the registry: no field of it passed through a model
+    received.add(new OrderCopy((OrderRecord) artifact));
+}
+```
+
+## What happens
+
+`HandOrdersOn` runs both and sets each order the receiving side got against the record the
+tool built, field by field, with `OrderDiff`. The copy is wrong only when the model slips, so
+not on every run; the forty look-alike orders and a SMALL model make a slip likely, and a clean
+run prints "0 of 8 orders changed this time". The handoff prints 0 on every run, by
+construction: no field of a record it delivers passed through a model.
 
 ## Next
 
-[Artifacts: data the model cannot alter](../../../../../../../../nucleo-core/src/main/java/ai/redouble/nucleo/harness/artifacts/PACKAGE.md)
-covers artifacts in full. The next example,
-[An agent that stays inside its case](../scope/PACKAGE.md), fixes what an agent may touch
+[An agent that stays inside its case](../scope/PACKAGE.md) fixes what an agent may touch
 before it starts.

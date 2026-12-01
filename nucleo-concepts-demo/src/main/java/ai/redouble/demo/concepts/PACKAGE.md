@@ -42,10 +42,17 @@ the text the model read. Each column ends in the reply to Smith. Unbound, the se
 Jones's orders and the reply reports Jones's later order; bound, that lookup is refused two
 agents below the binding and the reply reports Smith's own.
 
-**Artifacts.** The selecting agent of [Data the model cannot alter](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md).
-The page sets what the model wrote beside what the caller received, the tool's own records,
-and marks every order number and date in the model's prose: kept when the tool returned that
-value, changed when it never did.
+**Artifacts.** The two paths of [Data the model cannot alter](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md),
+run side by side on the delayed orders of customer C-400. On the left, `PassByCopyDoer`: one
+model call reads the forty orders as text and writes the delayed ones back, every value its own
+tokens. On the right, `HandoffAgent` hands them to `DelayNoticeAgent` by reference, and the
+page shows what the notice agent received: from the first agent's model, the input of the call
+and its `artifactRefs`; from the runtime, the `=== ARTIFACTS ===` section and the tools
+offered, cut from the notice agent's request as it was sent (the trace carries it with
+`setIncludeRequests`), with a check that none of the other orders' numbers appears in that
+request and that `customer_orders` is not offered. Under both, each received order is set field
+by field against the record the tool built, with the count for this run and over the runs so
+far. The copy is wrong only when the model slips; the handoff is 0 by construction.
 
 **Exceptions.** `ShipmentAgent`, the order agent of [Your first agent](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/agent/PACKAGE.md)
 with one more tool, `CarrierTrackingTool`, whose service is down. One question meets a
@@ -76,7 +83,8 @@ documents for the agent run and the benchmark.
 - `GET /` - forwards to the page, `concepts.html`
 - `GET /status` - the demo engine's status: providers, catalog, who serves each grade
 - `POST /scope` - `{bound, email}`: the reply to Smith's email, unbound or bound to Smith
-- `POST /artifacts` - `{query}`: the selecting agent
+- `POST /artifacts/copy` - `{customerId, question}`: the orders passed on by copy
+- `POST /artifacts/handoff` - `{query}`: the orders passed on by handoff, every model turn carrying its request as sent
 - `POST /exceptions` - `{query}`: the shipment agent
 - `POST /admission` - `{entries}`: the ledger drill, at least one posting
 - `POST /benchmark` - `{query, runs}`: the race, at least one run per model

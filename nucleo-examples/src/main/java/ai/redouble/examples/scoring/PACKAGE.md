@@ -2,9 +2,10 @@
 
 [Racing a grade](../benchmark/PACKAGE.md) benchmarked the order agent. The point of this
 example is that nothing about that was particular to the order agent: any thinker goes
-into a benchmark unchanged, and two setters sharpen what the judge measures. Here the
-selecting agent from [Data the model cannot alter](../artifacts/PACKAGE.md) is raced
-across its grade, exactly as written there.
+into a benchmark unchanged, and two setters sharpen what the judge measures. Here a
+selecting agent, `SelectingAgent`, is raced across its grade: it lists a customer's orders
+with the tool of [Data the model cannot alter](../artifacts/PACKAGE.md) and answers with the
+references of the ones the question asks for.
 
 <!-- sample: ScoreTheSelection.java#score -->
 ```java
@@ -13,7 +14,7 @@ dispatcher.start();
 try {
     Identifiable workflow = Job.workflow("you", "score");
     Benchmark<OrderQuestion, SelectedOrders> race = new Benchmark<>(workflow, () -> new SelectingAgent(workflow), 1);
-    race.setInput(new OrderQuestion("Which orders of customer C-100 are delayed?"));
+    race.setInput(new OrderQuestion("Which orders of customer C-400 are delayed?"));
     race.setRubric("A good answer selects exactly the orders the question asks for,"
             + " by their references, and says which they are in one sentence.");
     // The selection is comparable in code: the overlap of the selected order numbers
@@ -44,8 +45,7 @@ finally {
 Reading it from the top:
 
 **The thinker goes in as it is.** The factory builds a fresh `SelectingAgent` per run,
-the same class the artifacts example wrote, with its tools, its prompt and its artifact
-answer untouched. `Benchmark<OrderQuestion, SelectedOrders>` follows the thinker's own
+with its tools, its prompt and its artifact answer untouched. `Benchmark<OrderQuestion, SelectedOrders>` follows the thinker's own
 input and output types.
 
 **The rubric tells the judge what good means here.** The judge always compares each run

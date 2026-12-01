@@ -62,6 +62,8 @@ public final class AgentTrace implements StreamedRun {
     private final RunMeasure measure = new RunMeasure();
     private volatile Map<String, Object> totals;
     private volatile boolean closed;
+    /** Whether a model turn's line carries the request as sent; see {@link #setIncludeRequests}. */
+    private volatile boolean includeRequests;
     private final AtomicBoolean ended = new AtomicBoolean();
     private final CountDownLatch finished = new CountDownLatch(1);
 
@@ -76,6 +78,16 @@ public final class AgentTrace implements StreamedRun {
         this.agentJobId = agentJobId;
         this.sink = sink;
         this.onEnd = onEnd;
+    }
+
+    /**
+     * Whether every model turn's line carries {@code sent}, the request exactly as the provider
+     * client sent it ({@code LLMRequest.getInputJson()}, the provider's own wire JSON): what that
+     * model was shown, its system text and the tools offered included. Off by default, since a
+     * request can be long; a page that shows what an agent received turns it on.
+     */
+    public void setIncludeRequests(boolean includeRequests) {
+        this.includeRequests = includeRequests;
     }
 
     @Override
@@ -168,7 +180,11 @@ public final class AgentTrace implements StreamedRun {
                     }
                     List<LLMResponse<?>> responses = completed.getLlmResponses();
                     if (!responses.isEmpty()) {
-                        line.put("call", RunMeasure.call(responses.get(responses.size() - 1)));
+                        LLMResponse<?> last = responses.get(responses.size() - 1);
+                        line.put("call", RunMeasure.call(last));
+                        if (includeRequests && last.getRequest() != null) {
+                            line.put("sent", last.getRequest().getInputJson());
+                        }
                     }
                 }
                 else if (!own) {

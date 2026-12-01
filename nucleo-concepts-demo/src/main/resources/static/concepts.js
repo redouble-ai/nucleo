@@ -154,38 +154,187 @@ section('scope-form', data => Promise.all([
 
 // ---- 2. artifacts -------------------------------------------------------------------------
 
+const ORDER_FIELDS = ['orderNumber', 'status', 'promisedFor', 'note'];
+const ARTIFACTS_HEADER = '=== ARTIFACTS ===';
+
+/** Every string value in a parsed JSON value. */
+function stringsIn(value, found = []) {
+  if (typeof value === 'string') found.push(value);
+  else if (Array.isArray(value)) value.forEach(v => stringsIn(v, found));
+  else if (value && typeof value === 'object') Object.values(value).forEach(v => stringsIn(v, found));
+  return found;
+}
+
+/** The first JSON object written in a text from a position on: the object, and where it ends. */
+function objectAt(text, from) {
+  const start = text.indexOf('{', from);
+  let depth = 0, quoted = false, escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') quoted = false;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return {value: JSON.parse(text.slice(start, i + 1)), end: i + 1};
+  }
+  throw new Error('no complete JSON object in: ' + text.slice(from, from + 80));
+}
+
+/** A record as the model was shown it, its keys in the model's snake_case, with the page's camelCase names. */
+function camelKeys(record) {
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key.replace(/_([a-z])/g, (m, c) => c.toUpperCase()), value]));
+}
+
 /**
- * The model's prose with every order number and date it wrote marked: kept when the tool
- * returned that value, in any record, selected or not; changed when the tool never did.
+ * What a request as sent showed its model under the artifacts header: the section itself, from
+ * the header to the end of its last record, and each record in it by the reference it was shown
+ * under. The request is the provider's wire JSON, so the section is found in whichever string
+ * carries it.
  */
-function markProse(prose, returned) {
-  const held = new Set();
-  const collect = value => {
-    if (typeof value === 'string') held.add(value);
-    else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+function artifactsSent(sent) {
+  const holder = stringsIn(JSON.parse(sent)).find(s => s.includes(ARTIFACTS_HEADER));
+  if (!holder) return {section: null, records: []};
+  const begin = holder.indexOf(ARTIFACTS_HEADER);
+  const heading = /^--- (.+) ---$/gm;
+  heading.lastIndex = begin;
+  const records = [];
+  let end = begin + ARTIFACTS_HEADER.length;
+  for (let match; (match = heading.exec(holder)) !== null;) {
+    const shown = objectAt(holder, match.index + match[0].length);
+    records.push({ref: match[1], record: camelKeys(shown.value)});
+    end = shown.end;
+    heading.lastIndex = shown.end;
+  }
+  return {section: holder.slice(begin, end), records};
+}
+
+/** The tools a request as sent offered its model: every object in the wire JSON that names a tool and carries its schema. */
+function toolsSent(sent) {
+  const names = new Set();
+  const walk = v => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') {
+      if (typeof v.name === 'string' && (v.input_schema || v.inputSchema || v.parameters)) names.add(v.name);
+      Object.values(v).forEach(walk);
+    }
   };
-  collect(returned);
-  return esc(prose).replace(/A-\d{4}|\d{4}-\d{2}-\d{2}/g, token => `<mark class="${held.has(token) ? 'kept' : 'changed'}">${token}</mark>`);
+  walk(JSON.parse(sent));
+  return [...names];
+}
+
+/** What differs between an order a receiver got and the record the tool built with its number. */
+function orderDiff(received, built) {
+  const record = built.find(b => b.orderNumber === received.orderNumber);
+  if (!record) return [{field: 'orderNumber', built: null, received: received.orderNumber}];
+  return ORDER_FIELDS.filter(f => record[f] !== received[f]).map(f => ({field: f, built: record[f], received: received[f]}));
+}
+
+/** The orders a receiver got, each set field by field against what the tool built. */
+function diffTable(received, built) {
+  const rows = received.map(order => {
+    const changed = orderDiff(order, built);
+    const cells = ORDER_FIELDS.map(f => {
+      const change = changed.find(c => c.field === f);
+      return change
+          ? `<td><mark class="changed">${esc(order[f])}</mark>${change.built != null ? `<div class="doc">built: ${esc(change.built)}</div>` : '<div class="doc">no order the tool built has this number</div>'}</td>`
+          : `<td>${esc(order[f])}</td>`;
+    }).join('');
+    return `<tr><td>${changed.length ? badge('b-bad', 'changed') : badge('b-ok', 'as built')}</td>${cells}</tr>`;
+  }).join('');
+  return `<table><tr><th></th><th>order</th><th>status</th><th>promised for</th><th>note</th></tr>${rows}</table>`;
+}
+
+const tally = {runs: 0, copy: {orders: 0, changed: 0, runsChanged: 0}, handoff: {orders: 0, changed: 0, runsChanged: 0}};
+
+async function runByCopy(question, target, done) {
+  let built = null, copied = null, failure = null;
+  const draw = () => {
+    target.innerHTML = failure ? `<div class="callout bad">${esc(failure)}</div>`
+        : !copied ? `<span class="spinner"></span>${built ? `<p class="fine">The model is reading ${built.length} orders as text.</p>` : ''}`
+        : `<p>The model read ${built.length} orders as text, and wrote back ${copied.length}: every value below is its own tokens.</p>`
+          + `<table><tr><th>order</th><th>status</th><th>promised for</th><th>note</th></tr>`
+          + copied.map(o => `<tr>${ORDER_FIELDS.map(f => `<td>${esc(o[f])}</td>`).join('')}</tr>`).join('') + `</table>`;
+  };
+  draw();
+  await stream('artifacts/copy', {customerId: 'C-400', question}, l => {
+    if (l.type === 'job' && l.kind === 'completed' && l.job.tool === 'customer_orders') built = l.result.orders;
+    if (l.type === 'workflow_complete') copied = l.answer.orders;
+    if (l.type === 'workflow_failed') failure = l.message;
+    draw();
+  });
+  done(built, copied);
+}
+
+async function runByHandoff(question, target, done) {
+  let built = null, failure = null, notice = null;
+  const noticeJobs = new Set();
+  let handedOver = null, firstTurn = null;
+  const draw = () => {
+    if (failure) { target.innerHTML = `<div class="callout bad">${esc(failure)}</div>`; return; }
+    let html = '';
+    if (handedOver) {
+      html += `<div class="label">From the first agent's model: the input of its call to <code>delay_notice</code></div>`
+          + `<pre>${esc(JSON.stringify(handedOver, null, 2))}</pre>`;
+    }
+    if (firstTurn) {
+      const shown = artifactsSent(firstTurn);
+      const tools = toolsSent(firstTurn);
+      const named = new Set(shown.records.map(r => r.record.orderNumber));
+      const others = (built || []).filter(b => !named.has(b.orderNumber));
+      const othersInRequest = others.filter(o => firstTurn.includes(o.orderNumber)).length;
+      html += `<div class="label">From the runtime: what the notice agent's model was sent, cut from its request as sent</div>`
+          + `<pre>${esc(shown.section || 'no artifacts section in the request')}</pre>`
+          + `<p class="fine">${shown.records.length} records, the ones the references name. Of the first agent's other ${others.length} orders, `
+          + `${othersInRequest} appear in the request. Tools offered: ${tools.map(t => `<code>${esc(t)}</code>`).join(' ')}; `
+          + `<code>customer_orders</code> ${tools.includes('customer_orders') ? badge('b-bad', 'offered') : 'is not among them'}.</p>`;
+    }
+    if (notice) html += `<div class="label">The notice it wrote</div><div class="answer letter">${esc(notice)}</div>`;
+    target.innerHTML = html || '<span class="spinner"></span>';
+  };
+  draw();
+  await stream('artifacts/handoff', {query: question}, l => {
+    if (l.type === 'job') {
+      const j = l.job;
+      if (l.kind === 'completed' && j.tool === 'customer_orders') built = l.result.orders;
+      if (j.tool === 'delay_notice') {
+        noticeJobs.add(j.id);
+        if (l.kind === 'queued' && l.input) handedOver = l.input;
+        if (l.kind === 'completed' && l.result) notice = l.result.notice;
+      }
+      if (l.kind === 'completed' && l.turn && l.sent && noticeJobs.has(j.parent) && !firstTurn) firstTurn = l.sent;
+    }
+    if (l.type === 'workflow_failed') failure = l.message;
+    draw();
+  });
+  done(built, firstTurn ? artifactsSent(firstTurn).records.map(r => r.record) : null);
 }
 
 section('artifacts-form', async data => {
-  const out = $('artifacts-out');
-  out.innerHTML = '<span class="spinner"></span>';
-  let toolResult = null;
-  await stream('artifacts', {query: data.get('query')}, l => {
-    if (l.type === 'job' && l.kind === 'completed' && l.job.tool) toolResult = l.result;
-    if (l.type === 'workflow_failed') out.innerHTML = `<div class="callout bad">${esc(l.message)}</div>`;
-    if (l.type !== 'workflow_complete') return;
-    const records = l.artifacts;
-    out.innerHTML = `<div class="twotext">
-        <div><div class="label">What the model wrote</div><p class="said">${markProse(l.answer.summary || '', [toolResult, records])}</p>
-          <p class="fine"><mark class="kept">kept</mark> a value the tool returned · <mark class="changed">changed</mark> a value the tool never returned</p></div>
-        <div><div class="label">What the caller received: the tool's own records</div>
-          <table><tr><th>reference</th><th>order</th><th>status</th><th>promised for</th><th>note</th></tr>
-          ${records.map(r => `<tr><td><code>${esc(r.artifactRef || '')}</code></td><td>${esc(r.orderNumber)}</td><td>${esc(r.status)}</td><td>${esc(r.promisedFor)}</td><td>${esc(r.note)}</td></tr>`).join('')}</table></div>
-      </div>`
-      + (toolResult ? `<details><summary>What the tool returned, before the model chose</summary><pre>${esc(JSON.stringify(toolResult, null, 2))}</pre></details>` : '');
-  });
+  const question = data.get('query');
+  const results = {};
+  $('artifacts-diff').innerHTML = '';
+  await Promise.all([
+    runByCopy(question, $('artifacts-copy'), (built, received) => { results.copy = {built, received}; }),
+    runByHandoff(question, $('artifacts-handoff'), (built, received) => { results.handoff = {built, received}; })]);
+  if (!results.copy.received || !results.handoff.received) return;
+  tally.runs++;
+  const lines = [];
+  for (const [path, label] of [['copy', 'By copy'], ['handoff', 'By handoff']]) {
+    const {built, received} = results[path];
+    const changed = received.filter(order => orderDiff(order, built).length).length;
+    tally[path].orders += received.length;
+    tally[path].changed += changed;
+    if (changed) tally[path].runsChanged++;
+    lines.push(`<b>${label}:</b> ${changed} of ${received.length} orders changed this time; over ${tally.runs} run${tally.runs === 1 ? '' : 's'}, `
+        + `${tally[path].changed} of ${tally[path].orders} orders changed, in ${tally[path].runsChanged} run${tally[path].runsChanged === 1 ? '' : 's'}.`);
+  }
+  $('artifacts-diff').innerHTML = `<div class="answer">${lines.join('<br>')}</div>`
+      + `<div class="twotext"><div><div class="label">By copy, against what the tool built</div>${diffTable(results.copy.received, results.copy.built)}</div>`
+      + `<div><div class="label">By handoff, against what the tool built</div>${diffTable(results.handoff.received, results.handoff.built)}</div></div>`;
 });
 
 // ---- 3. exceptions ------------------------------------------------------------------------

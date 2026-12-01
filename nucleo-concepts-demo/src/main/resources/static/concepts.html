@@ -42,14 +42,18 @@ Thanks, John</textarea></label>
 
 <section id="artifacts">
   <h2><span class="n">2</span> Artifacts: data the model cannot alter</h2>
-  <p class="lead">The agent reads a customer's orders and answers with references to the ones the
-    question asks for. Its prose is its own; the records come from the registry, exactly as the
-    tool built them.</p>
+  <p class="lead">Customer C-400 has forty orders with look-alike numbers. The delayed ones are
+    passed on twice, with the same question on the same grade of model: by copy, where a model
+    writes them out, and by handoff, where one agent hands them to another by reference.</p>
   <form id="artifacts-form">
-    <label class="grow">Question<input name="query" value="Which orders of customer C-100 are delayed?" required></label>
-    <button>Ask</button>
+    <label class="grow">Question<input name="query" value="Which orders of customer C-400 are delayed?" required></label>
+    <button>Pass them on both ways</button>
   </form>
-  <div id="artifacts-out" class="result"></div>
+  <div class="columns">
+    <div><h3>By copy: a model writes the orders out</h3><div id="artifacts-copy" class="result"></div></div>
+    <div><h3>By handoff: a model names them, the runtime carries them</h3><div id="artifacts-handoff" class="result"></div></div>
+  </div>
+  <div id="artifacts-diff" class="result"></div>
 </section>
 
 <section id="exceptions">

@@ -86,13 +86,36 @@ public class ConceptsController {
         return stream(workflow, agent, "scope");
     }
 
-    /** Artifacts: the examples' selecting agent, answering with references to the tool's own records. */
-    @PostMapping(value = "/artifacts", produces = MediaType.APPLICATION_NDJSON_VALUE)
-    public ResponseBodyEmitter artifacts(@RequestBody QueryRun input, Principal principal) {
-        Identifiable workflow = Job.workflow(user(principal), "artifacts");
-        SelectingAgent agent = new SelectingAgent(workflow);
+    /**
+     * Artifacts, by copy: the examples' one model call that reads a customer's orders as text and
+     * writes the ones the question asks for back out itself.
+     */
+    @PostMapping(value = "/artifacts/copy", produces = MediaType.APPLICATION_NDJSON_VALUE)
+    public ResponseBodyEmitter artifactsByCopy(@RequestBody CustomerQuestionRun input, Principal principal) {
+        if (input.customerId() == null || input.customerId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "customerId: the customer whose orders to list, like C-400");
+        }
+        if (input.question() == null || input.question().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "question: which orders to pass on");
+        }
+        Identifiable workflow = Job.workflow(user(principal), "artifacts-copy");
+        PassByCopyDoer doer = new PassByCopyDoer(workflow);
+        doer.setInput(new CustomerQuestion(input.customerId(), input.question()));
+        return stream(workflow, doer, "artifacts-copy", false);
+    }
+
+    /**
+     * Artifacts, by handoff: the examples' handoff agent hands the orders the question asks for
+     * to the delay-notice agent by reference. Every model turn's line carries the request as it
+     * was sent, so the page shows what the notice agent's model was given, from the runtime's own
+     * record of it.
+     */
+    @PostMapping(value = "/artifacts/handoff", produces = MediaType.APPLICATION_NDJSON_VALUE)
+    public ResponseBodyEmitter artifactsByHandoff(@RequestBody QueryRun input, Principal principal) {
+        Identifiable workflow = Job.workflow(user(principal), "artifacts-handoff");
+        HandoffAgent agent = new HandoffAgent(workflow);
         agent.setInput(new OrderQuestion(query(input)));
-        return stream(workflow, agent, "artifacts");
+        return stream(workflow, agent, "artifacts-handoff", true);
     }
 
     /** Exceptions: one question that meets a malformed number, a missing order and a broken service. */
@@ -149,8 +172,14 @@ public class ConceptsController {
 
     /** One run streamed through the engine's trace, ending with the run's answer or its failure. */
     private ResponseBodyEmitter stream(Identifiable workflow, Job<?> root, String name) {
+        return stream(workflow, root, name, false);
+    }
+
+    /** One run streamed through the engine's trace; with {@code requests}, every model turn carries the request as sent. */
+    private ResponseBodyEmitter stream(Identifiable workflow, Job<?> root, String name, boolean requests) {
         ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
         AgentTrace trace = new AgentTrace(json::writeValueAsString, workflow.getWorkflowId(), root.getId(), sink(emitter), emitter::complete);
+        trace.setIncludeRequests(requests);
         RunStream.start(runtime.dispatcher(), root, trace, name);
         return emitter;
     }
@@ -190,6 +219,8 @@ public class ConceptsController {
     public record ScopeRun(Boolean bound, String email) {}
 
     public record QueryRun(String query) {}
+
+    public record CustomerQuestionRun(String customerId, String question) {}
 
     public record DrillRun(Long entries) {}
 

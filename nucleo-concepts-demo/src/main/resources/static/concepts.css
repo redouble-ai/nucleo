@@ -1,6 +1,7 @@
 /* The concepts page, over the demo's own demo.css: only what that sheet has no rule for. */
 label.grow textarea { width: 100%; font: inherit; padding: .5rem; border-radius: .4rem; border: 1px solid rgba(128, 128, 128, .4); background: inherit; color: inherit; }
-.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+.columns pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .columns h3 { margin: .5rem 0; }
 .calls { width: 100%; }
 .calls td { vertical-align: top; }

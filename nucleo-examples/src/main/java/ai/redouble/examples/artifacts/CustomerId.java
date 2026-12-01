@@ -16,7 +16,7 @@ import ai.redouble.nucleo.harness.schema.*;
  */
 public class CustomerId {
     @LLMRequired
-    @LLMDescription("The customer, the letter C, a dash and three digits, like C-100")
+    @LLMDescription("The customer, the letter C, a dash and three digits, like C-400")
     private String customerId;
 
     public String getCustomerId() {
