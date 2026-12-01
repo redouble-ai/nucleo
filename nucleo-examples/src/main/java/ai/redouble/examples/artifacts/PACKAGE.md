@@ -14,9 +14,9 @@ model, and sets what the receiving side got against what the tool built.
 
 ## The orders
 
-`OrderLedger` holds forty orders of customer C-400, built to be hard to copy: long order
-numbers that differ in a digit or two, promised dates a day apart, exact quantities in the
-notes. Eight of them are delayed. `CustomerOrdersTool` lists them as artifacts:
+`OrderLedger` holds forty orders of customer C-400 that look alike: order numbers that differ
+in their last digits, promised dates a day apart, exact counts in the notes. Two of them are
+delayed. `CustomerOrdersTool` lists them as artifacts:
 
 <!-- sample: OrderRecord.java#artifact -->
 ```java
@@ -121,9 +121,8 @@ for (Artifact artifact : answer.getArtifacts()) {
 
 `HandOrdersOn` runs both and sets each order the receiving side got against the record the
 tool built, field by field, with `OrderDiff`. The copy is wrong only when the model slips, so
-not on every run; the forty look-alike orders and a SMALL model make a slip likely, and a clean
-run prints "0 of 8 orders changed this time". The handoff prints 0 on every run, by
-construction: no field of a record it delivers passed through a model.
+a run can come out clean; nothing tells you in advance which run will not. The handoff is
+exact on every run, by construction: no field of a record it delivers passed through a model.
 
 ## Next
 

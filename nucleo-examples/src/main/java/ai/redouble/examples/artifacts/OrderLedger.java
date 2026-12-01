@@ -10,11 +10,10 @@ import java.time.*;
 import java.util.*;
 
 /**
- * The orders this example reads: forty orders of customer C-400, built to be hard to copy by
- * hand. The order numbers are long and differ in a digit or two, the promised dates are a day
- * apart, and the notes carry exact quantities, so a model that writes them out again has many
- * chances to change one character and nothing nearby to tell it so. Every fifth order is
- * delayed, which makes eight to pass on.
+ * The orders this example reads: forty orders of customer C-400 that look alike. The order
+ * numbers differ in their last digits, the promised dates are a day apart, and the notes carry
+ * exact counts, so a model that writes them out again can change one character with nothing
+ * nearby to tell it so. Two of them are delayed, the two to pass on.
  *
  * @author Andrey Santrosyan
  * @since 0.1.6 (2026-11-30)
@@ -49,24 +48,21 @@ public final class OrderLedger {
         LocalDate first = LocalDate.of(2026, 11, 2);
         for (int i = 0; i < 40; i++) {
             OrderRecord order = new OrderRecord();
-            // one long number per order, differing from its neighbours in the last digits and one middle group
-            order.setOrderNumber(String.format("ORD-4471-%04d-2026-%05d", 8830 + (i % 3), 10471 + i * 7));
+            // short numbers that differ from their neighbours in the last digits only
+            order.setOrderNumber("A-" + (10471 + i * 7));
             order.setPromisedFor(first.plusDays(i).toString());
-            int cartons = 12 + (i * 5) % 9;
-            int unitsPerCarton = 24;
-            if (i % 5 == 3) {
-                int held = 1 + i % 4;
+            int boxes = 12 + (i * 5) % 9;
+            if (i == 13 || i == 27) {
                 order.setStatus("DELAYED");
-                order.setNote((cartons - held) + " of " + cartons + " cartons delivered; " + held + " cartons ("
-                        + held * unitsPerCarton + " units) held at the Secaucus depot");
+                order.setNote((1 + i % 4) + " of " + boxes + " boxes held in Secaucus");
             }
             else if (i < 30) {
                 order.setStatus("DELIVERED");
-                order.setNote("all " + cartons + " cartons (" + cartons * unitsPerCarton + " units) delivered");
+                order.setNote(boxes + " boxes delivered");
             }
             else {
                 order.setStatus("SHIPPED");
-                order.setNote(cartons + " cartons (" + cartons * unitsPerCarton + " units) handed to the carrier");
+                order.setNote(boxes + " boxes shipped");
             }
             orders.add(order);
         }

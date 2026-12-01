@@ -46,13 +46,13 @@ agents below the binding and the reply reports Smith's own.
 run side by side on the delayed orders of customer C-400. On the left, `PassByCopyDoer`: one
 model call reads the forty orders as text and writes the delayed ones back, every value its own
 tokens. On the right, `HandoffAgent` hands them to `DelayNoticeAgent` by reference, and the
-page shows what the notice agent received: from the first agent's model, the input of the call
-and its `artifactRefs`; from the runtime, the `=== ARTIFACTS ===` section and the tools
-offered, cut from the notice agent's request as it was sent (the trace carries it with
+page shows what the notice agent received: from the first agent's model, its `artifactRefs`;
+from the runtime, the records shown under `=== ARTIFACTS ===`, read from the notice agent's
+request as it was sent (the trace carries it with
 `setIncludeRequests`), with a check that none of the other orders' numbers appears in that
 request and that `customer_orders` is not offered. Under both, each received order is set field
-by field against the record the tool built, with the count for this run and over the runs so
-far. The copy is wrong only when the model slips; the handoff is 0 by construction.
+by field against the record the tool built. The copy is wrong only when the model slips; the
+handoff is exact by construction.
 
 **Exceptions.** `ShipmentAgent`, the order agent of [Your first agent](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/agent/PACKAGE.md)
 with one more tool, `CarrierTrackingTool`, whose service is down. One question meets a
@@ -72,7 +72,8 @@ so the two limits bind in turn; the classes' own documentation says why each is 
 **Benchmark.** The order agent raced on every model of every grade the deployment can call,
 judged blind by the strongest against a reference run, as
 [Racing a grade](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/benchmark/PACKAGE.md)
-describes. The page shows each run as it lands, then each model's mean score, cost and time.
+describes. The page counts the runs as they land, then shows the five best models with score
+and cost, and the cheapest and the dearest of those with the top score.
 
 ## Endpoints
 

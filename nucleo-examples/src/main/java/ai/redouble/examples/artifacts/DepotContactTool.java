@@ -43,7 +43,7 @@ public class DepotContactTool extends AbstractTool<Depot, Depot> {
         Depot depot = new Depot();
         depot.setName("Secaucus");
         depot.setPhone("+1 201 555 0148");
-        depot.setHours("Monday to Saturday, 7:00 to 19:00");
+        depot.setHours("Mon-Sat 7-19");
         return depot;
     }
 }

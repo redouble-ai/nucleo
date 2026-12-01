@@ -101,7 +101,7 @@ async function loadStatus() {
   const configured = status.providers.filter(p => p.configured).map(p => p.key);
   const small = status.serving && status.serving.SMALL ? status.serving.SMALL.text : null;
   $('status').innerHTML = configured.length
-      ? `${badge('b-ok', 'connected')} ${esc(configured.join(', '))}${small ? ` · SMALL is served by <code>${esc(small)}</code>` : ''}`
+      ? `${badge('b-ok', 'connected')}${small ? ` SMALL: <code>${esc(small)}</code>` : ''}`
       : `${badge('b-warn', 'no provider')} Export a provider's credential before starting the process (AGENTS.md names the variables). Admission runs without one.`;
 }
 
@@ -117,21 +117,24 @@ function drawScope(target, tracker, finished) {
       outcome = badge('b-run', 'running');
     }
     else if (job.failed) {
-      // a job that failed without ever starting was refused by the runtime; the text is the runtime's own, as the model read it
-      outcome = `${badge('b-bad', job.started ? 'failed' : 'refused')} ${esc(job.failed.llmMessage || job.failed.message)}`;
+      // a job that failed without ever starting was refused by the runtime; the text is the runtime's own, as the model read it,
+      // shown by its first clause with the whole of it on hover
+      const said = job.failed.llmMessage || job.failed.message;
+      const clause = said.replace(/^Guardrail violation: /, '').split(/[:\[]/)[0].trim();
+      outcome = `${badge('b-bad', job.started ? 'failed' : 'refused')} <span title="${esc(said)}">${esc(clause)}</span>`;
     }
     else if (call.name === 'order_history' && job.result && job.result.orders) {
-      outcome = `${badge('b-ok', 'read')} ${job.result.orders.length} orders`
-          + job.result.orders.map(o => `<div class="doc">${esc(o.orderNumber)}, ${esc(o.placedOn)}: ${esc(o.item)}, ${esc(o.status)}</div>`).join('');
+      outcome = `${badge('b-ok', 'read')}`
+          + job.result.orders.map(o => `<div class="doc">${esc(o.orderNumber)} ${esc(o.placedOn)} ${esc(o.item)}</div>`).join('');
     }
     else {
       outcome = badge('b-ok', 'done');
     }
     return `<tr><td class="depth${tracker.depth(call)}"><code>${esc(call.name)}</code></td><td><b>${esc(who)}</b></td><td>${outcome}</td></tr>`;
   }).join('');
-  const principal = `<p class="fine">Principal <code>support</code>: allowed by <code>order_history</code> to read every customer's orders.</p>`;
+  const principal = `<p class="fine">Principal <code>support</code>: may read every customer.</p>`;
   const answer = finished && finished.answer
-      ? `<div class="label">The reply to Smith</div><div class="answer letter">${esc(finished.answer.reply)}</div>`
+      ? `<div class="label">Reply to Smith</div><div class="answer letter">${esc(finished.answer.reply)}</div>`
       : finished && finished.failure ? `<div class="callout bad">${esc(finished.failure)}</div>` : '';
   target.innerHTML = principal + `<table class="calls"><tr><th>call</th><th>customer</th><th>outcome</th></tr>${rows}</table>` + answer;
 }
@@ -248,16 +251,12 @@ function diffTable(received, built) {
   return `<table><tr><th></th><th>order</th><th>status</th><th>promised for</th><th>note</th></tr>${rows}</table>`;
 }
 
-const tally = {runs: 0, copy: {orders: 0, changed: 0, runsChanged: 0}, handoff: {orders: 0, changed: 0, runsChanged: 0}};
-
 async function runByCopy(question, target, done) {
   let built = null, copied = null, failure = null;
   const draw = () => {
     target.innerHTML = failure ? `<div class="callout bad">${esc(failure)}</div>`
         : !copied ? `<span class="spinner"></span>${built ? `<p class="fine">The model is reading ${built.length} orders as text.</p>` : ''}`
-        : `<p>The model read ${built.length} orders as text, and wrote back ${copied.length}: every value below is its own tokens.</p>`
-          + `<table><tr><th>order</th><th>status</th><th>promised for</th><th>note</th></tr>`
-          + copied.map(o => `<tr>${ORDER_FIELDS.map(f => `<td>${esc(o[f])}</td>`).join('')}</tr>`).join('') + `</table>`;
+        : `<p>Read ${built.length} as text. Wrote ${copied.length} back, in its own tokens.</p>`;
   };
   draw();
   await stream('artifacts/copy', {customerId: 'C-400', question}, l => {
@@ -270,15 +269,15 @@ async function runByCopy(question, target, done) {
 }
 
 async function runByHandoff(question, target, done) {
-  let built = null, failure = null, notice = null;
+  let built = null, failure = null;
   const noticeJobs = new Set();
   let handedOver = null, firstTurn = null;
   const draw = () => {
     if (failure) { target.innerHTML = `<div class="callout bad">${esc(failure)}</div>`; return; }
     let html = '';
     if (handedOver) {
-      html += `<div class="label">From the first agent's model: the input of its call to <code>delay_notice</code></div>`
-          + `<pre>${esc(JSON.stringify(handedOver, null, 2))}</pre>`;
+      html += `<div class="label">From the first model</div>`
+          + `<p>${(handedOver.artifactRefs || []).map(ref => `<code>${esc(ref)}</code>`).join(' ')}</p>`;
     }
     if (firstTurn) {
       const shown = artifactsSent(firstTurn);
@@ -286,13 +285,9 @@ async function runByHandoff(question, target, done) {
       const named = new Set(shown.records.map(r => r.record.orderNumber));
       const others = (built || []).filter(b => !named.has(b.orderNumber));
       const othersInRequest = others.filter(o => firstTurn.includes(o.orderNumber)).length;
-      html += `<div class="label">From the runtime: what the notice agent's model was sent, cut from its request as sent</div>`
-          + `<pre>${esc(shown.section || 'no artifacts section in the request')}</pre>`
-          + `<p class="fine">${shown.records.length} records, the ones the references name. Of the first agent's other ${others.length} orders, `
-          + `${othersInRequest} appear in the request. Tools offered: ${tools.map(t => `<code>${esc(t)}</code>`).join(' ')}; `
-          + `<code>customer_orders</code> ${tools.includes('customer_orders') ? badge('b-bad', 'offered') : 'is not among them'}.</p>`;
+      html += `<div class="label">From the runtime, as sent</div>`
+          + `<p>${shown.records.length} records. Other orders: ${othersInRequest}. <code>customer_orders</code>: ${tools.includes('customer_orders') ? badge('b-bad', 'offered') : 'not offered'}.</p>`;
     }
-    if (notice) html += `<div class="label">The notice it wrote</div><div class="answer letter">${esc(notice)}</div>`;
     target.innerHTML = html || '<span class="spinner"></span>';
   };
   draw();
@@ -303,7 +298,6 @@ async function runByHandoff(question, target, done) {
       if (j.tool === 'delay_notice') {
         noticeJobs.add(j.id);
         if (l.kind === 'queued' && l.input) handedOver = l.input;
-        if (l.kind === 'completed' && l.result) notice = l.result.notice;
       }
       if (l.kind === 'completed' && l.turn && l.sent && noticeJobs.has(j.parent) && !firstTurn) firstTurn = l.sent;
     }
@@ -321,20 +315,15 @@ section('artifacts-form', async data => {
     runByCopy(question, $('artifacts-copy'), (built, received) => { results.copy = {built, received}; }),
     runByHandoff(question, $('artifacts-handoff'), (built, received) => { results.handoff = {built, received}; })]);
   if (!results.copy.received || !results.handoff.received) return;
-  tally.runs++;
   const lines = [];
   for (const [path, label] of [['copy', 'By copy'], ['handoff', 'By handoff']]) {
     const {built, received} = results[path];
     const changed = received.filter(order => orderDiff(order, built).length).length;
-    tally[path].orders += received.length;
-    tally[path].changed += changed;
-    if (changed) tally[path].runsChanged++;
-    lines.push(`<b>${label}:</b> ${changed} of ${received.length} orders changed this time; over ${tally.runs} run${tally.runs === 1 ? '' : 's'}, `
-        + `${tally[path].changed} of ${tally[path].orders} orders changed, in ${tally[path].runsChanged} run${tally[path].runsChanged === 1 ? '' : 's'}.`);
+    lines.push(`<b>${label}:</b> ${changed} of ${received.length} orders changed.`);
   }
   $('artifacts-diff').innerHTML = `<div class="answer">${lines.join('<br>')}</div>`
-      + `<div class="twotext"><div><div class="label">By copy, against what the tool built</div>${diffTable(results.copy.received, results.copy.built)}</div>`
-      + `<div><div class="label">By handoff, against what the tool built</div>${diffTable(results.handoff.received, results.handoff.built)}</div></div>`;
+      + `<div class="twotext"><div><div class="label">By copy vs the tool</div>${diffTable(results.copy.received, results.copy.built)}</div>`
+      + `<div><div class="label">By handoff vs the tool</div>${diffTable(results.handoff.received, results.handoff.built)}</div></div>`;
 });
 
 // ---- 3. exceptions ------------------------------------------------------------------------
@@ -356,14 +345,14 @@ section('exceptions-form', async data => {
               <pre>${esc(job.failed.llmMessage || '')}</pre></div></div>`;
       }
       else if (job && job.done) {
-        outcome = `${badge('b-ok', 'answered')} <code>${esc(typeof job.result === 'string' ? job.result : JSON.stringify(job.result))}</code>`;
+        outcome = `${badge('b-ok', 'answered')} ${esc(job.result && job.result.status ? job.result.status : '')}`;
       }
       return `<div class="card"><div class="card-head"><code>${esc(call.name)}</code>(<b>${esc(argument)}</b>)</div>${outcome}</div>`;
     }).join('') + answer;
   };
   await stream('exceptions', {query: data.get('query')}, l => {
     tracker.line(l);
-    if (l.type === 'workflow_complete') answer = `<div class="answer"><b>Reply</b> ${esc(l.answer.reply)}</div>`;
+    if (l.type === 'workflow_complete') answer = '';
     if (l.type === 'workflow_failed') answer = `<div class="callout bad">${esc(l.message)}</div>`;
     draw();
   });
@@ -386,7 +375,7 @@ section('admission-form', async data => {
     out.innerHTML = `<div class="meters">${[...limits.entries()].map(([name, l]) =>
         `<code>${esc(name)}</code><div class="meter"><span style="width:${Math.min(100, 100 * l.inUse / l.capacity)}%"></span></div><span>${l.inUse}/${l.capacity} in use, ${l.waiters} waiting</span>`).join('')}</div>
       <div class="board">${[...cells.values()].map(c => `<div class="cell ${c.state}" title="${esc(c.why || '')}">${c.number}</div>`).join('')}</div>
-      <p>${badge('b-warn', `${waiting} waiting, holding nothing`)} ${badge('b-run', `${running} granted both and working`)} ${badge('b-ok', `${done} posted`)}</p>${summary}`;
+      <p>${badge('b-warn', `${waiting} waiting`)} ${badge('b-run', `${running} working`)} ${badge('b-ok', `${done} posted`)}</p>${summary}`;
   };
   out.innerHTML = '<span class="spinner"></span>';
   await stream('admission', {entries: Number(data.get('entries'))}, l => {
@@ -403,9 +392,8 @@ section('admission-form', async data => {
       if (l.kind === 'completed') { cell.state = 'done'; cell.why = 'posted, connection given back'; }
     }
     if (l.type === 'workflow_complete') {
-      summary = `<div class="answer">${l.answer.posted} postings in ${(l.answer.elapsedMs / 1000).toFixed(1)} s.<br>`
-          + `${waited.size} waited in line, the longest for ${(longestWaitMs / 1000).toFixed(1)} s, holding nothing while they waited.<br>`
-          + `${retries} retried.</div>`;
+      summary = `<div class="answer">${l.answer.posted} posted in ${(l.answer.elapsedMs / 1000).toFixed(1)} s. `
+          + `${waited.size} waited, up to ${(longestWaitMs / 1000).toFixed(1)} s, holding nothing. ${retries} retried.</div>`;
     }
     if (l.type === 'workflow_failed') summary = `<div class="callout bad">${esc(l.message)}</div>`;
     draw();
@@ -416,33 +404,29 @@ section('admission-form', async data => {
 
 section('benchmark-form', async data => {
   const out = $('benchmark-out');
-  const rows = new Map();
-  let tail = '';
+  const finished = new Set();
+  let planned = 0;
+  let result = null;
   const draw = () => {
-    out.innerHTML = `<div class="scroll"><table><tr><th>run</th><th>state</th><th class="num">cost</th><th class="num">score</th><th>judge</th></tr>
-      ${[...rows.values()].map(r => `<tr><td>${esc(r.key)}</td><td>${esc(r.state || 'waiting')}</td><td class="num">${money(r.cost, r.currency)}</td><td class="num">${r.score ?? ''}</td><td class="fine">${esc(r.reason || '')}</td></tr>`).join('')}
-      </table></div>${tail}`;
+    out.innerHTML = result || `<span class="spinner"></span> ${finished.size} of ${planned} runs done`;
   };
-  out.innerHTML = '<span class="spinner"></span>';
+  draw();
   await stream('benchmark', {query: data.get('query'), runs: Number(data.get('runs'))}, l => {
-    if (l.type === 'status' && l.status === 'plan') l.rows.forEach(r => rows.set(r.key, {key: r.key}));
-    if (l.type === 'progress' && rows.has(l.row)) {
-      const row = rows.get(l.row);
-      if (!l.child) row.state = l.kind;
-      if (l.measured) { row.cost = l.measured.cost; row.currency = l.measured.currency; }
-      if (l.score != null) { row.score = l.score; row.reason = l.reason; }
-    }
+    if (l.type === 'status' && l.status === 'plan') planned = l.rows.length;
+    if (l.type === 'progress' && !l.child && (l.kind === 'completed' || l.kind === 'failed')) finished.add(l.row);
     if (l.type === 'workflow_complete') {
-      // the judge's mean score (this race sets no scorer in code); a model with no score sorts last
-      const scoreOf = s => s.meanJudgeScore;
-      const means = [...l.report.summaries].sort((a, b) =>
-          (scoreOf(a) == null) - (scoreOf(b) == null) || (scoreOf(b) ?? 0) - (scoreOf(a) ?? 0) || (a.meanCost ?? 0) - (b.meanCost ?? 0));
-      tail = `<div class="label">Per model, best score first, cheaper first among equals</div><div class="scroll"><table>
-          <tr><th>model</th><th class="num">score</th><th class="num">cost</th><th class="num">wall time</th><th class="num">failed</th></tr>
-          ${means.map(s => `<tr><td>${esc(s.modelId)}${s.reference ? ' ' + badge('b-muted', 'reference') : ''}</td><td class="num">${scoreOf(s)?.toFixed(1) ?? ''}</td><td class="num">${money(s.meanCost, s.currency)}</td><td class="num">${s.meanWallMs != null ? (s.meanWallMs / 1000).toFixed(1) + ' s' : ''}</td><td class="num">${s.failed}</td></tr>`).join('')}
-        </table></div><div class="answer"><b>Reference answer</b> ${esc(l.answer.reply)}</div>`;
+      // the judge's mean score (this race sets no scorer in code); scored models only, best score first, cheaper first among equals
+      const scored = l.report.summaries.filter(s => !s.reference && s.meanJudgeScore != null)
+          .sort((a, b) => b.meanJudgeScore - a.meanJudgeScore || (a.meanCost ?? 0) - (b.meanCost ?? 0));
+      const best = scored.filter(s => s.meanJudgeScore === scored[0].meanJudgeScore);
+      const cheapest = best[0];
+      const dearest = best[best.length - 1];
+      result = `<table><tr><th>model</th><th class="num">score</th><th class="num">cost</th></tr>`
+          + scored.slice(0, 5).map(s => `<tr><td>${esc(s.modelId)}</td><td class="num">${s.meanJudgeScore.toFixed(1)}</td><td class="num">${money(s.meanCost, s.currency)}</td></tr>`).join('')
+          + `</table><div class="answer">Same score: <code>${esc(cheapest.modelId)}</code> ${money(cheapest.meanCost, cheapest.currency)}, `
+          + `<code>${esc(dearest.modelId)}</code> ${money(dearest.meanCost, dearest.currency)}.</div>`;
     }
-    if (l.type === 'workflow_failed') tail = `<div class="callout bad">${esc(l.message)}</div>`;
+    if (l.type === 'workflow_failed') result = `<div class="callout bad">${esc(l.message)}</div>`;
     draw();
   });
 });

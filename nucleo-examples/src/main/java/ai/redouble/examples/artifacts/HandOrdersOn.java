@@ -57,6 +57,6 @@ public class HandOrdersOn {
                 System.out.println(path + ": " + order.getOrderNumber() + " " + differences);
             }
         }
-        System.out.println(path + ": " + changed + " of " + received.size() + " orders changed this time");
+        System.out.println(path + ": " + changed + " of " + received.size() + " orders changed");
     }
 }

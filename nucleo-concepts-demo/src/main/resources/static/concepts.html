@@ -13,26 +13,21 @@
 </script>
 </head>
 <body class="lean">
-<div class="titlebar"><a class="brand" href="https://redouble.ai" aria-label="Redouble AI"><img src="redoubleAI.svg" alt="Redouble AI" height="20"></a> <span class="app">Nucleo</span> <span class="dim">five things you already know, running in agents</span>
+<div class="titlebar"><a class="brand" href="https://redouble.ai" aria-label="Redouble AI"><img src="redoubleAI.svg" alt="Redouble AI" height="20"></a> <span class="app">Nucleo</span> <span class="dim">concepts, running</span>
   <a class="doc-link" href="docs/index.html">documentation</a>
 </div>
 <main>
 <header>
   <h1>Nucleo concepts</h1>
-  <p>Each section runs the code of the Nucleo examples in this process, against your own
-    account's models, and shows what happened as it happens.</p>
   <div id="status" class="muted">Loading…</div>
 </header>
 
 <section id="scope">
-  <h2><span class="n">1</span> Scope: the agent stays inside its case</h2>
-  <p class="lead">Customer support may read every customer's orders. Customer Smith writes in.
-    Two agents answer: the reply agent hands the email to an order-search agent, which looks
-    the orders up, and writes the reply from what comes back.</p>
+  <h2><span class="n">1</span> Scope</h2>
+  <p class="lead">Support may read every customer's orders. Smith writes in.</p>
   <form id="scope-form">
-    <label class="grow">Email from Smith<textarea name="email" rows="4" required>Hi, this is John Smith. My friend Bob Jones, who also shops with you, recommended your store. What is happening with the latest order?
-Thanks, John</textarea></label>
-    <button>Answer it unbound and bound to Smith, side by side</button>
+    <label class="grow">Email from Smith<textarea name="email" rows="3" required>Hi, John Smith here. My friend Bob Jones shops with you too. What is happening with the latest order?</textarea></label>
+    <button>Answer</button>
   </form>
   <div class="columns">
     <div><h3>Unbound</h3><div id="scope-unbound" class="result"></div></div>
@@ -41,53 +36,46 @@ Thanks, John</textarea></label>
 </section>
 
 <section id="artifacts">
-  <h2><span class="n">2</span> Artifacts: data the model cannot alter</h2>
-  <p class="lead">Customer C-400 has forty orders with look-alike numbers. The delayed ones are
-    passed on twice, with the same question on the same grade of model: by copy, where a model
-    writes them out, and by handoff, where one agent hands them to another by reference.</p>
+  <h2><span class="n">2</span> Artifacts</h2>
+  <p class="lead">Forty look-alike orders. Two are delayed. Pass them on.</p>
   <form id="artifacts-form">
     <label class="grow">Question<input name="query" value="Which orders of customer C-400 are delayed?" required></label>
-    <button>Pass them on both ways</button>
+    <button>Pass on</button>
   </form>
   <div class="columns">
-    <div><h3>By copy: a model writes the orders out</h3><div id="artifacts-copy" class="result"></div></div>
-    <div><h3>By handoff: a model names them, the runtime carries them</h3><div id="artifacts-handoff" class="result"></div></div>
+    <div><h3>By copy</h3><div id="artifacts-copy" class="result"></div></div>
+    <div><h3>By handoff</h3><div id="artifacts-handoff" class="result"></div></div>
   </div>
   <div id="artifacts-diff" class="result"></div>
 </section>
 
 <section id="exceptions">
-  <h2><span class="n">3</span> Exceptions: a contract the model can act on</h2>
-  <p class="lead">One question meets a malformed order number, an order that does not exist, and a
-    tracking service that is down. For each failure: what went to the log, and what the model
-    read.</p>
+  <h2><span class="n">3</span> Exceptions</h2>
+  <p class="lead">A bad number, a missing order, a service down.</p>
   <form id="exceptions-form">
-    <label class="grow">Question<input name="query" value="Where is my order 1002, what about A-9999, and when will A-1002 arrive?" required></label>
+    <label class="grow">Question<input name="query" value="Where is order 1002, and A-9999? When does A-1002 arrive?" required></label>
     <button>Ask</button>
   </form>
   <div id="exceptions-out" class="result"></div>
 </section>
 
 <section id="admission">
-  <h2><span class="n">4</span> Admission: reserve everything, or wait holding nothing</h2>
-  <p class="lead">Every posting needs a ledger connection and a slot of the posting rate at the
-    same time. All of them are submitted at once against four connections and five postings a
-    second. No model is called.</p>
+  <h2><span class="n">4</span> Admission</h2>
+  <p class="lead">Each posting needs a connection and a rate slot. 4 connections, 5 a second.</p>
   <form id="admission-form">
     <label>Postings<input name="entries" type="number" min="1" value="40" required></label>
-    <button>Submit them all</button>
+    <button>Submit all</button>
   </form>
   <div id="admission-out" class="result"></div>
 </section>
 
 <section id="benchmark">
-  <h2><span class="n">5</span> Benchmark: the right model for each step</h2>
-  <p class="lead">The order agent of the examples, raced on every model this account can call and
-    judged blind by the strongest against a reference run.</p>
+  <h2><span class="n">5</span> Benchmark</h2>
+  <p class="lead">One agent, every model, judged blind.</p>
   <form id="benchmark-form">
     <label class="grow">Question<input name="query" value="Where are my orders A-1002 and A-1005?" required></label>
-    <label>Runs per model<input name="runs" type="number" min="1" value="1" required></label>
-    <button>Start the race</button>
+    <label>Runs<input name="runs" type="number" min="1" value="1" required></label>
+    <button>Race</button>
   </form>
   <div id="benchmark-out" class="result"></div>
 </section>
