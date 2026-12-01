@@ -47,17 +47,17 @@ class ScopeRefusalStreamTest {
 
     @Test
     void aRefusedCallReachesTheStreamAsItsJobsFailureWithTheRefusalTheModelReads() throws Exception {
-        Identifiable workflow = Job.workflow(CustomerFileTool.ADJUSTER, "claim-review");
+        Identifiable workflow = Job.workflow(OrderHistoryTool.SUPPORT, "email-reply");
         BoundReader reader = new BoundReader(workflow, "Smith");
-        reader.setInput(new CustomerFile("Jones"));
+        reader.setInput(new OrderHistory("Jones"));
         List<JsonNode> lines = new CopyOnWriteArrayList<>();
         AgentTrace trace = new AgentTrace(ScopeRefusalStreamTest::json, workflow.getWorkflowId(), reader.getId(), line -> lines.add(read(line)), () -> { });
         RunStream.start(JobDispatcher.getInstance(), reader, trace, "scope-refusal");
         assertTrue(trace.awaitEnd(Duration.ofSeconds(30)), "the run ends");
-        List<JsonNode> fileLines = lines.stream()
-                .filter(line -> line.has("job") && "customer_file".equals(line.get("job").get("tool").asText())).toList();
-        assertEquals(1, fileLines.size(), "the refused call is one line: " + fileLines);
-        JsonNode refused = fileLines.get(0);
+        List<JsonNode> lookupLines = lines.stream()
+                .filter(line -> line.has("job") && "order_history".equals(line.get("job").get("tool").asText())).toList();
+        assertEquals(1, lookupLines.size(), "the refused call is one line: " + lookupLines);
+        JsonNode refused = lookupLines.get(0);
         assertEquals("failed", refused.get("kind").asText(), "the refusal is published as the job's failure; it never queued or started");
         assertEquals("Guardrail violation: Scope mismatch: this flow is bound to CustomerScope[customerId=Smith] but the input names CustomerScope[customerId=Jones]",
                 refused.get("llmMessage").asText().lines().findFirst().orElseThrow(), "the text the model reads, word for word, is on the line");
@@ -82,11 +82,11 @@ class ScopeRefusalStreamTest {
         }
     }
 
-    /** Code bound to one customer, reading whichever customer's file it was handed. */
+    /** Code bound to one customer, looking up whichever customer's orders it was handed. */
     @ToolName("bound_reader")
-    @LLMDescription("Read a claim file inside one customer's case")
+    @LLMDescription("Look up orders inside one customer's case")
     @ReadOnly
-    static class BoundReader extends AbstractDoer<CustomerFile, String> implements CustomerScoped {
+    static class BoundReader extends AbstractDoer<OrderHistory, String> implements CustomerScoped {
         private final String customerId;
 
         BoundReader(Identifiable parent, String customerId) {
@@ -101,10 +101,10 @@ class ScopeRefusalStreamTest {
 
         @Override
         public String execute(JobContext<String> context) throws LLMReadableCheckedException {
-            CustomerFileTool tool = new CustomerFileTool(this);
+            OrderHistoryTool tool = new OrderHistoryTool(this);
             tool.setInput(getInput());
             try {
-                return "read " + submitInStep(tool).get().getDocuments().size();
+                return "read " + submitInStep(tool).get().getOrders().size();
             }
             catch (ExecutionException e) {
                 if (e.getCause() instanceof GuardrailException) {

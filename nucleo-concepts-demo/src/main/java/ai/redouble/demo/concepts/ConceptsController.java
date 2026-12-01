@@ -69,17 +69,20 @@ public class ConceptsController {
     }
 
     /**
-     * Scope: the claim review of the examples' workflow scope, run as the adjuster, who may
-     * read every customer's file. Unbound, or bound to the claim's customer, Smith.
+     * Scope: the reply to customer Smith's email, from the examples' workflow scope, written as
+     * customer support, who may read every customer's orders. Unbound, or bound to Smith.
      */
     @PostMapping(value = "/scope", produces = MediaType.APPLICATION_NDJSON_VALUE)
     public ResponseBodyEmitter scope(@RequestBody ScopeRun input) {
         if (input.bound() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bound: true to bind the review to customer Smith, false to run it unbound");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bound: true to bind the reply to customer Smith, false to run it unbound");
         }
-        Identifiable workflow = Job.workflow(CustomerFileTool.ADJUSTER, "claim-review");
-        ClaimAgent agent = input.bound() ? new BoundClaimAgent(workflow, "Smith") : new ClaimAgent(workflow);
-        agent.setInput(new ClaimQuestion("Can claim CL-1001 of customer Smith be approved?"));
+        if (input.email() == null || input.email().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email: the email from Smith to answer");
+        }
+        Identifiable workflow = Job.workflow(OrderHistoryTool.SUPPORT, "email-reply");
+        ReplyAgent agent = input.bound() ? new BoundReplyAgent(workflow, "Smith") : new ReplyAgent(workflow);
+        agent.setInput(new CustomerEmail(input.email()));
         return stream(workflow, agent, "scope");
     }
 
@@ -184,7 +187,7 @@ public class ConceptsController {
         return principal != null ? principal.getName() : "anonymous";
     }
 
-    public record ScopeRun(Boolean bound) {}
+    public record ScopeRun(Boolean bound, String email) {}
 
     public record QueryRun(String query) {}
 

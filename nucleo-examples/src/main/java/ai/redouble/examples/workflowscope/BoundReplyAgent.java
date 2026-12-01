@@ -10,8 +10,8 @@ import ai.redouble.examples.scope.*;
 import ai.redouble.nucleo.harness.*;
 
 /**
- * {@link ClaimAgent} bound to the claim's customer. Nothing else differs: the same prompt, the
- * same agent called as a tool, the same file tool with the same authorization. The binding is
+ * {@link ReplyAgent} bound to the customer who wrote. Nothing else differs: the same prompt, the
+ * same agent called as a tool, the same order tool with the same authorization. The binding is
  * sealed when the agent is submitted and travels to every agent it calls and every tool those
  * call.
  *
@@ -19,10 +19,10 @@ import ai.redouble.nucleo.harness.*;
  * @since 0.1.6 (2026-11-30)
  */
 // region bound
-public class BoundClaimAgent extends ClaimAgent implements CustomerScoped {
+public class BoundReplyAgent extends ReplyAgent implements CustomerScoped {
     private final String customerId;
 
-    public BoundClaimAgent(Identifiable parent, String customerId) {
+    public BoundReplyAgent(Identifiable parent, String customerId) {
         super(parent);
         this.customerId = customerId;
     }

@@ -26,11 +26,14 @@
 
 <section id="scope">
   <h2><span class="n">1</span> Scope: the agent stays inside its case</h2>
-  <p class="lead">The adjuster may read every customer's file. The review is about claim CL-1001
-    of customer Smith, whose file says "see also customer Jones". Two agents review it: the
-    claim agent hands the file to a file-review agent, which reads it and follows what it
-    points at.</p>
-  <form id="scope-form"><button>Review unbound and bound to Smith, side by side</button></form>
+  <p class="lead">Customer support may read every customer's orders. Customer Smith writes in.
+    Two agents answer: the reply agent hands the email to an order-search agent, which looks
+    the orders up, and writes the reply from what comes back.</p>
+  <form id="scope-form">
+    <label class="grow">Email from Smith<textarea name="email" rows="4" required>Hi, this is John Smith. My friend Bob Jones, who also shops with you, recommended your store. What is happening with the latest order?
+Thanks, John</textarea></label>
+    <button>Answer it unbound and bound to Smith, side by side</button>
+  </form>
   <div class="columns">
     <div><h3>Unbound</h3><div id="scope-unbound" class="result"></div></div>
     <div><h3>Bound to Smith</h3><div id="scope-bound" class="result"></div></div>

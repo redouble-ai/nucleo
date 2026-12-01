@@ -108,38 +108,39 @@ async function loadStatus() {
 // ---- 1. scope -----------------------------------------------------------------------------
 
 function drawScope(target, tracker, finished) {
-  const rows = tracker.calls.map(call => {
-    const job = call.job ? tracker.jobs.get(call.job) : null;
+  // only the calls the runtime ran or refused: a decided call shows once its job's first line arrives
+  const rows = tracker.calls.filter(call => call.job).map(call => {
+    const job = tracker.jobs.get(call.job);
     const who = call.input && call.input.customerId ? call.input.customerId : '';
     let outcome;
-    if (!job || (!job.done && !job.failed)) {
+    if (!job.done && !job.failed) {
       outcome = badge('b-run', 'running');
     }
     else if (job.failed) {
       // a job that failed without ever starting was refused by the runtime; the text is the runtime's own, as the model read it
       outcome = `${badge('b-bad', job.started ? 'failed' : 'refused')} ${esc(job.failed.llmMessage || job.failed.message)}`;
     }
-    else if (call.name === 'customer_file' && job.result && job.result.documents) {
-      outcome = `${badge('b-ok', 'read')} ${job.result.documents.length} documents`
-          + job.result.documents.map(d => `<div class="doc">${esc(d.title)}: ${esc(d.text)}</div>`).join('');
+    else if (call.name === 'order_history' && job.result && job.result.orders) {
+      outcome = `${badge('b-ok', 'read')} ${job.result.orders.length} orders`
+          + job.result.orders.map(o => `<div class="doc">${esc(o.orderNumber)}, ${esc(o.placedOn)}: ${esc(o.item)}, ${esc(o.status)}</div>`).join('');
     }
     else {
       outcome = badge('b-ok', 'done');
     }
     return `<tr><td class="depth${tracker.depth(call)}"><code>${esc(call.name)}</code></td><td><b>${esc(who)}</b></td><td>${outcome}</td></tr>`;
   }).join('');
-  const principal = `<p class="fine">Principal <code>adjuster</code>: allowed by <code>customer_file</code> to read every customer's file.</p>`;
+  const principal = `<p class="fine">Principal <code>support</code>: allowed by <code>order_history</code> to read every customer's orders.</p>`;
   const answer = finished && finished.answer
-      ? `<div class="answer"><b>Findings</b> ${esc(finished.answer.findings)}<br><b>Files read</b> ${esc((finished.answer.filesRead || []).join(', '))}</div>`
+      ? `<div class="label">The reply to Smith</div><div class="answer letter">${esc(finished.answer.reply)}</div>`
       : finished && finished.failure ? `<div class="callout bad">${esc(finished.failure)}</div>` : '';
   target.innerHTML = principal + `<table class="calls"><tr><th>call</th><th>customer</th><th>outcome</th></tr>${rows}</table>` + answer;
 }
 
-async function runScope(bound, target) {
+async function runScope(bound, email, target) {
   const tracker = callTracker();
   let finished = null;
   target.innerHTML = '<span class="spinner"></span>';
-  await stream('scope', {bound}, l => {
+  await stream('scope', {bound, email}, l => {
     tracker.line(l);
     if (l.type === 'workflow_complete') finished = {answer: l.answer};
     if (l.type === 'workflow_failed') finished = {failure: l.message};
@@ -147,7 +148,9 @@ async function runScope(bound, target) {
   });
 }
 
-section('scope-form', () => Promise.all([runScope(false, $('scope-unbound')), runScope(true, $('scope-bound'))]));
+section('scope-form', data => Promise.all([
+  runScope(false, data.get('email'), $('scope-unbound')),
+  runScope(true, data.get('email'), $('scope-bound'))]));
 
 // ---- 2. artifacts -------------------------------------------------------------------------
 

@@ -1,4 +1,5 @@
 /* The concepts page, over the demo's own demo.css: only what that sheet has no rule for. */
+label.grow textarea { width: 100%; font: inherit; padding: .5rem; border-radius: .4rem; border: 1px solid rgba(128, 128, 128, .4); background: inherit; color: inherit; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .columns h3 { margin: .5rem 0; }
 .calls { width: 100%; }
@@ -8,6 +9,7 @@
 .calls td.depth2 { padding-left: 1.5rem; }
 .calls td.depth3 { padding-left: 3rem; }
 .doc { font-size: .85em; opacity: .85; }
+.answer.letter { white-space: pre-wrap; font-family: Georgia, 'Times New Roman', serif; font-size: 1rem; }
 .said { line-height: 1.6; }
 .said mark.kept { background: rgba(40, 160, 80, .25); }
 .said mark.changed { background: rgba(220, 60, 60, .35); }

@@ -32,13 +32,15 @@ and every other section ends in the runtime's message naming what to provide.
 
 ## The sections
 
-**Scope.** The claim review of [A scope that holds across agents](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md),
-run twice side by side as the adjuster, who may read every customer's file: unbound, and bound
-to customer Smith. The page lists every call the models decided on, at every depth, with the
-customer it names and its outcome as the runtime reported it. A call the runtime refused at
-submission arrives as that job's failure, published by the dispatcher with the refusal, and the
-page shows the text the model read. Unbound, the reviewing agent reads Jones's file; bound, that
-read is refused two agents below the binding.
+**Scope.** The reply to customer Smith's email, from [A scope that holds across agents](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md),
+written twice side by side as customer support, who may read every customer's orders: unbound,
+and bound to customer Smith. The email mentions Smith's friend Jones and asks about "the latest
+order". The page lists every call the runtime ran or refused, at every depth, with the customer
+it names and its outcome as the runtime reported it. A call the runtime refused at submission
+arrives as that job's failure, published by the dispatcher with the refusal, and the page shows
+the text the model read. Each column ends in the reply to Smith. Unbound, the search reads
+Jones's orders and the reply reports Jones's later order; bound, that lookup is refused two
+agents below the binding and the reply reports Smith's own.
 
 **Artifacts.** The selecting agent of [Data the model cannot alter](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md).
 The page sets what the model wrote beside what the caller received, the tool's own records,
@@ -73,7 +75,7 @@ documents for the agent run and the benchmark.
 
 - `GET /` - forwards to the page, `concepts.html`
 - `GET /status` - the demo engine's status: providers, catalog, who serves each grade
-- `POST /scope` - `{bound}`: the claim review, unbound or bound to Smith
+- `POST /scope` - `{bound, email}`: the reply to Smith's email, unbound or bound to Smith
 - `POST /artifacts` - `{query}`: the selecting agent
 - `POST /exceptions` - `{query}`: the shipment agent
 - `POST /admission` - `{entries}`: the ledger drill, at least one posting

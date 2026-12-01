@@ -9,16 +9,16 @@ package ai.redouble.examples.workflowscope;
 import ai.redouble.nucleo.tools.thinking.*;
 
 /**
- * The question a claim review answers, in plain words.
+ * An email from a customer, as it arrived.
  *
  * @author Andrey Santrosyan
  * @since 0.1.6 (2026-11-30)
  */
-public class ClaimQuestion extends ThinkerInput {
-    public ClaimQuestion() {
+public class CustomerEmail extends ThinkerInput {
+    public CustomerEmail() {
     }
 
-    public ClaimQuestion(String question) {
-        setQuery(question);
+    public CustomerEmail(String email) {
+        setQuery(email);
     }
 }

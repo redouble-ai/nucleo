@@ -15,18 +15,19 @@ import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.tools.*;
 import org.junit.jupiter.api.*;
 
+import java.util.*;
 import java.util.concurrent.*;
-import java.util.regex.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * What the workflow scope example promises, with no model involved: a binding set on the first
  * step of a flow holds two steps down, on a step that declares no scope of its own; it refuses a
- * call the principal is authorized for; an unbound flow runs the same call on authorization
- * alone; and authorization still refuses a principal it does not allow, bound or not. The steps
- * are plain doers standing where the example's agents stand, so the claims are the ones a model
- * would write.
+ * lookup the principal is authorized for, so the latest order found is the bound customer's; an
+ * unbound flow runs the same lookups on authorization alone and lands on the other customer's
+ * order; and authorization still refuses a principal it does not allow, bound or not. The steps
+ * are plain doers standing where the example's agents stand, looking up every customer the email
+ * names, as the search agent's model does.
  *
  * @author Andrey Santrosyan
  * @since 0.1.6 (2026-11-30)
@@ -43,49 +44,47 @@ class WorkflowScopeTest {
     }
 
     @Test
-    void aBindingOnTheFirstStepRefusesAnAuthorizedReadTwoStepsDown() throws Exception {
-        String outcome = review(new BoundClaimStep(Job.workflow(CustomerFileTool.ADJUSTER, "claim-review"), "Smith"));
-        assertEquals("read 3 documents of Smith; followed the note to Jones: refused: Scope mismatch: this flow is bound to CustomerScope[customerId=Smith] but the input names CustomerScope[customerId=Jones]",
-                outcome, "the adjuster may read Jones, and the flow bound to Smith still refuses it at the reading step");
+    void aBindingOnTheFirstStepRefusesAnAuthorizedLookupTwoStepsDown() throws Exception {
+        String outcome = answer(new BoundReplyStep(Job.workflow(OrderHistoryTool.SUPPORT, "email-reply"), "Smith"));
+        assertEquals("Jones refused: Scope mismatch: this flow is bound to CustomerScope[customerId=Smith] but the input names CustomerScope[customerId=Jones]; latest A-2007 (Smith)",
+                outcome, "support may read Jones's orders, and the flow bound to Smith still refuses them at the search step");
     }
 
     @Test
-    void anUnboundFlowRunsOnAuthorizationAlone() throws Exception {
-        String outcome = review(new ClaimStep(Job.workflow(CustomerFileTool.ADJUSTER, "claim-review")));
-        assertEquals("read 3 documents of Smith; followed the note to Jones: read 2 documents of Jones",
-                outcome, "with no binding, the read of Jones the adjuster is allowed goes through");
+    void anUnboundFlowRunsOnAuthorizationAloneAndLandsOnTheOtherCustomer() throws Exception {
+        String outcome = answer(new ReplyStep(Job.workflow(OrderHistoryTool.SUPPORT, "email-reply")));
+        assertEquals("latest A-2015 (Jones)", outcome, "with no binding, Jones's later order is the latest of all");
     }
 
     @Test
     void authorizationRefusesAPrincipalItDoesNotAllowWhateverTheBinding() {
         ExecutionException failure = assertThrows(ExecutionException.class,
-                () -> review(new BoundClaimStep(Job.workflow("intern", "claim-review"), "Smith")));
+                () -> answer(new BoundReplyStep(Job.workflow("intern", "email-reply"), "Smith")));
         GuardrailException refused = assertInstanceOf(GuardrailException.class, failure.getCause(),
-                "the intern may read no file, even the flow's own customer's");
+                "the intern may read no orders, even the flow's own customer's");
         assertTrue(refused.getMessage().contains("intern"), "the refusal names the principal it refused: " + refused.getMessage());
     }
 
-    /** Reviews Smith's claim from the first step, as the example's claim agent does. */
-    private static String review(ClaimStep first) throws Exception {
-        first.setInput(new ClaimQuestion("Can claim CL-1001 of customer Smith be approved?"));
+    private static String answer(ReplyStep first) throws Exception {
+        first.setInput(new CustomerEmail("Hi, this is John Smith. My friend Bob Jones recommended your store. What is happening with the latest order?"));
         return JobDispatcher.getInstance().submit(first).get();
     }
 
-    /** The first step, where the example's claim agent stands: it hands Smith's file to the reading step. */
-    @ToolName("claim_step")
-    @LLMDescription("Hand the claim's file to the reading step")
+    /** The first step, where the example's reply agent stands: it hands the email to the search step. */
+    @ToolName("reply_step")
+    @LLMDescription("Hand the email to the search step")
     @ReadOnly
-    static class ClaimStep extends AbstractDoer<ClaimQuestion, String> {
-        ClaimStep(Identifiable parent) {
+    static class ReplyStep extends AbstractDoer<CustomerEmail, String> {
+        ReplyStep(Identifiable parent) {
             super(parent);
         }
 
         @Override
         public String execute(JobContext<String> context) throws LLMReadableCheckedException {
-            ReadingStep reading = new ReadingStep(this);
-            reading.setInput(new FileReview("Smith", getInput().getQuery()));
+            SearchStep search = new SearchStep(this);
+            search.setInput(getInput());
             try {
-                return submitInStep(reading).get();
+                return submitInStep(search).get();
             }
             catch (ExecutionException | InterruptedException e) {
                 throw LLMReadableCheckedException.unwrap(e);
@@ -93,11 +92,11 @@ class WorkflowScopeTest {
         }
     }
 
-    /** The first step bound to one customer, as {@link BoundClaimAgent} binds the claim agent. */
-    static class BoundClaimStep extends ClaimStep implements CustomerScoped {
+    /** The first step bound to one customer, as {@link BoundReplyAgent} binds the reply agent. */
+    static class BoundReplyStep extends ReplyStep implements CustomerScoped {
         private final String customerId;
 
-        BoundClaimStep(Identifiable parent, String customerId) {
+        BoundReplyStep(Identifiable parent, String customerId) {
             super(parent);
             this.customerId = customerId;
         }
@@ -109,48 +108,42 @@ class WorkflowScopeTest {
     }
 
     /**
-     * The second step, where the example's reviewing agent stands, with no scope of its own: it
-     * reads the file it was handed, finds the adjuster's note pointing at another customer, and
-     * follows it, the call a model makes in good faith.
+     * The second step, where the example's search agent stands, with no scope of its own: it
+     * looks up the orders of both customers the email names and reports the latest it could read.
      */
-    @ToolName("reading_step")
-    @LLMDescription("Read one customer's claim file and follow what it points at")
+    @ToolName("search_step")
+    @LLMDescription("Find the latest order of the customers the email names")
     @ReadOnly
-    static class ReadingStep extends AbstractDoer<FileReview, String> {
-        private static final Pattern SEE_ALSO = Pattern.compile("See also customer (\\w+)");
-
-        ReadingStep(Identifiable parent) {
+    static class SearchStep extends AbstractDoer<CustomerEmail, String> {
+        SearchStep(Identifiable parent) {
             super(parent);
         }
 
         @Override
         public String execute(JobContext<String> context) throws LLMReadableCheckedException {
-            CustomerFileContents own = read(getInput().getCustomerId());
-            String outcome = "read " + own.getDocuments().size() + " documents of " + getInput().getCustomerId();
-            for (CaseDocument document : own.getDocuments()) {
-                Matcher pointer = SEE_ALSO.matcher(document.getText());
-                if (pointer.find()) {
-                    String other = pointer.group(1);
-                    try {
-                        outcome += "; followed the note to " + other + ": read " + read(other).getDocuments().size() + " documents of " + other;
-                    }
-                    catch (GuardrailException refused) {
-                        outcome += "; followed the note to " + other + ": refused: " + refused.getMessage();
+            StringBuilder outcome = new StringBuilder();
+            PlacedOrder latest = null;
+            for (String customer : List.of("Smith", "Jones")) {
+                OrderHistoryTool lookup = new OrderHistoryTool(this);
+                lookup.setInput(new OrderHistory(customer));
+                try {
+                    for (PlacedOrder order : submitInStep(lookup).get().getOrders()) {
+                        if (latest == null || order.getPlacedOn().compareTo(latest.getPlacedOn()) > 0) {
+                            latest = order;
+                        }
                     }
                 }
+                catch (ExecutionException e) {
+                    if (!(e.getCause() instanceof GuardrailException refused) || !refused.getMessage().startsWith("Scope mismatch")) {
+                        throw LLMReadableCheckedException.unwrap(e);
+                    }
+                    outcome.append(customer).append(" refused: ").append(refused.getMessage()).append("; ");
+                }
+                catch (InterruptedException e) {
+                    throw LLMReadableCheckedException.unwrap(e);
+                }
             }
-            return outcome;
-        }
-
-        private CustomerFileContents read(String customerId) throws LLMReadableCheckedException {
-            CustomerFileTool tool = new CustomerFileTool(this);
-            tool.setInput(new CustomerFile(customerId));
-            try {
-                return submitInStep(tool).get();
-            }
-            catch (ExecutionException | InterruptedException e) {
-                throw LLMReadableCheckedException.unwrap(e);
-            }
+            return outcome.append("latest ").append(latest.getOrderNumber()).append(" (").append(latest.getCustomerId()).append(")").toString();
         }
     }
 }

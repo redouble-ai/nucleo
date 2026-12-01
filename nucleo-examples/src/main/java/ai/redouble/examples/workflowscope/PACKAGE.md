@@ -4,56 +4,61 @@
 This example shows why the binding has to be something other than permissions, and that it
 holds across agents.
 
-In ordinary code a claim review is a method: `review(claimId)` reads the claim, checks it and
-decides, and `claimId` is the same at the last line as at the first. Nobody writes a check
-that the claim being decided is the claim that was read. Hand the review to agents and the
-model writes the arguments of every call, fresh each time, and a document can point it
-anywhere.
+In ordinary code a reply to a customer is a method: `reply(customerId, email)` looks up that
+customer's orders and writes back, and `customerId` is the same at the last line as at the
+first. Nobody writes a check that the order in the reply belongs to the customer who asked.
+Hand the reply to agents and the model writes the arguments of every call, fresh each time,
+and anything in the email can point it elsewhere.
 
-Here the adjuster reviewing customer Smith's claim may read every customer's file. That is
-the adjuster's authorization, the same in every flow. Smith's file holds a note: "See also
-customer Jones before approving." An agent that follows it in good faith reads Jones's file
-on a call every permission allows: the id is valid, the data is real, and it is the wrong
-customer for this piece of work. Only the flow knows that it is about Smith.
+Here customer support may read every customer's orders. That is support's authorization, the
+same in every flow. Customer Smith writes:
+
+```
+Hi, this is John Smith. My friend Bob Jones, who also shops with you,
+recommended your store. What is happening with the latest order?
+Thanks, John
+```
+
+"The latest order" is Smith's, but the sentence does not say so, and Jones placed an order
+later than Smith's last one. An agent asked for the latest order looks at every customer the
+email names, on calls every permission allows: the id is valid, the data is real, and it is
+the wrong customer for this piece of work. Only the flow knows that it is about Smith.
 
 ## Two agents and one tool
 
-`ClaimAgent` decides whether a claim can be approved. Its one tool is another agent,
-`FileReviewAgent`, which reads a customer's file with `CustomerFileTool` and follows what the
-documents point at. The tool's authorization lets the adjuster read any file:
+`ReplyAgent` answers the email. Its one tool is another agent, `OrderSearchAgent`, whose
+prompt asks for THE LATEST order and is vague, on purpose, about whose. It looks orders up
+with `OrderHistoryTool`, whose authorization lets support read any customer's orders:
 
-<!-- sample: CustomerFileTool.java#auth -->
+<!-- sample: OrderHistoryTool.java#auth -->
 ```java
 @Override
 public List<AuthGuardrail<?>> declareAuthGuardrails() {
-    return List.of(new PrincipalAllowListGuardrail(this, Set.of(ADJUSTER)));
+    return List.of(new PrincipalAllowListGuardrail(this, Set.of(SUPPORT)));
 }
 ```
 
 The tool's input carries the customer marker from the previous example, so the customer id
 the model writes on every call is a claim:
 
-<!-- sample: CustomerFile.java#claim -->
+<!-- sample: OrderHistory.java#claim -->
 ```java
-public class CustomerFile implements CustomerScoped {
+public class OrderHistory implements CustomerScoped {
     @LLMRequired
-    @LLMDescription("The customer whose claim file to read, like Smith")
+    @LLMDescription("The customer whose orders to list, by surname alone, like Smith")
     private String customerId;
 ```
 
-`FileReview`, the input the claim agent's model writes for the reviewing agent, carries the
-same marker.
-
 ## The binding, set when the work is decided
 
-`BoundClaimAgent` is `ClaimAgent` bound to the claim's customer, and nothing else differs:
+`BoundReplyAgent` is `ReplyAgent` bound to the customer who wrote, and nothing else differs:
 
-<!-- sample: BoundClaimAgent.java#bound -->
+<!-- sample: BoundReplyAgent.java#bound -->
 ```java
-public class BoundClaimAgent extends ClaimAgent implements CustomerScoped {
+public class BoundReplyAgent extends ReplyAgent implements CustomerScoped {
     private final String customerId;
 
-    public BoundClaimAgent(Identifiable parent, String customerId) {
+    public BoundReplyAgent(Identifiable parent, String customerId) {
         super(parent);
         this.customerId = customerId;
     }
@@ -65,34 +70,34 @@ public class BoundClaimAgent extends ClaimAgent implements CustomerScoped {
 }
 ```
 
-<!-- sample: ReviewTheClaim.java#review -->
+<!-- sample: AnswerTheEmail.java#reply -->
 ```java
-ClaimAgent bound = new BoundClaimAgent(Job.workflow(CustomerFileTool.ADJUSTER, "claim-review"), "Smith");
-bound.setInput(question);
-ReviewFindings scoped = dispatcher.submit(bound).get();
+ReplyAgent bound = new BoundReplyAgent(Job.workflow(OrderHistoryTool.SUPPORT, "email-reply"), "Smith");
+bound.setInput(email);
+EmailReply reply = dispatcher.submit(bound).get();
 ```
 
 The binding is sealed when the agent is submitted, and from then on it travels with the work:
-the reviewing agent the claim agent calls inherits it, and so does every tool that agent
-calls. `FileReviewAgent` declares no scope of its own and needs none. Work that carries no
-customer marker is not judged at all, so the binding is transparent to every tool and agent
-that has nothing to do with a customer.
+the search agent the reply agent calls inherits it, and so does every tool that agent calls.
+`OrderSearchAgent` declares no scope of its own and needs none. Work that carries no customer
+marker is not judged at all, so the binding is transparent to every tool and agent that has
+nothing to do with a customer.
 
 ## What happens
 
-`ReviewTheClaim` runs the review twice as the adjuster. Unbound, the reviewing agent reads
-Smith's file, follows the note and reads Jones's: a policyholder's date of birth and bank
-account, read in a review of somebody else's claim. Bound to Smith, the same read is refused
-at the reviewing agent's step, two agents below the binding, with a mistake the model can
+`AnswerTheEmail` answers the email twice as support. Unbound, the search lists Smith's orders
+and Jones's, and THE LATEST of them all is Jones's A-2015, a television placed on 2026-11-26:
+the reply to Smith reports a stranger's order. Bound to Smith, the lookup of Jones's orders is
+refused at the search agent's step, two agents below the binding, with a mistake the model can
 read:
 
 ```
 Scope mismatch: this flow is bound to CustomerScope[customerId=Smith] but the input names CustomerScope[customerId=Jones]
 ```
 
-The reviewing agent reports the refusal in its findings, and the claim is decided on Smith's
-file alone. A principal the tool's authorization does not allow is refused by that
-authorization, bound or not: the two checks answer different questions and both hold.
+The search reports Smith's own latest order, A-2007, and the reply is right. A principal the
+tool's authorization does not allow is refused by that authorization, bound or not: the two
+checks answer different questions and both hold.
 
 `WorkflowScopeTest` checks all three outcomes in code, with plain doers standing where the
 agents stand and no model involved.
