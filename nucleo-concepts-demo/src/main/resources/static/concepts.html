@@ -27,13 +27,13 @@
 <section id="scope">
   <h2><span class="n">1</span> Scope: the agent stays inside its case</h2>
   <p class="lead">The adjuster may read every customer's file. The review is about claim CL-1001
-    of customer C-100, whose file says "see also customer C-200". Two agents review it: the
+    of customer Smith, whose file says "see also customer Jones". Two agents review it: the
     claim agent hands the file to a file-review agent, which reads it and follows what it
     points at.</p>
-  <form id="scope-form"><button>Review unbound and bound to C-100, side by side</button></form>
+  <form id="scope-form"><button>Review unbound and bound to Smith, side by side</button></form>
   <div class="columns">
     <div><h3>Unbound</h3><div id="scope-unbound" class="result"></div></div>
-    <div><h3>Bound to C-100</h3><div id="scope-bound" class="result"></div></div>
+    <div><h3>Bound to Smith</h3><div id="scope-bound" class="result"></div></div>
   </div>
 </section>
 
@@ -43,7 +43,7 @@
     question asks for. Its prose is its own; the records come from the registry, exactly as the
     tool built them.</p>
   <form id="artifacts-form">
-    <label class="grow">Question<input name="query" value="Which orders of customer C-100 are delayed?" required></label>
+    <label class="grow">Question<input name="query" value="Which orders of customer Smith are delayed?" required></label>
     <button>Ask</button>
   </form>
   <div id="artifacts-out" class="result"></div>

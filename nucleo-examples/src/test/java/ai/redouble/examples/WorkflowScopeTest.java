@@ -44,34 +44,34 @@ class WorkflowScopeTest {
 
     @Test
     void aBindingOnTheFirstStepRefusesAnAuthorizedReadTwoStepsDown() throws Exception {
-        String outcome = review(new BoundClaimStep(Job.workflow(CustomerFileTool.ADJUSTER, "claim-review"), "C-100"));
-        assertEquals("read 3 documents of C-100; followed the note to C-200: refused: Scope mismatch: this flow is bound to CustomerScope[customerId=C-100] but the input names CustomerScope[customerId=C-200]",
-                outcome, "the adjuster may read C-200, and the flow bound to C-100 still refuses it at the reading step");
+        String outcome = review(new BoundClaimStep(Job.workflow(CustomerFileTool.ADJUSTER, "claim-review"), "Smith"));
+        assertEquals("read 3 documents of Smith; followed the note to Jones: refused: Scope mismatch: this flow is bound to CustomerScope[customerId=Smith] but the input names CustomerScope[customerId=Jones]",
+                outcome, "the adjuster may read Jones, and the flow bound to Smith still refuses it at the reading step");
     }
 
     @Test
     void anUnboundFlowRunsOnAuthorizationAlone() throws Exception {
         String outcome = review(new ClaimStep(Job.workflow(CustomerFileTool.ADJUSTER, "claim-review")));
-        assertEquals("read 3 documents of C-100; followed the note to C-200: read 2 documents of C-200",
-                outcome, "with no binding, the read of C-200 the adjuster is allowed goes through");
+        assertEquals("read 3 documents of Smith; followed the note to Jones: read 2 documents of Jones",
+                outcome, "with no binding, the read of Jones the adjuster is allowed goes through");
     }
 
     @Test
     void authorizationRefusesAPrincipalItDoesNotAllowWhateverTheBinding() {
         ExecutionException failure = assertThrows(ExecutionException.class,
-                () -> review(new BoundClaimStep(Job.workflow("intern", "claim-review"), "C-100")));
+                () -> review(new BoundClaimStep(Job.workflow("intern", "claim-review"), "Smith")));
         GuardrailException refused = assertInstanceOf(GuardrailException.class, failure.getCause(),
                 "the intern may read no file, even the flow's own customer's");
         assertTrue(refused.getMessage().contains("intern"), "the refusal names the principal it refused: " + refused.getMessage());
     }
 
-    /** Reviews C-100's claim from the first step, as the example's claim agent does. */
+    /** Reviews Smith's claim from the first step, as the example's claim agent does. */
     private static String review(ClaimStep first) throws Exception {
-        first.setInput(new ClaimQuestion("Can claim CL-1001 of customer C-100 be approved?"));
+        first.setInput(new ClaimQuestion("Can claim CL-1001 of customer Smith be approved?"));
         return JobDispatcher.getInstance().submit(first).get();
     }
 
-    /** The first step, where the example's claim agent stands: it hands C-100's file to the reading step. */
+    /** The first step, where the example's claim agent stands: it hands Smith's file to the reading step. */
     @ToolName("claim_step")
     @LLMDescription("Hand the claim's file to the reading step")
     @ReadOnly
@@ -83,7 +83,7 @@ class WorkflowScopeTest {
         @Override
         public String execute(JobContext<String> context) throws LLMReadableCheckedException {
             ReadingStep reading = new ReadingStep(this);
-            reading.setInput(new FileReview("C-100", getInput().getQuery()));
+            reading.setInput(new FileReview("Smith", getInput().getQuery()));
             try {
                 return submitInStep(reading).get();
             }
@@ -117,7 +117,7 @@ class WorkflowScopeTest {
     @LLMDescription("Read one customer's claim file and follow what it points at")
     @ReadOnly
     static class ReadingStep extends AbstractDoer<FileReview, String> {
-        private static final Pattern SEE_ALSO = Pattern.compile("See also customer (C-\\d+)");
+        private static final Pattern SEE_ALSO = Pattern.compile("See also customer (\\w+)");
 
         ReadingStep(Identifiable parent) {
             super(parent);

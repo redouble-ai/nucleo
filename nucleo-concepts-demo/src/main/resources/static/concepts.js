@@ -120,7 +120,7 @@ function drawScope(target, tracker, finished) {
     const who = call.input && call.input.customerId ? call.input.customerId : '';
     let outcome;
     if (call.refused) {
-      outcome = `${badge('b-bad', 'refused')} before it ran: this flow is bound to C-100 and the call names ${esc(who)}`;
+      outcome = `${badge('b-bad', 'refused')} before it ran: this flow is bound to Smith and the call names ${esc(who)}`;
     }
     else if (!job || (!job.done && !job.failed)) {
       outcome = badge('b-run', 'running');

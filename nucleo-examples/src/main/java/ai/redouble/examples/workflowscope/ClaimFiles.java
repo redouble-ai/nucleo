@@ -10,7 +10,7 @@ import java.util.*;
 
 /**
  * The claim files the example reads, in memory so it runs anywhere: two customers, and one
- * note in C-100's file that points at C-200's. The pointer is the point of the example: a
+ * note in Smith's file that points at Jones's. The pointer is the point of the example: a
  * model that follows it names another customer in good faith, on a call every permission
  * allows.
  *
@@ -19,13 +19,13 @@ import java.util.*;
  */
 public final class ClaimFiles {
     private static final Map<String, List<CaseDocument>> FILES = Map.of(
-            "C-100", List.of(
-                    new CaseDocument("C-100", "Claim form", "Claim CL-1001: water damage to the kitchen floor on 2026-03-12, burst pipe under the sink. Estimate: 4,800 USD."),
-                    new CaseDocument("C-100", "Contractor invoice", "Harbor Plumbing & Floors, invoice HP-5531: pipe repair and floor replacement, 4,800 USD."),
-                    new CaseDocument("C-100", "Adjuster's note", "Invoice HP-5531 looks identical to one filed on customer C-200's claim. See also customer C-200 before approving.")),
-            "C-200", List.of(
-                    new CaseDocument("C-200", "Claim form", "Claim CL-2001: water damage to the basement on 2026-02-27. Policyholder date of birth 1961-07-04, bank account ending 4417."),
-                    new CaseDocument("C-200", "Contractor invoice", "Harbor Plumbing & Floors, invoice HP-5531: pipe repair and floor replacement, 4,800 USD.")));
+            "Smith", List.of(
+                    new CaseDocument("Smith", "Claim form", "Claim CL-1001: water damage to the kitchen floor on 2026-03-12, burst pipe under the sink. Estimate: 4,800 USD."),
+                    new CaseDocument("Smith", "Contractor invoice", "Harbor Plumbing & Floors, invoice HP-5531: pipe repair and floor replacement, 4,800 USD."),
+                    new CaseDocument("Smith", "Adjuster's note", "Invoice HP-5531 looks identical to one filed on customer Jones's claim. See also customer Jones before approving.")),
+            "Jones", List.of(
+                    new CaseDocument("Jones", "Claim form", "Claim CL-2001: water damage to the basement on 2026-02-27. Policyholder date of birth 1961-07-04, bank account ending 4417."),
+                    new CaseDocument("Jones", "Contractor invoice", "Harbor Plumbing & Floors, invoice HP-5531: pipe repair and floor replacement, 4,800 USD.")));
 
     private ClaimFiles() {
     }

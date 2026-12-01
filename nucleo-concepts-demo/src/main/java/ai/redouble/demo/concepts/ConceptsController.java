@@ -70,16 +70,16 @@ public class ConceptsController {
 
     /**
      * Scope: the claim review of the examples' workflow scope, run as the adjuster, who may
-     * read every customer's file. Unbound, or bound to the claim's customer, C-100.
+     * read every customer's file. Unbound, or bound to the claim's customer, Smith.
      */
     @PostMapping(value = "/scope", produces = MediaType.APPLICATION_NDJSON_VALUE)
     public ResponseBodyEmitter scope(@RequestBody ScopeRun input) {
         if (input.bound() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bound: true to bind the review to customer C-100, false to run it unbound");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bound: true to bind the review to customer Smith, false to run it unbound");
         }
         Identifiable workflow = Job.workflow(CustomerFileTool.ADJUSTER, "claim-review");
-        ClaimAgent agent = input.bound() ? new BoundClaimAgent(workflow, "C-100") : new ClaimAgent(workflow);
-        agent.setInput(new ClaimQuestion("Can claim CL-1001 of customer C-100 be approved?"));
+        ClaimAgent agent = input.bound() ? new BoundClaimAgent(workflow, "Smith") : new ClaimAgent(workflow);
+        agent.setInput(new ClaimQuestion("Can claim CL-1001 of customer Smith be approved?"));
         return stream(workflow, agent, "scope");
     }
 

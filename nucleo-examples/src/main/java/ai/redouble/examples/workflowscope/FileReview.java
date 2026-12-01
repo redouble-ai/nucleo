@@ -20,7 +20,7 @@ import ai.redouble.nucleo.tools.thinking.*;
  */
 public class FileReview extends ThinkerInput implements CustomerScoped {
     @LLMRequired
-    @LLMDescription("The customer whose claim file to review, like C-100")
+    @LLMDescription("The customer whose claim file to review, like Smith")
     private String customerId;
 
     public FileReview() {

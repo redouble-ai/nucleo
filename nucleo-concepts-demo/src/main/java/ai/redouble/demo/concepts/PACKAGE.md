@@ -34,10 +34,10 @@ and every other section ends in the runtime's message naming what to provide.
 
 **Scope.** The claim review of [A scope that holds across agents](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md),
 run twice side by side as the adjuster, who may read every customer's file: unbound, and bound
-to customer C-100. The page lists every call the models decided on, at every depth, with the
+to customer Smith. The page lists every call the models decided on, at every depth, with the
 customer it names and its outcome. A call that never became a job was refused at submission,
 before it existed: the page knows it from the decided call that no job carried out, once its
-caller moved on or the run ended. Unbound, the reviewing agent reads C-200's file; bound, that
+caller moved on or the run ended. Unbound, the reviewing agent reads Jones's file; bound, that
 read is refused two agents below the binding.
 
 **Artifacts.** The selecting agent of [Data the model cannot alter](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md).
@@ -73,7 +73,7 @@ documents for the agent run and the benchmark.
 
 - `GET /` - forwards to the page, `concepts.html`
 - `GET /status` - the demo engine's status: providers, catalog, who serves each grade
-- `POST /scope` - `{bound}`: the claim review, unbound or bound to C-100
+- `POST /scope` - `{bound}`: the claim review, unbound or bound to Smith
 - `POST /artifacts` - `{query}`: the selecting agent
 - `POST /exceptions` - `{query}`: the shipment agent
 - `POST /admission` - `{entries}`: the ledger drill, at least one posting

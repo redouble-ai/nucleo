@@ -20,7 +20,7 @@ import ai.redouble.nucleo.harness.schema.*;
 // region claim
 public class CustomerFile implements CustomerScoped {
     @LLMRequired
-    @LLMDescription("The customer whose claim file to read, like C-100")
+    @LLMDescription("The customer whose claim file to read, like Smith")
     private String customerId;
     // endregion
 
