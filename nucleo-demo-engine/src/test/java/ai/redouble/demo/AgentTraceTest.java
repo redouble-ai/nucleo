@@ -121,6 +121,7 @@ class AgentTraceTest {
         assertEquals("workflow_complete", last.get("type").asText(), "and the stream ends right after it, from the bus, so nothing before it is lost");
         assertEquals("98 days.", last.get("answer").get("answer").asText());
         assertEquals("concise-answers", last.get("answer").get("skillsUsed").get(0).asText());
+        assertTrue(last.get("artifacts").isArray(), "a thinker's answer brings the artifacts it selected, here none");
         assertEquals(9, lines.size());
         assertTrue(trace.awaitEnd(Duration.ZERO), "the stream has ended");
         trace.fail(new IllegalStateException("late"));

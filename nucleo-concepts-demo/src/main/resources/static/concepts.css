@@ -3,6 +3,7 @@
 .columns h3 { margin: .5rem 0; }
 .calls { width: 100%; }
 .calls td { vertical-align: top; }
+.calls code { white-space: nowrap; }
 .calls td.depth1 { padding-left: 0; }
 .calls td.depth2 { padding-left: 1.5rem; }
 .calls td.depth3 { padding-left: 3rem; }

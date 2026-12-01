@@ -42,8 +42,8 @@ read is refused two agents below the binding.
 
 **Artifacts.** The selecting agent of [Data the model cannot alter](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md).
 The page sets what the model wrote beside what the caller received, the tool's own records,
-and marks every order number and date in the model's prose: kept when a record holds that
-value, changed when none does.
+and marks every order number and date in the model's prose: kept when the tool returned that
+value, changed when it never did.
 
 **Exceptions.** `ShipmentAgent`, the order agent of [Your first agent](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/agent/PACKAGE.md)
 with one more tool, `CarrierTrackingTool`, whose service is down. One question meets a

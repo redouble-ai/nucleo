@@ -70,7 +70,8 @@ function callTracker() {
       const job = jobs.get(j.id) || {id: j.id, parent: j.parent, name: j.name, tool: j.tool, own: j.own};
       jobs.set(j.id, job);
       if (j.parent != null && j.iteration != null) settleBefore(j.parent, j.iteration);
-      if (l.kind === 'completed' && l.turn) {
+      // a final turn's one call is the answer itself, which no job carries out
+      if (l.kind === 'completed' && l.turn && !l.turn.finalAnswer) {
         for (const decided of l.turn.toolCalls) {
           calls.push({parent: j.parent, iteration: j.iteration, name: decided.name, input: decided.input, job: null, refused: false});
         }
@@ -159,9 +160,17 @@ section('scope-form', () => Promise.all([runScope(false, $('scope-unbound')), ru
 
 // ---- 2. artifacts -------------------------------------------------------------------------
 
-/** The model's prose with every order number and date it wrote marked: kept when a record holds it, changed when none does. */
-function markProse(prose, records) {
-  const held = new Set(records.flatMap(r => Object.values(r).filter(v => typeof v === 'string')));
+/**
+ * The model's prose with every order number and date it wrote marked: kept when the tool
+ * returned that value, in any record, selected or not; changed when the tool never did.
+ */
+function markProse(prose, returned) {
+  const held = new Set();
+  const collect = value => {
+    if (typeof value === 'string') held.add(value);
+    else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+  };
+  collect(returned);
   return esc(prose).replace(/A-\d{4}|\d{4}-\d{2}-\d{2}/g, token => `<mark class="${held.has(token) ? 'kept' : 'changed'}">${token}</mark>`);
 }
 
@@ -173,10 +182,10 @@ section('artifacts-form', async data => {
     if (l.type === 'job' && l.kind === 'completed' && l.job.tool) toolResult = l.result;
     if (l.type === 'workflow_failed') out.innerHTML = `<div class="callout bad">${esc(l.message)}</div>`;
     if (l.type !== 'workflow_complete') return;
-    const records = l.answer.artifacts || [];
+    const records = l.artifacts;
     out.innerHTML = `<div class="twotext">
-        <div><div class="label">What the model wrote</div><p class="said">${markProse(l.answer.summary || '', records)}</p>
-          <p class="fine"><mark class="kept">kept</mark> a value a record holds · <mark class="changed">changed</mark> a value no record holds</p></div>
+        <div><div class="label">What the model wrote</div><p class="said">${markProse(l.answer.summary || '', [toolResult, records])}</p>
+          <p class="fine"><mark class="kept">kept</mark> a value the tool returned · <mark class="changed">changed</mark> a value the tool never returned</p></div>
         <div><div class="label">What the caller received: the tool's own records</div>
           <table><tr><th>reference</th><th>order</th><th>status</th><th>promised for</th><th>note</th></tr>
           ${records.map(r => `<tr><td><code>${esc(r.artifactRef || '')}</code></td><td>${esc(r.orderNumber)}</td><td>${esc(r.status)}</td><td>${esc(r.promisedFor)}</td><td>${esc(r.note)}</td></tr>`).join('')}</table></div>
@@ -281,10 +290,13 @@ section('benchmark-form', async data => {
       if (l.score != null) { row.score = l.score; row.reason = l.reason; }
     }
     if (l.type === 'workflow_complete') {
-      const means = [...l.report.summaries].sort((a, b) => (b.meanScore ?? -1) - (a.meanScore ?? -1) || (a.meanCost ?? 0) - (b.meanCost ?? 0));
+      // the judge's mean score (this race sets no scorer in code); a model with no score sorts last
+      const scoreOf = s => s.meanJudgeScore;
+      const means = [...l.report.summaries].sort((a, b) =>
+          (scoreOf(a) == null) - (scoreOf(b) == null) || (scoreOf(b) ?? 0) - (scoreOf(a) ?? 0) || (a.meanCost ?? 0) - (b.meanCost ?? 0));
       tail = `<div class="label">Per model, best score first, cheaper first among equals</div><div class="scroll"><table>
           <tr><th>model</th><th class="num">score</th><th class="num">cost</th><th class="num">wall time</th><th class="num">failed</th></tr>
-          ${means.map(s => `<tr><td>${esc(s.modelId)}${s.reference ? ' ' + badge('b-muted', 'reference') : ''}</td><td class="num">${s.meanScore?.toFixed(1) ?? ''}</td><td class="num">${money(s.meanCost, s.currency)}</td><td class="num">${s.meanWallMs != null ? (s.meanWallMs / 1000).toFixed(1) + ' s' : ''}</td><td class="num">${s.failed}</td></tr>`).join('')}
+          ${means.map(s => `<tr><td>${esc(s.modelId)}${s.reference ? ' ' + badge('b-muted', 'reference') : ''}</td><td class="num">${scoreOf(s)?.toFixed(1) ?? ''}</td><td class="num">${money(s.meanCost, s.currency)}</td><td class="num">${s.meanWallMs != null ? (s.meanWallMs / 1000).toFixed(1) + ' s' : ''}</td><td class="num">${s.failed}</td></tr>`).join('')}
         </table></div><div class="answer"><b>Reference answer</b> ${esc(l.answer.reply)}</div>`;
     }
     if (l.type === 'workflow_failed') tail = `<div class="callout bad">${esc(l.message)}</div>`;

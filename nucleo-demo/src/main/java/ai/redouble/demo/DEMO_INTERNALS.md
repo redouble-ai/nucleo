@@ -270,7 +270,9 @@ role the process runs under: whatever the AWS default chains resolve).
   model reads (`explainToLLM()`), and `correctable`. Every terminal
   line carries `measured`, the run's totals so far (`RunMeasure`: calls, tokens, latency,
   cost, the model that served, the wall time), summed the way the benchmark's rows are. The
-  last line is `workflow_complete` with the `DemoAnswer` (`answer`, `skillsUsed`) and the
+  last line is `workflow_complete` with the `DemoAnswer` (`answer`, `skillsUsed`), the
+  `artifacts` the answer selected (the tool's own objects, which the answer's JSON leaves
+  out since a model never writes them) and the
   totals, or `workflow_failed` with the message, written by the trace itself when the agent's
   own terminal event comes through the bus: the dispatcher publishes it before it settles
   the handle and the bus delivers in order, so every line of the run precedes the last one

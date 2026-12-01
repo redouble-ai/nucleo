@@ -277,11 +277,18 @@ public final class AgentTrace implements StreamedRun {
         return turn;
     }
 
-    /** The last line: the answer and the run's totals, then the stream closes. */
+    /**
+     * The last line: the answer and the run's totals, then the stream closes. A thinker's
+     * answer also brings the artifacts it selected, the tool's own objects from the registry,
+     * which its JSON leaves out on purpose since a model never writes them.
+     */
     private void complete(Object answer) {
         Map<String, Object> line = new LinkedHashMap<>();
         line.put("type", "workflow_complete");
         line.put("answer", answer);
+        if (answer instanceof ThinkerOutput<?> output) {
+            line.put("artifacts", output.getArtifacts());
+        }
         line.put("measured", totals);
         write(line);
         end();
