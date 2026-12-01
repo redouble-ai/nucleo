@@ -26,6 +26,7 @@ fails when the two differ.
 - [Data the model cannot alter](../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md)
 - [An agent that stays inside its case](../nucleo-examples/src/main/java/ai/redouble/examples/scope/PACKAGE.md)
 - [Overlapping scopes](../nucleo-examples/src/main/java/ai/redouble/examples/scopes/PACKAGE.md)
+- [A scope that holds across agents](../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md)
 - [A dollar cap on a workflow](../nucleo-examples/src/main/java/ai/redouble/examples/cap/PACKAGE.md)
 - [One decision](../nucleo-examples/src/main/java/ai/redouble/examples/decision/PACKAGE.md)
 - [Racing a grade](../nucleo-examples/src/main/java/ai/redouble/examples/benchmark/PACKAGE.md)
