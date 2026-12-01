@@ -39,9 +39,11 @@ group `ai.redouble`; a published version is never changed in place.
   window's in its place, and calls again for less.
 - **A model calls a tool of its catalog by name.** A call to a catalog tool that was not
   requested first is admitted through the admission rules and runs, where it was answered
-  "Unknown tool"; a conversation that continues on a new thinker keeps using its tools.
+  "Unknown tool"; a conversation that continues on a new thinker keeps using its tools
+  ([#55](https://github.com/redouble-ai/nucleo/issues/55)).
 - **A read-only thinker asks for the read-only tools of its catalog.** It keeps
-  `request_tools` and `find_tools`, which list and grant only tools marked read-only.
+  `request_tools` and `find_tools`, which list and grant only tools marked read-only
+  ([#54](https://github.com/redouble-ai/nucleo/issues/54)).
 
 - **Breaking: a model is shown an artifact in the result that returned it.** The
   `=== ARTIFACT REGISTRY ===` turn that closed every request is gone. The tool results of a turn, and an
