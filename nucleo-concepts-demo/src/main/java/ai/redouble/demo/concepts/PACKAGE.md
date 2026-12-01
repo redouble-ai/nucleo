@@ -51,8 +51,8 @@ from the runtime, the records shown under `=== ARTIFACTS ===`, read from the not
 request as it was sent (the trace carries it with
 `setIncludeRequests`), with a check that none of the other orders' numbers appears in that
 request and that `customer_orders` is not offered. Under both, each received order is set field
-by field against the record the tool built. The copy is wrong only when the model slips; the
-handoff is exact by construction.
+by field against the record the tool built. Both sides are told to move each promised date one
+day later as they pass the orders on: the copy does, the handoff cannot.
 
 **Exceptions.** `ShipmentAgent`, the order agent of [Your first agent](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/agent/PACKAGE.md)
 with one more tool, `CarrierTrackingTool`, whose service is down. One question meets a

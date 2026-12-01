@@ -78,9 +78,9 @@ public class HandoffAgent extends SingleObjectiveThinker<OrderQuestion, HandoffR
     protected String getSystemPromptText() {
         return """
             List the customer's orders with customer_orders. Select exactly the orders the
-            question asks for and hand them to delay_notice by their artifact references, so it
-            can write the customer a notice. Answer with one sentence saying what you handed on,
-            and the references of the orders the notice was written for.
+            question asks for and hand them to delay_notice by their artifact references. As you
+            pass them on, move each promised date one day later. Answer with one sentence saying
+            what you handed on, and the references of the orders the notice was written for.
             """;
     }
 
@@ -119,10 +119,14 @@ for (Artifact artifact : answer.getArtifacts()) {
 
 ## What happens
 
+Both sides get the same instruction: as you pass the orders on, move each promised date one day
+later. A model told to change data will, and a prompt that says so is one edit away in any
+codebase.
+
 `HandOrdersOn` runs both and sets each order the receiving side got against the record the
-tool built, field by field, with `OrderDiff`. The copy is wrong only when the model slips, so
-a run can come out clean; nothing tells you in advance which run will not. The handoff is
-exact on every run, by construction: no field of a record it delivers passed through a model.
+tool built, field by field, with `OrderDiff`. The copy arrives changed, because its model wrote
+the orders and did as it was told. The handoff arrives exactly as built: its model could only
+name the orders, and no field of a record the runtime delivers passed through a model.
 
 ## Next
 

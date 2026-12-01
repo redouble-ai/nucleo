@@ -236,19 +236,24 @@ function orderDiff(received, built) {
   return ORDER_FIELDS.filter(f => record[f] !== received[f]).map(f => ({field: f, built: record[f], received: received[f]}));
 }
 
-/** The orders a receiver got, each set field by field against what the tool built. */
-function diffTable(received, built) {
-  const rows = received.map(order => {
+/**
+ * The orders a receiver got, as JSON, one field to a line; a value that differs from the record
+ * the tool built is marked, with the built value on hover.
+ */
+function ordersJson(received, built) {
+  const objects = received.map(order => {
     const changed = orderDiff(order, built);
-    const cells = ORDER_FIELDS.map(f => {
+    const fields = ORDER_FIELDS.map(f => {
       const change = changed.find(c => c.field === f);
-      return change
-          ? `<td><mark class="changed">${esc(order[f])}</mark>${change.built != null ? `<div class="doc">built: ${esc(change.built)}</div>` : '<div class="doc">no order the tool built has this number</div>'}</td>`
-          : `<td>${esc(order[f])}</td>`;
-    }).join('');
-    return `<tr><td>${changed.length ? badge('b-bad', 'changed') : badge('b-ok', 'as built')}</td>${cells}</tr>`;
-  }).join('');
-  return `<table><tr><th></th><th>order</th><th>status</th><th>promised for</th><th>note</th></tr>${rows}</table>`;
+      const value = esc(JSON.stringify(order[f] ?? null));
+      const shown = change
+          ? `<mark class="changed" title="${change.built != null ? `built: ${esc(change.built)}` : 'no order the tool built has this number'}">${value}</mark>`
+          : value;
+      return `"${f}": ${shown}`;
+    });
+    return ` {${fields.join(',\n  ')}}`;
+  });
+  return `<pre class="json">[\n${objects.join(',\n')}\n]</pre>`;
 }
 
 async function runByCopy(question, target, done) {
@@ -318,12 +323,12 @@ section('artifacts-form', async data => {
   const lines = [];
   for (const [path, label] of [['copy', 'By copy'], ['handoff', 'By handoff']]) {
     const {built, received} = results[path];
-    const changed = received.filter(order => orderDiff(order, built).length).length;
-    lines.push(`<b>${label}:</b> ${changed} of ${received.length} orders changed.`);
+    const accurate = received.filter(order => !orderDiff(order, built).length).length;
+    lines.push(`<b>${label}:</b> ${accurate} of ${received.length} accurate.`);
   }
-  $('artifacts-diff').innerHTML = `<div class="answer">${lines.join('<br>')}</div>`
-      + `<div class="twotext"><div><div class="label">By copy vs the tool</div>${diffTable(results.copy.received, results.copy.built)}</div>`
-      + `<div><div class="label">By handoff vs the tool</div>${diffTable(results.handoff.received, results.handoff.built)}</div></div>`;
+  $('artifacts-diff').innerHTML = `<div class="twotext"><div><div class="label">The orders by copy received</div>${ordersJson(results.copy.received, results.copy.built)}</div>`
+      + `<div><div class="label">The orders by handoff received</div>${ordersJson(results.handoff.received, results.handoff.built)}</div></div>`
+      + `<div class="answer">${lines.join('<br>')}</div>`;
 });
 
 // ---- 3. exceptions ------------------------------------------------------------------------

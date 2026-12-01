@@ -14,8 +14,10 @@ label.grow textarea { width: 100%; font: inherit; padding: .5rem; border-radius:
 .said { line-height: 1.6; }
 .said mark.kept { background: rgba(40, 160, 80, .25); }
 .said mark.changed { background: rgba(220, 60, 60, .35); }
-.twotext { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.twotext { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; }
 .twotext pre { white-space: pre-wrap; margin: .25rem 0; }
+pre.json { font-size: .9rem; line-height: 1.45; padding: .5rem .75rem; border-radius: .4rem; background: rgba(128, 128, 128, .08); overflow-wrap: anywhere; }
+pre.json mark.changed { background: rgba(220, 60, 60, .35); color: inherit; border-radius: .2rem; }
 .board { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.2rem, 1fr)); gap: .3rem; margin: .75rem 0; }
 .cell { border-radius: .3rem; padding: .35rem 0; text-align: center; font-size: .8em; border: 1px solid rgba(128, 128, 128, .35); }
 .cell.queued { opacity: .5; }

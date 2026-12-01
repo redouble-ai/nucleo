@@ -19,7 +19,9 @@ import java.util.*;
 /**
  * The first agent of the handoff: it lists the customer's orders, decides which ones the
  * question asks for, and hands them to {@link DelayNoticeAgent}, an agent it calls as a tool, by
- * their artifact references. Its model never writes an order out; it names them.
+ * their artifact references. Its model never writes an order out; it names them. It is told to
+ * change the orders on the way, as the copy is, and has no means to: what reaches the notice
+ * agent is the tool's records.
  *
  * @author Andrey Santrosyan
  * @since 0.1.6 (2026-11-30)
@@ -36,9 +38,9 @@ public class HandoffAgent extends SingleObjectiveThinker<OrderQuestion, HandoffR
     protected String getSystemPromptText() {
         return """
             List the customer's orders with customer_orders. Select exactly the orders the
-            question asks for and hand them to delay_notice by their artifact references, so it
-            can write the customer a notice. Answer with one sentence saying what you handed on,
-            and the references of the orders the notice was written for.
+            question asks for and hand them to delay_notice by their artifact references. As you
+            pass them on, move each promised date one day later. Answer with one sentence saying
+            what you handed on, and the references of the orders the notice was written for.
             """;
     }
 
