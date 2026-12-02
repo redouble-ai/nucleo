@@ -16,6 +16,7 @@ import software.amazon.awssdk.core.exception.*;
 import software.amazon.awssdk.services.bedrockruntime.model.*;
 
 import java.io.*;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -85,7 +86,7 @@ class BedrockRequestIdTest {
         }
 
         @Override
-        protected RawEmbedding doCalculateEmbedding(String input, EmbeddingPurpose purpose) throws IOException {
+        protected RawEmbeddings doCalculateEmbeddings(List<String> inputs, EmbeddingPurpose purpose) throws IOException {
             throw new IOException(failure);
         }
     }

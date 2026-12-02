@@ -6,7 +6,10 @@
 
 package ai.redouble.nucleo.harness.llm;
 
+import ai.redouble.nucleo.harness.models.*;
+
 import java.io.*;
+import java.util.*;
 
 /**
  * An embeddings model behind one call: text in, a vector at the canonical width out, with
@@ -40,5 +43,27 @@ public interface EmbeddingsClient extends Client {
     /** The vector alone, for a caller that has no use for the accounting. The same call. */
     default float[] calculateEmbedding(String input, EmbeddingPurpose purpose) throws IOException, InterruptedException {
         return embed(input, purpose).getVector();
+    }
+
+    /**
+     * Embeds several texts in one call to the provider. The response carries one vector per
+     * text, in the order given, each canonical-dimension and L2-normalized, and what the
+     * provider billed for the call as a whole. The list is what one call carries and no
+     * more: {@link ModelSpec#embeddingCalls} cuts any number of texts into such lists, and a
+     * list past the model's {@code max_inputs_per_call} is refused before anything is sent.
+     * A client that embeds no lists refuses with {@link UnsupportedOperationException}.
+     *
+     * @param inputs the texts of one call, at least one
+     * @param purpose whether these are stored corpus items or live search probes
+     * @throws IOException if the API call fails
+     * @throws InterruptedException if interrupted while waiting
+     */
+    default EmbeddingsResponse embed(List<String> inputs, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " embeds one text per call");
+    }
+
+    /** The vectors alone, one per text and in the order given. The same call. */
+    default List<float[]> calculateEmbeddings(List<String> inputs, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+        return embed(inputs, purpose).getVectors();
     }
 }

@@ -49,24 +49,40 @@ public class OpenAISDKEmbeddingsClient extends AbstractEmbeddingsClient {
         return client;
     }
 
+    /** One text is a request of one text. */
     @Override
     protected RawEmbedding doCalculateEmbedding(String input, EmbeddingPurpose purpose) {
-        CreateEmbeddingResponse response = client().embeddings().create(EmbeddingCreateParams.builder()
-                .model(model.getWireModelId())
-                .input(input)
-                .dimensions(EmbeddingsClient.DIMENSIONS)
-                .build());
-        return new RawEmbedding(toVector(response), (int) response.usage().promptTokens());
+        RawEmbeddings raw = doCalculateEmbeddings(List.of(input), purpose);
+        return new RawEmbedding(raw.vectors().get(0), raw.inputTokens(), raw.headers());
     }
 
-    /** The first vector of the response as floats. Package-private so the mapping can be asserted without a transport. */
-    static float[] toVector(CreateEmbeddingResponse response) {
-        List<Float> values = response.data().get(0).embedding();
-        float[] vector = new float[values.size()];
-        for (int i = 0; i < vector.length; i++) {
-            vector[i] = values.get(i);
+    /** OpenAI's {@code input} takes an array of texts, so the texts of a call go in one request. */
+    @Override
+    protected RawEmbeddings doCalculateEmbeddings(List<String> inputs, EmbeddingPurpose purpose) {
+        CreateEmbeddingResponse response = client().embeddings().create(EmbeddingCreateParams.builder()
+                .model(model.getWireModelId())
+                .inputOfArrayOfStrings(inputs)
+                .dimensions(EmbeddingsClient.DIMENSIONS)
+                .build());
+        return new RawEmbeddings(toVectors(response), (int) response.usage().promptTokens(), null);
+    }
+
+    /**
+     * The vectors of the response as floats, each placed at the {@code index} its item
+     * states, which is the position of its text in the request. Package-private so the
+     * mapping can be asserted without a transport.
+     */
+    static List<float[]> toVectors(CreateEmbeddingResponse response) {
+        float[][] vectors = new float[response.data().size()][];
+        for (Embedding item : response.data()) {
+            List<Float> values = item.embedding();
+            float[] vector = new float[values.size()];
+            for (int i = 0; i < vector.length; i++) {
+                vector[i] = values.get(i);
+            }
+            vectors[(int) item.index()] = vector;
         }
-        return vector;
+        return Arrays.asList(vectors);
     }
 
     @Override

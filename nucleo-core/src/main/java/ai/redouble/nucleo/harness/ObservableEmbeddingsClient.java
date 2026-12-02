@@ -11,6 +11,7 @@ import ai.redouble.nucleo.harness.models.*;
 
 import java.io.*;
 import java.time.*;
+import java.util.*;
 
 /**
  * Wrapper for embeddings clients that records every call on the {@link JobContext}, the
@@ -31,11 +32,26 @@ class ObservableEmbeddingsClient implements EmbeddingsClient {
         this.jobContext = jobContext;
     }
 
+    /** One provider call of the delegate, whatever it carries. */
+    @FunctionalInterface
+    private interface Call {
+        EmbeddingsResponse send() throws IOException, InterruptedException;
+    }
+
     @Override
     public EmbeddingsResponse embed(String input, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+        return recorded(() -> delegate.embed(input, purpose), purpose);
+    }
+
+    @Override
+    public EmbeddingsResponse embed(List<String> inputs, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+        return recorded(() -> delegate.embed(inputs, purpose), purpose);
+    }
+
+    private EmbeddingsResponse recorded(Call call, EmbeddingPurpose purpose) throws IOException, InterruptedException {
         Instant startTime = Instant.now();
         try {
-            EmbeddingsResponse response = delegate.embed(input, purpose);
+            EmbeddingsResponse response = call.send();
             jobContext.addLlmResponse(response);
             return response;
         }

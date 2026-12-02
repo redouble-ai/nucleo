@@ -5,6 +5,11 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Any number of texts are embedded in as few provider calls as the model allows.**
+  `EmbedCall.forTexts(parent, texts, purpose)` returns one job per call to the embeddings
+  model, cut by what the catalog entry says one call carries (`max_inputs_per_call`,
+  `max_tokens_per_call`); an entry that states neither is sent one text per call, as before.
+
 - **A note the runtime adds to a user turn is a block of its own, `InfoBlock`.** It is
   stored under its own type, so an application that replays a stored conversation to a
   person no longer shows the note as a message that person sent. `ConversationContext.addInfo`

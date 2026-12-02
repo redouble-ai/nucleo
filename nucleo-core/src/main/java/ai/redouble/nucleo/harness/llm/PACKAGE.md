@@ -127,6 +127,20 @@ normalized, whatever the provider produces natively, so the columns that store t
 one size when the provider changes. Each call is recorded, costed and capped like a chat
 call.
 
+One call can carry several texts, where the provider's API takes them:
+
+```java
+EmbeddingsResponse response = client.embed(List.of("first", "second"), EmbeddingPurpose.DOCUMENT);
+List<float[]> vectors = response.getVectors();   // one per text, in the order given
+```
+
+The list is what one call carries: at most the `max_inputs_per_call` of the model's catalog
+entry, and one text on an entry that states none. A longer list is refused before anything
+is sent. The response is one record of one call, with what the provider billed for it as a
+whole. To embed any number of texts, use `EmbedCall.forTexts`, which cuts them into calls
+and gives each call its own job
+([Embedding texts as jobs](../../tools/embedding/PACKAGE.md)).
+
 A decision model answers typed questions about a state with a probability for each option,
 and writes no text ([What a decision model is](../../tools/deciding/PACKAGE.md)):
 

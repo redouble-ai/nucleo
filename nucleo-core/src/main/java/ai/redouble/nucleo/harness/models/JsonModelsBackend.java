@@ -681,6 +681,16 @@ public class JsonModelsBackend implements ModelsBackend {
         if (embeddingDimensions != null && embeddingDimensions <= 0) {
             throw new UncorrectableRuntimeLLMException("Model catalog entry has non-positive 'embedding_dimensions': " + source);
         }
+        if (spec.getMaxInputsPerCall() != null && spec.getMaxInputsPerCall() <= 0) {
+            throw new UncorrectableRuntimeLLMException("Model catalog entry has non-positive 'max_inputs_per_call': " + source);
+        }
+        if (spec.getMaxTokensPerCall() != null && spec.getMaxTokensPerCall() <= 0) {
+            throw new UncorrectableRuntimeLLMException("Model catalog entry has non-positive 'max_tokens_per_call': " + source);
+        }
+        if ((spec.getMaxInputsPerCall() != null || spec.getMaxTokensPerCall() != null) && !spec.isEmbeddings()) {
+            throw new UncorrectableRuntimeLLMException("Model catalog entry declares 'max_inputs_per_call' or"
+                    + " 'max_tokens_per_call', which only an embeddings entry declares: " + source);
+        }
         if (spec.getGrade() != null && !spec.getGrade().isRung()) {
             throw new UncorrectableRuntimeLLMException("Model catalog entry declares grade CEILING, which is a seat's word for"
                     + " the deployment's strongest rung, never a rung an entry can carry: " + source);

@@ -81,6 +81,12 @@ limits, and the same identity. An entry from the Anthropic library's shipped cat
   carry. An entry without it is a model that takes none: it caches by itself or not at all.
   What a client does with them is on the
   [Conversations](../conversation/PACKAGE.md) page.
+- `max_inputs_per_call` and `max_tokens_per_call`, on an embeddings entry, are the most
+  texts and the most input tokens one call to the model may carry, as the provider's API
+  documentation states them. An entry without `max_inputs_per_call` is sent one text per
+  call. `ModelSpec.embeddingCalls(texts)` cuts any number of texts into the lists that each
+  fill one call, closing a call at these two limits or at `tpm`, whichever comes first
+  ([Embedding texts as jobs](../../tools/embedding/PACKAGE.md)).
 - `top_effort` is the highest reasoning effort word the endpoint accepts, such as `xhigh` or
   `max`. A call at `Depth.ULTRA_THOROUGH` sends it. An entry without it sends `high` at that
   depth, the same word as `Depth.THOROUGH`. State only a word the provider documents for that

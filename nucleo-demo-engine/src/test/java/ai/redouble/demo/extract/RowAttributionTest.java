@@ -6,24 +6,22 @@
 
 package ai.redouble.demo.extract;
 
+import ai.redouble.demo.*;
 import ai.redouble.nucleo.harness.observability.*;
 import org.junit.jupiter.api.*;
-
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * A file's row names the model that read it and carries everything its calls cost: the
- * embeddings call that indexed the text adds to the row's tokens and cost and never names its
- * reader, so a file code read shows no model while a scan shows the vision model that read it.
+ * A file's row names the model that read it and carries what reading it cost. A call to the
+ * embeddings model indexes the texts of several files at once and belongs to no one row, so a
+ * file code read shows no model and no cost while a scan shows the vision model that read it.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-27)
  */
 class RowAttributionTest {
-    private static final String EMBEDDINGS = "embed-model";
-
     private static CostLedger.Call call(String jobId, String modelId, long inputTokens, double cost) {
         return call(jobId, modelId, inputTokens, cost, "USD");
     }
@@ -40,34 +38,33 @@ class RowAttributionTest {
     }
 
     @Test
-    void theEmbeddingAddsToTheRowsCostAndNeverNamesItsReader() {
+    void aRowCarriesItsReadingAndNoShareOfTheEmbeddingsCall() {
         Map<String, ExtractReport.FileOutcome> rows = new LinkedHashMap<>();
         rows.put("notes.md", row("notes.md", Tier.DETERMINISTIC));
         rows.put("scan.pdf", row("scan.pdf", Tier.VISION));
-        Map<String, String> jobsByPath = Map.of("embed-notes", "notes.md", "read-scan", "scan.pdf", "embed-scan", "scan.pdf");
+        Map<String, String> jobsByPath = Map.of("read-scan", "scan.pdf");
         ExtractDirectoryDoer.attribute(List.of(
-                call("embed-notes", EMBEDDINGS, 100, 0.00004),
                 call("read-scan", "vision-model", 2000, 0.003),
-                call("embed-scan", EMBEDDINGS, 50, 0.00002)), jobsByPath, rows, EMBEDDINGS);
+                call("embed", "embed-model", 150, 0.00006)), jobsByPath, rows);
         ExtractReport.FileOutcome code = rows.get("notes.md");
         assertNull(code.getModelId(), "code read the file: no model read it, whatever indexed its text");
-        assertEquals(100L, code.getInputTokens(), "the indexing's tokens are the row's");
-        assertEquals(0.00004, code.getCost(), 1e-12, "the indexing's cost is the row's");
+        assertNull(code.getInputTokens(), "the call that indexed both files is no one row's");
+        assertNull(code.getCost());
         ExtractReport.FileOutcome scan = rows.get("scan.pdf");
-        assertEquals("vision-model", scan.getModelId(), "the model that read the scan, not the one that indexed it");
+        assertEquals("vision-model", scan.getModelId(), "the model that read the scan");
         assertEquals("vision-model-served", scan.getServedModelId());
-        assertEquals(2050L, scan.getInputTokens());
-        assertEquals(0.00302, scan.getCost(), 1e-12);
+        assertEquals(2000L, scan.getInputTokens());
+        assertEquals(0.003, scan.getCost(), 1e-12);
     }
 
     @Test
     void aRowPricedInMoreThanOneCurrencyCarriesNoCostAndSaysSo() {
         Map<String, ExtractReport.FileOutcome> rows = new LinkedHashMap<>();
         rows.put("scan.pdf", row("scan.pdf", Tier.VISION));
-        Map<String, String> jobsByPath = Map.of("read-scan", "scan.pdf", "embed-scan", "scan.pdf");
+        Map<String, String> jobsByPath = Map.of("classify-scan", "scan.pdf", "read-scan", "scan.pdf");
         ExtractDirectoryDoer.attribute(List.of(
-                call("read-scan", "vision-model", 2000, 0.003, "USD"),
-                call("embed-scan", EMBEDDINGS, 50, 0.00002, "EUR")), jobsByPath, rows, EMBEDDINGS);
+                call("classify-scan", "small-model", 50, 0.00002, "EUR"),
+                call("read-scan", "vision-model", 2000, 0.003, "USD")), jobsByPath, rows);
         ExtractReport.FileOutcome scan = rows.get("scan.pdf");
         assertNull(scan.getCost(), "two currencies never sum: the row carries no cost");
         assertNotNull(scan.getNote());

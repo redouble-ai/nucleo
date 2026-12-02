@@ -65,8 +65,16 @@ public class BedrockCohereEmbeddingsClient extends AbstractEmbeddingsClient {
     /** The header on which Bedrock reports the input tokens it billed for an InvokeModel call. */
     static final String INPUT_TOKEN_COUNT_HEADER = "X-Amzn-Bedrock-Input-Token-Count";
 
+    /** One text is a request of one text. */
     @Override
     protected RawEmbedding doCalculateEmbedding(String input, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+        RawEmbeddings raw = doCalculateEmbeddings(List.of(input), purpose);
+        return new RawEmbedding(raw.vectors().get(0), raw.inputTokens(), raw.headers());
+    }
+
+    /** Cohere's request takes its texts as an array, so the texts of a call go in one request. */
+    @Override
+    protected RawEmbeddings doCalculateEmbeddings(List<String> inputs, EmbeddingPurpose purpose) throws IOException, InterruptedException {
         int outputDimension = model.getEmbeddingDimensions();
         String responseJson;
         Integer inputTokens;
@@ -75,7 +83,7 @@ public class BedrockCohereEmbeddingsClient extends AbstractEmbeddingsClient {
                     .modelId(model.getWireModelId())
                     .contentType("application/json")
                     .accept("application/json")
-                    .body(SdkBytes.fromUtf8String(buildRequestBody(input, purpose, outputDimension)))
+                    .body(SdkBytes.fromUtf8String(buildRequestBody(inputs, purpose, outputDimension)))
                     .build());
             responseJson = response.body().asUtf8String();
             inputTokens = response.sdkHttpResponse().firstMatchingHeader(INPUT_TOKEN_COUNT_HEADER).map(Integer::valueOf).orElse(null);
@@ -99,17 +107,22 @@ public class BedrockCohereEmbeddingsClient extends AbstractEmbeddingsClient {
             // cross the boundary as one, with the typed exception preserved in the chain
             throw new IOException(e);
         }
-        float[] vector = parseEmbedding(responseJson);
-        if (vector.length != outputDimension) {
-            throw new IOException("Cohere embed returned a " + vector.length + "-dim vector where "
-                    + outputDimension + " was requested for model '" + model.getId() + "'");
+        List<float[]> vectors = parseEmbeddings(responseJson);
+        for (float[] vector : vectors) {
+            if (vector.length != outputDimension) {
+                throw new IOException("Cohere embed returned a " + vector.length + "-dim vector where "
+                        + outputDimension + " was requested for model '" + model.getId() + "'");
+            }
         }
-        return new RawEmbedding(vector, inputTokens);
+        return new RawEmbeddings(vectors, inputTokens, null);
     }
 
-    static String buildRequestBody(String input, EmbeddingPurpose purpose, int outputDimension) {
+    static String buildRequestBody(List<String> inputs, EmbeddingPurpose purpose, int outputDimension) {
         ObjectNode body = NucleoJsonSerializer.createObjectNode();
-        body.putArray("texts").add(input);
+        ArrayNode texts = body.putArray("texts");
+        for (String input : inputs) {
+            texts.add(input);
+        }
         body.put("input_type", switch (purpose) {
             case DOCUMENT -> "search_document";
             case QUERY -> "search_query";
@@ -123,11 +136,12 @@ public class BedrockCohereEmbeddingsClient extends AbstractEmbeddingsClient {
     }
 
     /**
-     * Extracts the single requested vector from either documented response shape:
-     * {@code embeddings} as an array of vectors ({@code embeddings_floats}) or as an
-     * object keyed by embedding type ({@code embeddings_by_type}).
+     * Extracts the vectors, one per text of the request and in its order, from either
+     * documented response shape: {@code embeddings} as an array of vectors
+     * ({@code embeddings_floats}) or as an object keyed by embedding type
+     * ({@code embeddings_by_type}).
      */
-    static float[] parseEmbedding(String responseJson) throws IOException {
+    static List<float[]> parseEmbeddings(String responseJson) throws IOException {
         JsonNode resp = NucleoJsonSerializer.readTree(responseJson);
         JsonNode embeddings = resp.get("embeddings");
         JsonNode vectors = null;
@@ -143,10 +157,13 @@ public class BedrockCohereEmbeddingsClient extends AbstractEmbeddingsClient {
             throw new IOException("Unrecognized Cohere embed response shape: response_type="
                     + resp.path("response_type").asText("absent") + ", keys=" + keys);
         }
-        JsonNode vector = vectors.get(0);
-        float[] ret = new float[vector.size()];
-        for (int i = 0; i < vector.size(); i++) {
-            ret[i] = (float) vector.get(i).asDouble();
+        List<float[]> ret = new ArrayList<>();
+        for (JsonNode vector : vectors) {
+            float[] values = new float[vector.size()];
+            for (int i = 0; i < vector.size(); i++) {
+                values[i] = (float) vector.get(i).asDouble();
+            }
+            ret.add(values);
         }
         return ret;
     }

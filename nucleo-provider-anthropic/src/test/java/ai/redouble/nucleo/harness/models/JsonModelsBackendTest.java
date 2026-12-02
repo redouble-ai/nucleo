@@ -213,6 +213,39 @@ class JsonModelsBackendTest {
         assertTrue(ex.getMessage().contains("embedding_dimensions"));
     }
 
+    private static JsonModelsBackend catalogOf(String entry) {
+        return new JsonModelsBackend(List.of(new JsonModelsBackend.Layer("test", "{ \"models\": [" + entry + "] }", false)));
+    }
+
+    @Test
+    void anEmbeddingsEntryStatesWhatOneCallCarries() {
+        String entry = "{ \"id\": \"vectors\", \"identity\": \"vectors\", \"provider_key\": \"openai-embeddings\", \"wire_model_id\": \"vectors\","
+                + " \"max_context_tokens\": 8191, \"max_output_tokens\": 8191, \"tpm\": 1000000, \"rpm\": 100 }";
+        ModelSpec silent = catalogOf(entry).spec("vectors");
+        assertNull(silent.getMaxInputsPerCall(), "an entry that declares none is sent one text per call");
+        assertNull(silent.getMaxTokensPerCall());
+        ModelSpec stating = catalogOf(entry.replace("\"tpm\"", "\"max_inputs_per_call\": 2048, \"max_tokens_per_call\": 300000, \"tpm\"")).spec("vectors");
+        assertEquals(2048, stating.getMaxInputsPerCall());
+        assertEquals(300000, stating.getMaxTokensPerCall());
+    }
+
+    @Test
+    void aCallLimitThatIsNotPositiveOrSitsOnAnotherKindOfEntryIsRefused() {
+        String embeddings = "{ \"id\": \"vectors\", \"identity\": \"vectors\", \"provider_key\": \"openai-embeddings\", \"wire_model_id\": \"vectors\","
+                + " \"max_context_tokens\": 8191, \"max_output_tokens\": 8191, \"tpm\": 1000000, \"rpm\": 100 }";
+        UncorrectableRuntimeLLMException inputs = assertThrows(UncorrectableRuntimeLLMException.class,
+                () -> catalogOf(embeddings.replace("\"tpm\"", "\"max_inputs_per_call\": 0, \"tpm\"")));
+        assertTrue(inputs.getMessage().contains("max_inputs_per_call"), inputs.getMessage());
+        UncorrectableRuntimeLLMException tokens = assertThrows(UncorrectableRuntimeLLMException.class,
+                () -> catalogOf(embeddings.replace("\"tpm\"", "\"max_tokens_per_call\": -1, \"tpm\"")));
+        assertTrue(tokens.getMessage().contains("max_tokens_per_call"), tokens.getMessage());
+        String llm = "{ \"id\": \"x\", \"identity\": \"x\", \"grade\": \"SMALL\", \"provider_key\": \"openai\", \"wire_model_id\": \"x\","
+                + " \"max_context_tokens\": 1000, \"max_output_tokens\": 100, \"supports_vision\": false, \"thinking_mode\": \"NONE\","
+                + " \"max_inputs_per_call\": 96, \"tpm\": 5000, \"rpm\": 100 }";
+        UncorrectableRuntimeLLMException kind = assertThrows(UncorrectableRuntimeLLMException.class, () -> catalogOf(llm));
+        assertTrue(kind.getMessage().contains("only an embeddings entry"), kind.getMessage());
+    }
+
     @Test
     void misspelledLimitKeyFailsFast() {
         // models-bad.json spells tpm as "tokes_per_minute", leaving tpm at 0. Without

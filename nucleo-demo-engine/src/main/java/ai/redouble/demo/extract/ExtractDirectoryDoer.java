@@ -6,12 +6,14 @@
 
 package ai.redouble.demo.extract;
 
+import ai.redouble.demo.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.observability.*;
 import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.tools.*;
+import ai.redouble.nucleo.tools.embedding.*;
 import org.slf4j.*;
 import java.io.*;
 import java.nio.charset.*;
@@ -178,28 +180,42 @@ public class ExtractDirectoryDoer extends AbstractDoer<ExtractRequest, ExtractRe
         // last: every text into the index
         context.publish("Embedding " + extracted.size() + " texts", 75);
         nextStep();
-        List<Submitted> embeds = new ArrayList<>();
-        for (Map.Entry<String, Extraction> e : extracted.entrySet()) {
-            TextToEmbed toEmbed = new TextToEmbed();
-            toEmbed.setKey(e.getKey());
-            String text = e.getValue().getText();
-            toEmbed.setText(text.length() > FileIndex.INDEXED_CHARS ? text.substring(0, FileIndex.INDEXED_CHARS) : text);
-            toEmbed.setPurpose(EmbeddingPurpose.DOCUMENT);
-            EmbedTextTool tool = new EmbedTextTool(this);
-            tool.setInput(toEmbed);
-            embeds.add(submit(Path.of(e.getKey()), null, tool, jobsByPath));
+        List<String> paths = new ArrayList<>(extracted.keySet());
+        List<String> heads = new ArrayList<>();
+        for (String path : paths) {
+            String text = extracted.get(path).getText();
+            heads.add(text.length() > FileIndex.INDEXED_CHARS ? text.substring(0, FileIndex.INDEXED_CHARS) : text);
+        }
+        // as few calls to the embeddings model as its catalog entry allows, each a job of its own
+        List<EmbedCall> calls = EmbedCall.forTexts(this, heads, EmbeddingPurpose.DOCUMENT);
+        List<JobHandle<EmbedResult>> embeds = new ArrayList<>();
+        for (EmbedCall call : calls) {
+            call.setUpstreamRetries(DemoPolicy.UPSTREAM_RETRIES);
+            embeds.add(submitInCurrentStep(call));
         }
         int indexed = 0;
-        for (Submitted submitted : embeds) {
-            ExtractReport.FileOutcome row = rows.get(submitted.path());
+        for (int c = 0; c < calls.size(); c++) {
+            int first = calls.get(c).getInput().firstIndex();
+            int count = calls.get(c).getInput().texts().size();
             try {
-                Embedding embedding = (Embedding) submitted.handle().get();
-                // the whole text is kept: the vector is the head's, the text is what a later workflow reads
-                index.put(row.getPath(), extracted.get(submitted.path()).getText(), embedding);
-                indexed++;
+                EmbedResult result = embeds.get(c).get();
+                for (int i = 0; i < count; i++) {
+                    String path = paths.get(first + i);
+                    Embedding embedding = new Embedding();
+                    embedding.setKey(path);
+                    embedding.setModelId(result.modelId());
+                    embedding.setVector(result.vectors().get(i));
+                    // the whole text is kept: the vector is the head's, the text is what a later workflow reads
+                    index.put(rows.get(path).getPath(), extracted.get(path).getText(), embedding);
+                    indexed++;
+                }
             }
             catch (ExecutionException e) {
-                row.setNote(join(row.getNote(), "not indexed: " + reason(e.getCause())));
+                // one call carried these files' texts, so its failure is the failure of each of them
+                for (int i = 0; i < count; i++) {
+                    ExtractReport.FileOutcome row = rows.get(paths.get(first + i));
+                    row.setNote(join(row.getNote(), "not indexed: " + reason(e.getCause())));
+                }
             }
             catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -349,24 +365,22 @@ public class ExtractDirectoryDoer extends AbstractDoer<ExtractRequest, ExtractRe
     }
 
     /**
-     * Each call to the file it served, so a row carries what its own tiers cost. The row's model
-     * is the one that read the file: the embeddings call that indexed the text adds to the row's
-     * tokens and cost and never names its reader, so a file code read carries no model. Costs sum
-     * per currency and never across: a row priced in more than one currency carries no cost and a
-     * note saying so, and the run's totals hold the per-currency truth.
+     * Each call to the file it served, so a row carries what reading its file cost. The row's
+     * model is the one that read the file, so a file code read carries no model and no cost. A
+     * call to the embeddings model indexes the texts of several files at once and belongs to no
+     * one row: it is in the run's totals and under its model. Costs sum per currency and never
+     * across: a row priced in more than one currency carries no cost and a note saying so, and
+     * the run's totals hold the per-currency truth.
      */
-    static void attribute(List<CostLedger.Call> calls, Map<String, String> jobsByPath, Map<String, ExtractReport.FileOutcome> rows,
-                          String embeddingsModelId) {
+    static void attribute(List<CostLedger.Call> calls, Map<String, String> jobsByPath, Map<String, ExtractReport.FileOutcome> rows) {
         for (CostLedger.Call call : calls) {
             String path = jobsByPath.get(call.jobId());
             ExtractReport.FileOutcome row = path != null ? rows.get(path) : null;
             if (row == null) {
                 continue;
             }
-            if (embeddingsModelId == null || !embeddingsModelId.equals(call.modelId())) {
-                row.setModelId(call.modelId());
-                row.setServedModelId(call.servedModelId());
-            }
+            row.setModelId(call.modelId());
+            row.setServedModelId(call.servedModelId());
             row.setInputTokens((row.getInputTokens() != null ? row.getInputTokens() : 0) + call.inputTokens());
             row.setOutputTokens((row.getOutputTokens() != null ? row.getOutputTokens() : 0) + call.outputTokens());
             row.setLatencyMs((row.getLatencyMs() != null ? row.getLatencyMs() : 0) + call.latencyMs());
@@ -404,7 +418,7 @@ public class ExtractDirectoryDoer extends AbstractDoer<ExtractRequest, ExtractRe
         report.setByModel(run.getByModel());
         CostLedger.Workflow spend = ledger.workflow(context.getWorkflowId());
         if (spend != null) {
-            attribute(spend.getCalls(), jobsByPath, rows, index.getModelId());
+            attribute(spend.getCalls(), jobsByPath, rows);
         }
         for (ExtractReport.FileOutcome row : rows.values()) {
             if (row.getTier() == null) {

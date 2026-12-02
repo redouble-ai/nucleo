@@ -73,11 +73,31 @@ public class OpenAICompatibleEmbeddingsClient extends AbstractEmbeddingsClient {
         return endpoint;
     }
 
+    /** One text is a request of one text. */
     @Override
     protected RawEmbedding doCalculateEmbedding(String input, EmbeddingPurpose purpose) throws IOException {
+        RawEmbeddings raw = doCalculateEmbeddings(List.of(input), purpose);
+        return new RawEmbedding(raw.vectors().get(0), raw.inputTokens(), raw.headers());
+    }
+
+    /**
+     * The dialect's {@code input} is one string or an array of them, so the texts of a call
+     * go in one request. One text is sent as the string it always was: an endpoint that
+     * speaks the dialect in part may take nothing else.
+     */
+    @Override
+    protected RawEmbeddings doCalculateEmbeddings(List<String> inputs, EmbeddingPurpose purpose) throws IOException {
         ObjectNode body = NucleoJsonSerializer.createObjectNode();
         body.put("model", model.getWireModelId());
-        body.put("input", input);
+        if (inputs.size() == 1) {
+            body.put("input", inputs.get(0));
+        }
+        else {
+            ArrayNode input = body.putArray("input");
+            for (String text : inputs) {
+                input.add(text);
+            }
+        }
         body.put("dimensions", EmbeddingsClient.DIMENSIONS);
         HttpReply reply;
         try {
@@ -87,7 +107,7 @@ public class OpenAICompatibleEmbeddingsClient extends AbstractEmbeddingsClient {
             // The template classifies an IOException by walking its causes; the typed failure is the cause
             throw new IOException(OpenAIDialectFailures.describe(e, OpenAICompatibleClient.SERVICE_NAME, model.getId()), e);
         }
-        return new RawEmbedding(parseEmbedding(reply.body()), parseBilledInput(reply.body()), OpenAIDialectEndpoint.headersOf(reply));
+        return new RawEmbeddings(parseEmbeddings(reply.body()), parseBilledInput(reply.body()), OpenAIDialectEndpoint.headersOf(reply));
     }
 
     /** {@inheritDoc} The dialect's envelope: the request id and the {@code x-ratelimit-*} family, as its chat clients read them. */
@@ -97,16 +117,23 @@ public class OpenAICompatibleEmbeddingsClient extends AbstractEmbeddingsClient {
     }
 
     /**
-     * Reads the vector out of the dialect's embeddings response shape. Package-private so the
+     * Reads the vectors out of the dialect's embeddings response shape, each placed at the
+     * {@code index} its item states, which is the position of its text in the request; an
+     * item that states none takes the position it arrived in. Package-private so the
      * mapping can be asserted without a transport.
      */
-    static float[] parseEmbedding(String responseJson) throws IOException {
-        JsonNode embedding = NucleoJsonSerializer.readTree(responseJson).get("data").get(0).get("embedding");
-        float[] vector = new float[embedding.size()];
-        for (int i = 0; i < embedding.size(); i++) {
-            vector[i] = (float) embedding.get(i).asDouble();
+    static List<float[]> parseEmbeddings(String responseJson) throws IOException {
+        JsonNode data = NucleoJsonSerializer.readTree(responseJson).get("data");
+        float[][] vectors = new float[data.size()][];
+        for (int item = 0; item < data.size(); item++) {
+            JsonNode embedding = data.get(item).get("embedding");
+            float[] vector = new float[embedding.size()];
+            for (int i = 0; i < embedding.size(); i++) {
+                vector[i] = (float) embedding.get(i).asDouble();
+            }
+            vectors[data.get(item).hasNonNull("index") ? data.get(item).get("index").asInt() : item] = vector;
         }
-        return vector;
+        return Arrays.asList(vectors);
     }
 
     /**

@@ -53,6 +53,7 @@ travels between agents unaltered.
 - [Descriptions kept outside the code](../nucleo-core/src/main/java/ai/redouble/nucleo/harness/annotations/PACKAGE.md)
   - [Skills and skilljars](../nucleo-core/src/main/java/ai/redouble/nucleo/prompt/skill/PACKAGE.md)
 - [Built-in tools](../nucleo-core/src/main/java/ai/redouble/nucleo/tools/builtin/PACKAGE.md)
+- [Embedding texts as jobs](../nucleo-core/src/main/java/ai/redouble/nucleo/tools/embedding/PACKAGE.md)
 
 ## The process stays in charge
 

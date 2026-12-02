@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.harness.models;
 
 import ai.redouble.nucleo.harness.conversation.*;
+import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.observability.*;
 import ai.redouble.nucleo.harness.tokens.*;
@@ -198,6 +199,68 @@ public interface ModelSpec {
      * through a lossy expand/fold against the canonical width.
      */
     Integer getEmbeddingDimensions();
+
+    /**
+     * The most texts one call to this embeddings endpoint may carry, declared in the catalog
+     * ({@code max_inputs_per_call}); null on an entry that declares none, which is sent one
+     * text per call. A fact of the provider's API: Cohere Embed on Bedrock takes 96, OpenAI
+     * 2048.
+     */
+    default Integer getMaxInputsPerCall() {
+        return null;
+    }
+
+    /**
+     * The most input tokens one call to this embeddings endpoint may carry over all its
+     * texts, declared in the catalog ({@code max_tokens_per_call}); null on an entry whose
+     * provider states no such limit.
+     */
+    default Integer getMaxTokensPerCall() {
+        return null;
+    }
+
+    /**
+     * A list of texts as the lists that each fill one call to this embeddings endpoint, in
+     * the order given. A call closes at whichever limit it reaches first: the texts one call
+     * may carry ({@link #getMaxInputsPerCall()}, one when the entry declares none), the
+     * tokens one call may carry ({@link #getMaxTokensPerCall()}), and the tokens the
+     * endpoint admits per minute ({@link #getTpm()}), since a call that reserves more than a
+     * minute's allowance is never admitted. Tokens are counted by {@link #tokenCounter()}.
+     *
+     * @param texts the texts to embed, however many
+     * @return the texts of each call, every text in exactly one, in order
+     * @throws CorrectableRuntimeLLMException if one text alone exceeds what a call may carry
+     *         ({@link #getMaxContextTokens()}, the token limit of a call or the tokens per
+     *         minute), naming its position
+     */
+    default List<List<String>> embeddingCalls(List<String> texts) {
+        int maxInputs = getMaxInputsPerCall() != null ? getMaxInputsPerCall() : 1;
+        long maxTokens = Math.min(getTpm(), getMaxTokensPerCall() != null ? getMaxTokensPerCall() : Integer.MAX_VALUE);
+        long maxTextTokens = Math.min(maxTokens, getMaxContextTokens());
+        TokenCounter counter = tokenCounter();
+        List<List<String>> calls = new ArrayList<>();
+        List<String> call = new ArrayList<>();
+        long callTokens = 0;
+        for (int i = 0; i < texts.size(); i++) {
+            String text = texts.get(i);
+            int tokens = counter.countTokens(text);
+            if (tokens > maxTextTokens) {
+                throw new CorrectableRuntimeLLMException("Text " + i + " of " + texts.size() + " counts " + tokens
+                        + " tokens, more than the " + maxTextTokens + " one call to " + getId() + " may carry");
+            }
+            if (!call.isEmpty() && (call.size() == maxInputs || callTokens + tokens > maxTokens)) {
+                calls.add(call);
+                call = new ArrayList<>();
+                callTokens = 0;
+            }
+            call.add(text);
+            callTokens += tokens;
+        }
+        if (!call.isEmpty()) {
+            calls.add(call);
+        }
+        return calls;
+    }
 
     /**
      * Whether this spec may be served, and who said it may not: {@link ModelStatus#OPEN} is

@@ -12,6 +12,7 @@ import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.models.*;
 import org.junit.jupiter.api.*;
 
+import java.util.*;
 import java.util.function.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,6 +47,21 @@ class ObservableClientsTest {
             }
             EmbeddingsResponse response = new EmbeddingsResponse(model, purpose);
             response.setVector(new float[] {0.5f, 0.25f});
+            response.setSuccessful(true);
+            return response;
+        }
+
+        @Override
+        public EmbeddingsResponse embed(List<String> inputs, EmbeddingPurpose purpose) {
+            if (failure != null) {
+                throw failure;
+            }
+            EmbeddingsResponse response = new EmbeddingsResponse(model, purpose);
+            List<float[]> vectors = new ArrayList<>();
+            for (int i = 0; i < inputs.size(); i++) {
+                vectors.add(new float[] {0.5f, 0.25f});
+            }
+            response.setVectors(vectors);
             response.setSuccessful(true);
             return response;
         }
@@ -122,6 +138,27 @@ class ObservableClientsTest {
         assertEquals(TestModels.small().getId(), failed.getModel(), "the delegate's model, so the ledger can price the failed call");
         assertNotNull(failed.getStartTime());
         assertNotNull(failed.getEndTime());
+    }
+
+    @Test
+    void aCallThatCarriesSeveralTextsIsRecordedOnceWithAllItsVectors() throws Exception {
+        JobContext<String> context = context();
+        ObservableEmbeddingsClient client = new ObservableEmbeddingsClient(new ScriptedEmbeddingsClient(null), context);
+        EmbeddingsResponse response = client.embed(List.of("a", "b", "c"), EmbeddingPurpose.DOCUMENT);
+        assertEquals(3, response.getVectors().size());
+        assertEquals(1, context.getLlmResponses().size(), "one provider call, one record, however many texts it carried");
+        assertSame(response, context.getLlmResponses().get(0), "the delegate's own response object");
+    }
+
+    @Test
+    void aFailedCallOfSeveralTextsIsRecordedOnceAsUnsuccessful() {
+        JobContext<String> context = context();
+        IllegalStateException boom = new IllegalStateException("embeddings down");
+        ObservableEmbeddingsClient client = new ObservableEmbeddingsClient(new ScriptedEmbeddingsClient(boom), context);
+        assertSame(boom, assertThrows(IllegalStateException.class, () -> client.embed(List.of("a", "b"), EmbeddingPurpose.DOCUMENT)));
+        assertEquals(1, context.getLlmResponses().size());
+        assertFalse(context.getLlmResponses().get(0).isSuccessful());
+        assertEquals("embeddings down", context.getLlmResponses().get(0).getReasonForFailure());
     }
     private static final Identifiable ROOT = Job.workflow("observable-user", "observable-clients-test");
 

@@ -38,6 +38,8 @@ public abstract class AbstractModelSpec implements ModelSpec {
     private ThinkingMode thinkingMode = ThinkingMode.NONE;
     private Grade grade;
     private Integer embeddingDimensions;
+    private Integer maxInputsPerCall;
+    private Integer maxTokensPerCall;
     private ModelStatus status = ModelStatus.OPEN;
     private String note;
     private boolean unverified;
@@ -180,6 +182,16 @@ public abstract class AbstractModelSpec implements ModelSpec {
     public Integer getEmbeddingDimensions() {return embeddingDimensions;}
 
     public void setEmbeddingDimensions(Integer embeddingDimensions) {this.embeddingDimensions = embeddingDimensions;}
+
+    @Override
+    public Integer getMaxInputsPerCall() {return maxInputsPerCall;}
+
+    public void setMaxInputsPerCall(Integer maxInputsPerCall) {this.maxInputsPerCall = maxInputsPerCall;}
+
+    @Override
+    public Integer getMaxTokensPerCall() {return maxTokensPerCall;}
+
+    public void setMaxTokensPerCall(Integer maxTokensPerCall) {this.maxTokensPerCall = maxTokensPerCall;}
 
     @Override
     public ModelStatus getStatus() {return status;}

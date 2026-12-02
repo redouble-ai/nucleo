@@ -306,9 +306,9 @@ role the process runs under: whatever the AWS default chains resolve).
   `ExtractReport`: one row per file with its tier
   (`DETERMINISTIC`, `VISION`, `CLASSIFIER`, `SKIPPED`, `NEEDS_PERSON`, `REFUSED`, `FAILED`),
   chars, the model and what its calls cost, and a note; the spend per model; the caps; the
-  totals. A row's cost folds in the embedding of its text, priced like every call, while the
-  row's model stays the model that read the file - null when code read it - and never the
-  embeddings model; a row whose calls were priced in more than one currency carries a null
+  totals. A row's model and cost are those of reading the file, both null when code read it.
+  The texts are embedded several to a call (`EmbedCall.forTexts`), so an embeddings call
+  belongs to no one row: its cost is in the totals and under its model. A row whose calls were priced in more than one currency carries a null
   cost and says so in its note. Every file goes through the cheapest tier that reads it, in parallel under
   admission, and every text is embedded into the in-memory `FileIndex`. The caps are
   registered on the cost ledger, so the dispatcher refuses at admission every model call the

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.*;
 import software.amazon.awssdk.services.bedrockruntime.model.*;
 
 import java.io.*;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -46,39 +47,64 @@ class BedrockCohereEmbeddingsClientTest {
 
     @Test
     void requestBodyCarriesTheFullCohereContract() throws IOException {
-        JsonNode doc = NucleoJsonSerializer.readTree(BedrockCohereEmbeddingsClient.buildRequestBody("hello", EmbeddingPurpose.DOCUMENT, 1024));
+        JsonNode doc = NucleoJsonSerializer.readTree(BedrockCohereEmbeddingsClient.buildRequestBody(List.of("hello"), EmbeddingPurpose.DOCUMENT, 1024));
         assertEquals("search_document", doc.get("input_type").asText());
         assertEquals(1, doc.get("texts").size());
         assertEquals("hello", doc.get("texts").get(0).asText());
         assertEquals("float", doc.get("embedding_types").get(0).asText());
         assertEquals(1024, doc.get("output_dimension").asInt());
         assertEquals("NONE", doc.get("truncate").asText());
-        JsonNode query = NucleoJsonSerializer.readTree(BedrockCohereEmbeddingsClient.buildRequestBody("probe", EmbeddingPurpose.QUERY, 512));
+        JsonNode query = NucleoJsonSerializer.readTree(BedrockCohereEmbeddingsClient.buildRequestBody(List.of("probe"), EmbeddingPurpose.QUERY, 512));
         assertEquals("search_query", query.get("input_type").asText());
         assertEquals(512, query.get("output_dimension").asInt());
     }
 
     @Test
+    void theTextsOfACallGoInOneRequestInOrder() throws IOException {
+        JsonNode doc = NucleoJsonSerializer.readTree(BedrockCohereEmbeddingsClient.buildRequestBody(List.of("first", "second", "third"), EmbeddingPurpose.DOCUMENT, 1024));
+        assertEquals(3, doc.get("texts").size());
+        assertEquals("first", doc.get("texts").get(0).asText());
+        assertEquals("second", doc.get("texts").get(1).asText());
+        assertEquals("third", doc.get("texts").get(2).asText());
+    }
+
+    @Test
     void parsesTheFloatsResponseShape() throws IOException {
-        float[] v = BedrockCohereEmbeddingsClient.parseEmbedding(
+        List<float[]> v = BedrockCohereEmbeddingsClient.parseEmbeddings(
                 "{\"id\":\"x\",\"response_type\":\"embeddings_floats\",\"embeddings\":[[0.25,-0.5,1.0]]}");
-        assertArrayEquals(new float[]{0.25f, -0.5f, 1.0f}, v);
+        assertEquals(1, v.size());
+        assertArrayEquals(new float[]{0.25f, -0.5f, 1.0f}, v.get(0));
     }
 
     @Test
     void parsesTheByTypeResponseShape() throws IOException {
-        float[] v = BedrockCohereEmbeddingsClient.parseEmbedding(
+        List<float[]> v = BedrockCohereEmbeddingsClient.parseEmbeddings(
                 "{\"id\":\"x\",\"response_type\":\"embeddings_by_type\",\"embeddings\":{\"float\":[[0.125,0.75]]}}");
-        assertArrayEquals(new float[]{0.125f, 0.75f}, v);
+        assertEquals(1, v.size());
+        assertArrayEquals(new float[]{0.125f, 0.75f}, v.get(0));
+    }
+
+    @Test
+    void parsesOneVectorPerTextInTheOrderOfTheResponse() throws IOException {
+        List<float[]> floats = BedrockCohereEmbeddingsClient.parseEmbeddings(
+                "{\"response_type\":\"embeddings_floats\",\"embeddings\":[[1.0,0.0],[0.0,1.0],[0.5,0.5]]}");
+        assertEquals(3, floats.size());
+        assertArrayEquals(new float[]{1.0f, 0.0f}, floats.get(0));
+        assertArrayEquals(new float[]{0.0f, 1.0f}, floats.get(1));
+        assertArrayEquals(new float[]{0.5f, 0.5f}, floats.get(2));
+        List<float[]> byType = BedrockCohereEmbeddingsClient.parseEmbeddings(
+                "{\"response_type\":\"embeddings_by_type\",\"embeddings\":{\"float\":[[1.0,0.0],[0.0,1.0]]}}");
+        assertEquals(2, byType.size());
+        assertArrayEquals(new float[]{0.0f, 1.0f}, byType.get(1));
     }
 
     @Test
     void unrecognizedShapeFailsNamingTheReceivedResponseType() {
-        IOException e = assertThrows(IOException.class, () -> BedrockCohereEmbeddingsClient.parseEmbedding(
+        IOException e = assertThrows(IOException.class, () -> BedrockCohereEmbeddingsClient.parseEmbeddings(
                 "{\"response_type\":\"embeddings_by_type\",\"embeddings\":{\"int8\":[[1,2]]}}"));
         assertTrue(e.getMessage().contains("embeddings_by_type"), e.getMessage());
-        assertThrows(IOException.class, () -> BedrockCohereEmbeddingsClient.parseEmbedding("{\"embeddings\":[]}"));
-        assertThrows(IOException.class, () -> BedrockCohereEmbeddingsClient.parseEmbedding("{\"id\":\"x\"}"));
+        assertThrows(IOException.class, () -> BedrockCohereEmbeddingsClient.parseEmbeddings("{\"embeddings\":[]}"));
+        assertThrows(IOException.class, () -> BedrockCohereEmbeddingsClient.parseEmbeddings("{\"id\":\"x\"}"));
     }
 
     @Test

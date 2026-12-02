@@ -759,7 +759,10 @@ fetching a web page. Tools on an MCP server join a palette the same way as a cla
 ([Calling MCP servers](../mcp/PACKAGE.md)). A question for a decision model - which team, is this
 urgent, how severe, are these two the same - is one job, `DecisionCall`: a `DecisionRequest`
 in, the answers with their probabilities out, on the deployment's decision model. It is never
-in a palette ([What a decision model is](deciding/PACKAGE.md)).
+in a palette ([What a decision model is](deciding/PACKAGE.md)). Texts are embedded by
+`EmbedCall`: `EmbedCall.forTexts` turns any number of texts into the jobs that embed them,
+one per call to the embeddings model
+([Embedding texts as jobs](embedding/PACKAGE.md)).
 
 ## How it works inside
 

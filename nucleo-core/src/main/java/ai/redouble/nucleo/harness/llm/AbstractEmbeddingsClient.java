@@ -45,22 +45,48 @@ public abstract class AbstractEmbeddingsClient extends AbstractRateLimitedClient
     }
 
     /**
-     * Embeds with rate limiting. Template method that handles rate limiting, records the
-     * call on the response and delegates the wire call to the implementation.
+     * What one provider call that carried several texts returned: one vector per text, in
+     * the order of the texts and at the provider's native width, the input tokens the
+     * provider says it billed for the call as a whole, null where the provider reports
+     * none, and the response headers as {@link RawEmbedding} holds them.
+     */
+    public record RawEmbeddings(List<float[]> vectors, Integer inputTokens, Map<String, String> headers) {
+    }
+
+    /** One text is a call of one text: the same template, the same accounting. */
+    @Override
+    public final EmbeddingsResponse embed(String input, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+        return embed(List.of(input), purpose);
+    }
+
+    /**
+     * Embeds the texts in one provider call, with rate limiting. Template method that
+     * handles rate limiting, records the call on the response and delegates the wire call
+     * to the implementation. A list longer than the model's {@code max_inputs_per_call}
+     * (one text, on an entry that declares none) is refused before anything is sent.
      *
-     * @param input the text to embed
-     * @param purpose whether this is a stored corpus item or a live search probe
+     * @param inputs the texts of the call, at least one
+     * @param purpose whether these are stored corpus items or live search probes
      * @throws IOException if API call fails
      * @throws InterruptedException if interrupted while waiting
      */
     @Override
-    public final EmbeddingsResponse embed(String input, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+    public final EmbeddingsResponse embed(List<String> inputs, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+        if (inputs.isEmpty()) {
+            throw new UncorrectableRuntimeLLMException("An embeddings call carries at least one text");
+        }
+        int maxInputs = model.getMaxInputsPerCall() != null ? model.getMaxInputsPerCall() : 1;
+        if (inputs.size() > maxInputs) {
+            throw new UncorrectableRuntimeLLMException("One call to " + model.getId() + " carries at most " + maxInputs
+                    + (maxInputs == 1 ? " text" : " texts") + " and was given " + inputs.size()
+                    + "; ModelSpec.embeddingCalls cuts a list into the lists one call carries");
+        }
         EmbeddingsResponse response = new EmbeddingsResponse(model, purpose);
-        RawEmbedding raw;
+        RawEmbeddings raw;
         try {
             raw = executeWithRateLimit(() -> {
                 try {
-                    return doCalculateEmbedding(input, purpose);
+                    return doCalculateEmbeddings(inputs, purpose);
                 } catch (IOException | InterruptedException e) {
                     if (e instanceof IOException && isQuotaError(e)) {
                         throw quotaExhausted(e);
@@ -118,8 +144,16 @@ public abstract class AbstractEmbeddingsClient extends AbstractRateLimitedClient
         // A spec that pins its native output dimension is coerced to that width, so a
         // native-width vector is normalized in place rather than round-tripped through
         // a lossy expand/fold against the framework canonical dimension.
-        Integer specDimensions = model != null ? model.getEmbeddingDimensions() : null;
-        response.setVector(DimensionAdapter.coerce(raw.vector(), specDimensions != null ? specDimensions : EmbeddingsClient.DIMENSIONS));
+        if (raw.vectors().size() != inputs.size()) {
+            throw new IOException(model.getId() + " returned " + raw.vectors().size() + " vectors for " + inputs.size() + " texts");
+        }
+        Integer specDimensions = model.getEmbeddingDimensions();
+        int dimensions = specDimensions != null ? specDimensions : EmbeddingsClient.DIMENSIONS;
+        List<float[]> vectors = new ArrayList<>();
+        for (float[] vector : raw.vectors()) {
+            vectors.add(DimensionAdapter.coerce(vector, dimensions));
+        }
+        response.setVectors(vectors);
         // an embedding generates nothing: input as the provider reported it, output zero, no cache;
         // a provider that reported no count gives the response no ledger, as a chat client does
         if (raw.inputTokens() != null) {
@@ -159,6 +193,28 @@ public abstract class AbstractEmbeddingsClient extends AbstractRateLimitedClient
      * @throws InterruptedException if interrupted
      */
     protected abstract RawEmbedding doCalculateEmbedding(String input, EmbeddingPurpose purpose) throws IOException, InterruptedException;
+
+    /**
+     * The wire call for the texts of one call. A client whose provider takes several texts
+     * in one request overrides this and sends them together, returning the vectors in the
+     * order of the texts. As written here it serves a provider that takes one text per
+     * request: one text goes through {@link #doCalculateEmbedding}, and more than one is
+     * refused, which the template never asks of a model whose entry declares no
+     * {@code max_inputs_per_call}.
+     *
+     * @param inputs the texts of the call, at least one
+     * @param purpose whether these are stored corpus items or live search probes
+     * @return the raw provider vectors and the billed input tokens of the call
+     * @throws IOException if API call fails
+     * @throws InterruptedException if interrupted
+     */
+    protected RawEmbeddings doCalculateEmbeddings(List<String> inputs, EmbeddingPurpose purpose) throws IOException, InterruptedException {
+        if (inputs.size() != 1) {
+            throw new UnsupportedOperationException(getClass().getSimpleName() + " sends one text per call and was given " + inputs.size());
+        }
+        RawEmbedding raw = doCalculateEmbedding(inputs.get(0), purpose);
+        return new RawEmbeddings(List.of(raw.vector()), raw.inputTokens(), raw.headers());
+    }
 
     /**
      * Checks if the given exception represents a rate limit error (HTTP 429).

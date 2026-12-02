@@ -44,15 +44,22 @@ public class AzureOpenAIEmbeddingsClient extends AbstractEmbeddingsClient {
                 "https://" + AzureFoundryOpenAIClient.resourceHost(host), Secrets.configured().require(OpenAIProvider.SECRET_ID).secret());
     }
 
+    /** One text is a request of one text. */
     @Override
     protected RawEmbedding doCalculateEmbedding(String input, EmbeddingPurpose purpose) throws IOException {
-        // Delegate to the OpenAI client's protected doCalculateEmbedding, never its
-        // public calculateEmbedding: dimension coercion and rate limiting run in the
-        // final template method on this Azure instance, so routing through the public
-        // path would coerce and rate-limit twice.
+        RawEmbeddings raw = doCalculateEmbeddings(List.of(input), purpose);
+        return new RawEmbedding(raw.vectors().get(0), raw.inputTokens(), raw.headers());
+    }
+
+    @Override
+    protected RawEmbeddings doCalculateEmbeddings(List<String> inputs, EmbeddingPurpose purpose) throws IOException {
+        // Delegate to the OpenAI client's protected doCalculateEmbeddings, never its
+        // public embed: dimension coercion and rate limiting run in the final template
+        // method on this Azure instance, so routing through the public path would coerce
+        // and rate-limit twice.
         OpenAICompatibleEmbeddingsClient delegate = new OpenAICompatibleEmbeddingsClient(endpoint,
                 "/openai/deployments/text-embedding-3-small/embeddings?api-version=2023-05-15", getModel());
-        return delegate.doCalculateEmbedding(input, purpose);
+        return delegate.doCalculateEmbeddings(inputs, purpose);
     }
 
     /** {@inheritDoc} Azure answers with the dialect's envelope: the request id and the {@code x-ratelimit-*} family. */
