@@ -5,6 +5,15 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A refusal never repeats the model's own wrong argument back to it.** The model reads what
+  was refused and why; the value it sent, the identifier that names nothing, the scope a call
+  claimed, goes to the log
+  ([#58](https://github.com/redouble-ai/nucleo/issues/58)).
+
+- **A concepts demo shows scope, artifacts, exceptions, admission and the benchmark running**
+  on one page, on the models your own credentials reach: `nucleo-concepts-demo`, port 8081
+  ([#59](https://github.com/redouble-ai/nucleo/issues/59)).
+
 - **The artifacts shown after a tool's result or an object in a turn are a note.** They are
   kept in the turn as an `InfoBlock` with no text for a person, so an application that
   replays a stored conversation no longer shows them as a message the person sent. The model
