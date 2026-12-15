@@ -32,6 +32,9 @@ and every other section ends in the runtime's message naming what to provide.
 
 ## The sections
 
+Each section opens with one line and a fold, "What this shows", that says in a paragraph what
+its run demonstrates.
+
 **Scope.** The reply to customer Smith's email, from [A scope that holds across agents](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md),
 written twice side by side as customer support, who may read every customer's orders: unbound,
 and bound to customer Smith. The email mentions Smith's friend Jones and asks about "the latest

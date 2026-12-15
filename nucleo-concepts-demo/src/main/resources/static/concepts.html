@@ -25,6 +25,9 @@
 <section id="scope">
   <h2><span class="n">1</span> Scope</h2>
   <p class="lead">Support may read every customer's orders. Smith writes in.</p>
+  <details class="explain"><summary>What this shows</summary>
+    <p>Support may read every customer's orders, so every lookup passes authorization. Smith's email mentions his friend Jones, and the order search is told to find "the latest order" without saying whose. Unbound, it reads Jones's orders and the reply quotes Jones's order. Bound to Smith, Nucleo refuses the Jones lookup two agents down, in its own words, and the reply gives Smith's order. The prompt is naive on purpose: the binding is code and holds whatever the prompt says.</p>
+  </details>
   <form id="scope-form">
     <label class="grow">Email from Smith<textarea name="email" rows="3" required>Hi, John Smith here. My friend Bob Jones shops with you too. What is happening with the latest order?</textarea></label>
     <button>Answer</button>
@@ -38,6 +41,9 @@
 <section id="artifacts">
   <h2><span class="n">2</span> Artifacts</h2>
   <p class="lead">Both sides are told: move each date a day later.</p>
+  <details class="explain"><summary>What this shows</summary>
+    <p>Two delayed orders are passed from one step to the next, and both sides are told to move each promised date a day later on the way. By copy, a model writes the orders out itself, so it can obey and the dates change. By handoff, the first model can only name the orders by reference, and the runtime delivers the records as the tool built them: they arrive accurate, and the next agent never holds the tool that fetched them.</p>
+  </details>
   <form id="artifacts-form">
     <label class="grow">Question<input name="query" value="Which orders of customer C-400 are delayed?" required></label>
     <button>Pass on</button>
@@ -52,6 +58,9 @@
 <section id="exceptions">
   <h2><span class="n">3</span> Exceptions</h2>
   <p class="lead">A bad number, a missing order, a service down.</p>
+  <details class="explain"><summary>What this shows</summary>
+    <p>One question hits a malformed order number, an order that does not exist and a tracking service that is down. For each failed call the page shows what went to the log beside what the model read, and whether it was told it may fix the call. The model turns 1002 into A-1002 by itself; the broken service reaches it as a plain system error, its host and account only in the log.</p>
+  </details>
   <form id="exceptions-form">
     <label class="grow">Question<input name="query" value="Where is order 1002, and A-9999? When does A-1002 arrive?" required></label>
     <button>Ask</button>
@@ -62,6 +71,9 @@
 <section id="admission">
   <h2><span class="n">4</span> Admission</h2>
   <p class="lead">Each posting needs a connection and a rate slot. 4 connections, 5 a second.</p>
+  <details class="explain"><summary>What this shows</summary>
+    <p>Each posting needs a database connection and a slot of a rate limit, the way a model call needs a connection and the model's tokens per minute. Admission grants both at once or neither, so a posting that waits for the rate holds no connection. Watch the waiting cells: none of them holds a connection, nothing is retried, and the pool keeps working.</p>
+  </details>
   <form id="admission-form">
     <label>Postings<input name="entries" type="number" min="1" value="40" required></label>
     <button>Submit all</button>
@@ -72,6 +84,9 @@
 <section id="benchmark">
   <h2><span class="n">5</span> Benchmark</h2>
   <p class="lead">One agent, every model, judged blind.</p>
+  <details class="explain"><summary>What this shows</summary>
+    <p>The same order agent answers the same question on every model this account can call. The strongest model runs it first as the reference and then judges every other answer against it, blind. Rows sort by score as verdicts land, cost and score coloured from green to red. The line under the table is the point: models with the same top score can differ in cost many times over.</p>
+  </details>
   <details id="benchmark-models" class="models" hidden><summary></summary><div></div></details>
   <form id="benchmark-form">
     <label class="grow">Question<input name="query" value="Where are my orders A-1002 and A-1005?" required></label>

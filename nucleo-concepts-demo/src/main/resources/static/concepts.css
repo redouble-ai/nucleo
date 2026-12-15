@@ -17,6 +17,9 @@ label.grow textarea { width: 100%; font: inherit; padding: .5rem; border-radius:
 .twotext { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; }
 .twotext pre { white-space: pre-wrap; margin: .25rem 0; }
 pre.json { font-size: .9rem; line-height: 1.45; padding: .5rem .75rem; border-radius: .4rem; background: rgba(128, 128, 128, .08); overflow-wrap: anywhere; }
+details.explain { margin: .25rem 0 .75rem; }
+details.explain summary { cursor: pointer; }
+details.explain p { margin: .5rem 0 0; max-width: 60rem; line-height: 1.5; }
 details.models { margin: .25rem 0 .75rem; }
 details.models summary { cursor: pointer; }
 details.models .grade { margin: .3rem 0; line-height: 1.8; }
