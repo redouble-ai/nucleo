@@ -522,8 +522,8 @@ public class PojoResponseHandler<T > implements ResponseHandler<T> {
             return jsonProp.value();
         }
 
-        // Auto-convert to snake_case - this is the preferred default behavior
-        return toSnakeCase(field.getName());
+        // the name the framework mapper reads the field under, so a value sent as the schema shows reaches the field
+        return NucleoJsonSerializer.serializedName(field.getName());
     }
 
     /**
@@ -647,27 +647,6 @@ public class PojoResponseHandler<T > implements ResponseHandler<T> {
             }
         }
         return "";
-    }
-
-    /**
-     * Converts camelCase field names to snake_case for JSON properties.
-     * This is the DEFAULT behavior - no annotation needed for this conversion.
-     * Examples: "relevanceScore" -> "relevance_score", "documentType" -> "document_type"
-     */
-    private static String toSnakeCase(String camelCase) {
-        if (camelCase == null || camelCase.isEmpty()) {
-            return camelCase;
-        }
-
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < camelCase.length(); i++) {
-            char c = camelCase.charAt(i);
-            if (Character.isUpperCase(c) && i > 0) {
-                result.append('_');
-            }
-            result.append(Character.toLowerCase(c));
-        }
-        return result.toString();
     }
 
     /**

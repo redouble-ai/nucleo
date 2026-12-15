@@ -44,8 +44,10 @@ you want:
   blank goes back to the model to be completed. An empty list is accepted: it means there
   were none.
 
-Field names reach the model in snake_case, `ordersLookedUp` as `orders_looked_up`. A field
-marked `@JsonIgnore` is not shown to the model at all.
+Field names reach the model in snake_case, `ordersLookedUp` as `orders_looked_up`, spelled
+as the call is read back, so a value the model sends under the name it was shown always
+reaches the field. Two capitals in a row stay one word: `eventAId` is `event_aid` and
+`sourceURL` is `source_url`. A field marked `@JsonIgnore` is not shown to the model at all.
 
 A deployment can reword a description without touching the class: see
 [Descriptions kept outside the code](../annotations/PACKAGE.md).

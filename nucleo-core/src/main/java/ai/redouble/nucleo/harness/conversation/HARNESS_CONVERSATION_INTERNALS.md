@@ -218,8 +218,9 @@ Becomes:
 }
 ```
 
-Property names are the fields' names in snake_case, unless a `@JsonProperty` names the
-field otherwise; a `@JsonIgnore` field is left out.
+Property names are the fields' names as the framework mapper reads them
+(`NucleoJsonSerializer.serializedName`), unless a `@JsonProperty` names the field otherwise;
+a `@JsonIgnore` field is left out.
 
 An enum-typed field publishes `"type": "string"` with an `enum` array of the constants in
 the form the serializer reads back (a collection of enums constrains its `items` the same

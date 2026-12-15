@@ -17,8 +17,8 @@ itself: the artifact your code receives stays the one the tool produced.
 
 ## `get_artifact_field`: one field in full
 
-The model names an artifact by its reference and a field by its name, in snake_case or
-camelCase as it prefers; fields the artifact inherits count too. The tool returns the field's
+The model names an artifact by its reference and a field by its name, in snake_case as the
+artifact was shown to it or in camelCase as it prefers; fields the artifact inherits count too. The tool returns the field's
 content, its full length, and whether more remains. The content is the whole value in the
 form the model was shown a summary of: a text as it is, and any other value, a list or a map
 or an object, as its JSON, with an artifact inside it as its reference. A value inside a

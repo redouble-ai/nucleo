@@ -96,5 +96,5 @@ over.
 | `ReadRowsInput` | Input: list, optional fromRow and howMany |
 | `ReadRowsOutput` | Output: rowsInList, fromRow, the rows |
 | `ModelFacingFields` | One artifact as the read and search tools see it: the serialized form, addressed by path |
-| `ReflectiveFields` | Shared field lookup for LLM-supplied names: snake_case/camelCase resolution up the class hierarchy (`find`), and the addressable field-name surface (`fieldNames`) |
+| `ReflectiveFields` | Shared field lookup for LLM-supplied names: resolution of a Java name or a serialized name up the class hierarchy (`find`), and the addressable field-name surface (`fieldNames`) |
 | `KeyedRecord` | An artifact whose filterable fields are a dynamic name->value set rather than static Java fields - the bridge for record-shaped artifacts whose columns are decided at run time, so a list-processing predicate can address a data-defined field by the name the caller asked for |

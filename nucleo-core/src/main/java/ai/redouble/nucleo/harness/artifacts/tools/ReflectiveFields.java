@@ -6,6 +6,8 @@
 
 package ai.redouble.nucleo.harness.artifacts.tools;
 
+import ai.redouble.nucleo.harness.schema.*;
+
 import java.lang.reflect.*;
 
 /**
@@ -20,16 +22,17 @@ public final class ReflectiveFields {
     }
 
     /**
-     * Finds the named field on the class or any superclass, accepting either
-     * snake_case or camelCase. The returned field is accessible.
+     * Finds the named field on the class or any superclass, by its Java name
+     * or by the name the framework mapper serializes it under, so the name an
+     * artifact shows a model always resolves. The returned field is accessible.
      *
      * @return the field, or null if no such field exists
      */
     public static Field find(Class<?> clazz, String fieldName) {
-        String camelCase = toCamelCase(fieldName);
+        String serialized = NucleoJsonSerializer.serializedName(fieldName);
         while (clazz != null && clazz != Object.class) {
             for (Field field : clazz.getDeclaredFields()) {
-                if (field.getName().equals(camelCase) || field.getName().equals(fieldName)) {
+                if (field.getName().equals(fieldName) || NucleoJsonSerializer.serializedName(field.getName()).equals(serialized)) {
                     field.setAccessible(true);
                     return field;
                 }
