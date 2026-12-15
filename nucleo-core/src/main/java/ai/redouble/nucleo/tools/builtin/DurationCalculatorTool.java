@@ -90,7 +90,8 @@ public class DurationCalculatorTool extends AbstractTool<DurationCalculatorInput
             return LocalDateTime.parse(value, DATE_TIME_FORMAT);
         }
         catch (DateTimeParseException e) {
-            throw new InvalidInputException(param, value, "must be a yyyy-MM-dd HH:mm date-time: " + e.getMessage());
+            // the parser's message quotes the model's text: it reaches the log as the cause, never the model
+            throw new InvalidInputException(param, value, "must be a yyyy-MM-dd HH:mm date-time", e);
         }
     }
 }

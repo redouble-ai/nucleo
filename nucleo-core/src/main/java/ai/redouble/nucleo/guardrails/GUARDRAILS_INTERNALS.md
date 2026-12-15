@@ -85,8 +85,10 @@ workflow root. `GuardedExecution` declares no guardrails of any kind by default.
   `matches` guards
   its own cast with `instanceof` and skips itself for a candidate that does not
   reach its depth, so either side of a related pair judges correctly. An axis
-  overrides `pass` only for genuinely non-equality semantics. The refusal reads
-  `Scope mismatch: this flow is bound to <binding> but the input names <claim>`. A
+  overrides `pass` only for genuinely non-equality semantics. The refusal's log message is
+  `Scope mismatch: this flow is bound to <binding> but the input names <claim>`; the model
+  reads `Scope mismatch: this flow is bound to <binding>, and the input names another`, never
+  the claim it wrote. A
   single scope's `pass` sees a composite candidate as an unrelated type; it is
   `ScopeGuard.passAll` that flattens a composite so each axis meets the members that
   recognize it (`ScopeValueTest`).

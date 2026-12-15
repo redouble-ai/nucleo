@@ -4,9 +4,10 @@
  * Licensed under the Apache-2.0 license (https://www.apache.org/licenses/LICENSE-2.0).
  */
 
-package ai.redouble.examples.artifacts;
+package ai.redouble.examples.scoring;
 
 import ai.redouble.examples.agent.*;
+import ai.redouble.examples.artifacts.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.models.*;

@@ -6,6 +6,7 @@
 
 package ai.redouble.demo.decide;
 
+import ai.redouble.demo.*;
 import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.events.retry.*;
 import ai.redouble.nucleo.harness.*;
@@ -47,7 +48,7 @@ import java.util.function.*;
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-24)
  */
-public final class DecisionTrace implements JobObserver<JobEvent> {
+public final class DecisionTrace implements StreamedRun {
     private static final Logger log = LoggerFactory.getLogger(DecisionTrace.class);
     private final String workflowId;
     private final String thinkerJobId;

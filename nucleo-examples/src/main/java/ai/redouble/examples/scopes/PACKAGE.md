@@ -147,4 +147,5 @@ the axis that decided it:
 
 ## Next
 
-[A dollar cap on a workflow](../cap/PACKAGE.md) limits what a piece of work may spend.
+[A scope that holds across agents](../workflowscope/PACKAGE.md) binds a review that two
+agents carry out, under a principal allowed to read every customer.

@@ -25,9 +25,16 @@ package ai.redouble.nucleo.harness.errors;
  *
  * <p><strong>LLM sees:</strong></p>
  * <pre>
- * Parameter 'maxResults' has invalid value '1000'. Must be between 1 and 100
+ * Parameter 'maxResults' is invalid: Must be between 1 and 100
  * [This error may be correctable - you can retry with different parameters or try a different approach]
  * </pre>
+ *
+ * <p>The model reads the parameter's name and the rule, never the value. It wrote the value
+ * itself, and the error comes back on that very call; a value carried in from a document, an
+ * email or a user can hold an instruction, which repeated here would reach the model a second
+ * time as the runtime's own words. The log reads the value: {@link #getMessage()} is
+ * {@code Validation failed for parameter 'maxResults' with value '1000': Must be between 1 and 100},
+ * and code reads it with {@link #getInvalidValue()}.</p>
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-03-14)
@@ -45,7 +52,7 @@ public class InvalidInputException extends CorrectableLLMException {
      * @param validationRule the validation rule or constraint description
      */
     public InvalidInputException(String parameterName, Object invalidValue, String validationRule) {
-        super("Validation failed for parameter '" + parameterName + "': " + validationRule);
+        super("Validation failed for parameter '" + parameterName + "' with value '" + invalidValue + "': " + validationRule);
         this.parameterName = parameterName;
         this.invalidValue = invalidValue;
         this.validationRule = validationRule;
@@ -60,7 +67,7 @@ public class InvalidInputException extends CorrectableLLMException {
      * @param cause the underlying cause
      */
     public InvalidInputException(String parameterName, Object invalidValue, String validationRule, Throwable cause) {
-        super("Validation failed for parameter '" + parameterName + "': " + validationRule, cause);
+        super("Validation failed for parameter '" + parameterName + "' with value '" + invalidValue + "': " + validationRule, cause);
         this.parameterName = parameterName;
         this.invalidValue = invalidValue;
         this.validationRule = validationRule;
@@ -68,12 +75,7 @@ public class InvalidInputException extends CorrectableLLMException {
 
     @Override
     public String getLLMMessage() {
-        return String.format(
-            "Parameter '%s' has invalid value '%s'. %s",
-            parameterName,
-            invalidValue,
-            validationRule
-        );
+        return String.format("Parameter '%s' is invalid: %s", parameterName, validationRule);
     }
 
     public String getParameterName() {

@@ -73,6 +73,7 @@
         <module>nucleo-demo-poi</module>
         <module>nucleo-demo</module>
         <module>nucleo-demo-quarkus</module>
+        <module>nucleo-concepts-demo</module>
     </modules>
 
     <properties>

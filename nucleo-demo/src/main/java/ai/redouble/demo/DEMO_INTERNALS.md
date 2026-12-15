@@ -102,7 +102,9 @@ role the process runs under: whatever the AWS default chains resolve).
 ## Endpoints
 
 - `GET /` - the page, `nucleo-demo-engine`'s `META-INF/resources/index.html`, over the stylesheet
-  `demo.css` and the script `demo.js` beside it: the credentials and the catalog at the top
+  `demo.css` and the scripts beside it: `common.js` (the formats and the streamed-line reader),
+  `race.js` (the live benchmark table, which the concepts demo draws too) and `demo.js` (the
+  page itself). The credentials and the catalog sit at the top
   (stating the shipped defaults as the starting state until Discover writes the catalog), then
   one form per step below, each rendering its endpoint's result as tables. The benchmark's cost
   and judge columns are heat-mapped from best to worst, as the runtime's log table is. Each
@@ -261,13 +263,23 @@ role the process runs under: whatever the AWS default chains resolve).
   percent, note with the notification's `title`, `severity` and `message` (the model's
   reasoning between turns comes as one titled "Reasoning"), answer with the streamed answer's
   `content` (the typed answer as JSON), retry with which kind in `retry`, admission with the
-  limiter's name, `state` and `waitMs`, completed (a model turn's carrying `turn`:
+  limiter's name, `state`, `waitMs`, and its `capacity`, `inUse` and `waiters` after the
+  transition, completed (a model turn's carrying `turn`:
   `finalAnswer`, `reasoning`, `toolCalls` as `[{name, input}]`, and `call`: the entry, the
-  model that served it, tokens, latency, price, stop reason; a tool's carrying `result` as
-  the tool returned it), failed, timed_out and cancelled with the message. Every terminal
+  model that served it, tokens, latency, price, stop reason, and with
+  `setIncludeRequests(true)` `sent`, the request as the provider client sent it; a tool's
+  carrying `result` as
+  the tool returned it), failed, timed_out and cancelled with the message; a failed line
+  whose error is one of Nucleo's exceptions also carries `llmMessage`, the text the calling
+  model reads (`explainToLLM()`), and `correctable`. A call the model decided that no job
+  ever carried out, such as a call to a tool that does not exist, is a `refused` line
+  (`parent`, `name`, `llmMessage`): the text the model read is the call's result in the
+  thinker's next request as it was sent, found there by the call's id. Every terminal
   line carries `measured`, the run's totals so far (`RunMeasure`: calls, tokens, latency,
   cost, the model that served, the wall time), summed the way the benchmark's rows are. The
-  last line is `workflow_complete` with the `DemoAnswer` (`answer`, `skillsUsed`) and the
+  last line is `workflow_complete` with the `DemoAnswer` (`answer`, `skillsUsed`), the
+  `artifacts` the answer selected (the tool's own objects, which the answer's JSON leaves
+  out since a model never writes them) and the
   totals, or `workflow_failed` with the message, written by the trace itself when the agent's
   own terminal event comes through the bus: the dispatcher publishes it before it settles
   the handle and the bus delivers in order, so every line of the run precedes the last one

@@ -148,7 +148,9 @@ public class WebFetchTool extends AbstractTool<WebFetchInput, WebFetchOutput> {
             return httpClient.execute(request, HttpReply.reader());
         }
         catch (Exception e) {
-            throw LLMReadableCheckedException.wrapWithContext(e, "web:" + url, "url", url, "fetching the page");
+            // the URL is the model's own argument: the log reads it, the model's message does not
+            log.warn("WebFetchTool: fetching URL failed: {}", url, e);
+            throw LLMReadableCheckedException.wrapWithContext(e, "web", "url", url, "fetching the page");
         }
     }
 
@@ -160,9 +162,9 @@ public class WebFetchTool extends AbstractTool<WebFetchInput, WebFetchOutput> {
         log.warn("WebFetchTool: HTTP {} for URL: {}", statusCode, url);
         switch (statusCode) {
             case 400, 422 -> throw new InvalidInputException("url", url, "Server returned HTTP " + statusCode);
-            case 401, 403 -> throw new UnauthorizedException("web:" + url, "HTTP " + statusCode);
+            case 401, 403 -> throw new UnauthorizedException("web", "HTTP " + statusCode);
             case 404 -> throw new ResourceNotFoundException("webpage", url);
-            default -> throw new ExternalServiceException("web:" + url, "HTTP " + statusCode);
+            default -> throw new ExternalServiceException("web", "HTTP " + statusCode);
         }
     }
 

@@ -1,0 +1,102 @@
+# The concepts demo
+
+Five things a Java engineer already knows, which an agent needs as much as anything else that
+runs in an application, each shown running on one page: scope, artifacts, exceptions,
+admission and the benchmark. Every section runs the code of the
+[examples](../../../../../../../../nucleo-docs/CONTENTS.md#examples) in this process, against
+the models your own credentials reach, and draws what happens as it happens.
+
+It is a Spring Boot application beside [the demo](../../../../../../../../nucleo-demo/src/main/java/ai/redouble/demo/PACKAGE.md),
+on its own port, built on the same demo engine: the catalog and the status come from it, and
+every run streams through its traces.
+
+## Running it
+
+From the repository root, after `mvn install -DskipTests`, with a provider's credential
+exported as [Set up and run the demo](../../../../../../../../AGENTS.md) describes:
+
+```
+java -jar nucleo-concepts-demo/target/nucleo-concepts-demo.jar
+```
+
+and open `http://localhost:8081`. The catalog is this module's own
+`src/main/resources/models.json`, written the way the demo's is:
+
+```
+cd nucleo-concepts-demo
+java -jar target/nucleo-concepts-demo.jar discover 2>&1 | tee discovery.txt
+```
+
+With no credential the page opens, the admission section runs whole, since it calls no model,
+and every other section ends in the runtime's message naming what to provide.
+
+## The sections
+
+Each section opens with one line and a fold, "What this shows", that says in a paragraph what
+its run demonstrates.
+
+**Scope.** The reply to customer Smith's email, from [A scope that holds across agents](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md),
+written twice side by side as customer support, who may read every customer's orders: unbound,
+and bound to customer Smith. The email mentions Smith's friend Jones and asks about "the latest
+order". The page lists every call the runtime ran or refused, at every depth, with the customer
+it names and its outcome as the runtime reported it. A call the runtime refused at submission
+arrives as that job's failure, published by the dispatcher with the refusal, and the page shows
+the text the model read. Each column ends in the reply to Smith. Unbound, the search reads
+Jones's orders and the reply reports Jones's later order; bound, that lookup is refused two
+agents below the binding and the reply reports Smith's own.
+
+**Artifacts.** The two paths of [Data the model cannot alter](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md),
+run side by side on the delayed orders of customer C-400. On the left, `PassByCopyDoer`: one
+model call reads the forty orders as text and writes the delayed ones back, every value its own
+tokens. On the right, `HandoffAgent` hands them to `DelayNoticeAgent` by reference, and the
+page shows what the notice agent received: from the first agent's model, its `artifactRefs`;
+from the runtime, the records shown under `=== ARTIFACTS ===`, read from the notice agent's
+request as it was sent (the trace carries it with
+`setIncludeRequests`), with a check that none of the other orders' numbers appears in that
+request and that `customer_orders` is not offered. Under both, each received order is set field
+by field against the record the tool built. The page's "Prompt injection" field holds an
+instruction that tries to alter the orders on the way, by default to move each promised date a
+day later; it is sent to both sides as part of the question. The copy can follow it, the handoff
+cannot.
+
+**Exceptions.** `ShipmentAgent`, the order agent of [Your first agent](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/agent/PACKAGE.md)
+with one more tool, `CarrierTrackingTool`, whose service is down. One question meets a
+malformed order number (`InvalidInputException`, correctable), an order that does not exist
+(`ResourceNotFoundException`, correctable) and the broken service (`SystemException`, not
+correctable). For each failed call the page shows the message that went to the log beside the
+text the model read and whether it was told it may fix the call.
+
+**Admission.** `LedgerDrill` submits a batch of `PostEntryTool` jobs at once. Each declares a
+connection of `LedgerConnections`, a pool of four, and a slot of `PostingRate`, five postings a
+second, and holds both for 700 ms; no model is called. Admission grants each posting both
+together or neither, so a posting waiting for the rate holds no connection. The page draws
+every posting as a cell, waiting, working or posted, with each limit's use and its waiters,
+and ends with how many waited, the longest wait and how many retried. The numbers are chosen
+so the two limits bind in turn; the classes' own documentation says why each is what it is.
+
+**Benchmark.** The order agent raced on every model of every grade the deployment can call,
+judged blind by the strongest against a reference run, as
+[Racing a grade](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/benchmark/PACKAGE.md)
+describes. Before the race, a spoiler lists the models it will run, by grade. The race draws in
+the demo's own table (the engine's `race.js`): one row per run, live, sorted by the judge's
+score, cost and score coloured from green to red, the judge's verdict folded under each row.
+Under it, the cheapest and the dearest of the models with the top score.
+
+## Endpoints
+
+Every run endpoint answers with newline-delimited JSON, the lines [Inside the
+demo](../../../../../../../../nucleo-demo/src/main/java/ai/redouble/demo/DEMO_INTERNALS.md)
+documents for the agent run and the benchmark.
+
+- `GET /` - forwards to the page, `concepts.html`
+- `GET /status` - the demo engine's status: providers, catalog, who serves each grade
+- `POST /scope` - `{bound, email}`: the reply to Smith's email, unbound or bound to Smith
+- `POST /artifacts/copy` - `{customerId, question}`: the orders passed on by copy
+- `POST /artifacts/handoff` - `{query}`: the orders passed on by handoff, every model turn carrying its request as sent
+- `POST /exceptions` - `{query}`: the shipment agent
+- `POST /admission` - `{entries}`: the ledger drill, at least one posting
+- `GET /benchmark/models` - the catalog ids of the models a race runs now
+- `POST /benchmark` - `{query, runs}`: the race, at least one run per model
+
+`NucleoConceptsApplicationTest` runs the page's door, the whole drill and a model section's
+refusal with no credential.

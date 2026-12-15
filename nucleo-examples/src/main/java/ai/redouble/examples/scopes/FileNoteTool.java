@@ -43,6 +43,6 @@ public class FileNoteTool extends AbstractTool<FileNote, String> {
                         + " via " + note.getChannel() + ": " + note.getNote();
             }
         }
-        throw new ResourceNotFoundException("order of " + note.getCustomerId(), note.getOrderNumber());
+        throw new ResourceNotFoundException("order", note.getCustomerId() + "/" + note.getOrderNumber());
     }
 }

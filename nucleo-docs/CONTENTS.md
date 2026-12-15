@@ -26,6 +26,7 @@ fails when the two differ.
 - [Data the model cannot alter](../nucleo-examples/src/main/java/ai/redouble/examples/artifacts/PACKAGE.md)
 - [An agent that stays inside its case](../nucleo-examples/src/main/java/ai/redouble/examples/scope/PACKAGE.md)
 - [Overlapping scopes](../nucleo-examples/src/main/java/ai/redouble/examples/scopes/PACKAGE.md)
+- [A scope that holds across agents](../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md)
 - [A dollar cap on a workflow](../nucleo-examples/src/main/java/ai/redouble/examples/cap/PACKAGE.md)
 - [One decision](../nucleo-examples/src/main/java/ai/redouble/examples/decision/PACKAGE.md)
 - [Racing a grade](../nucleo-examples/src/main/java/ai/redouble/examples/benchmark/PACKAGE.md)
@@ -174,6 +175,7 @@ image.
 - [The demo, step by step](../nucleo-demo/src/main/java/ai/redouble/demo/PACKAGE.md)
   - [An agent on a decision model](../nucleo-demo-engine/src/main/java/ai/redouble/demo/decide/PACKAGE.md)
   - [The demo on Quarkus](../nucleo-demo-quarkus/src/main/java/ai/redouble/demo/quarkus/PACKAGE.md)
+- [The concepts demo](../nucleo-concepts-demo/src/main/java/ai/redouble/demo/concepts/PACKAGE.md)
 
 ## Inside the runtime
 

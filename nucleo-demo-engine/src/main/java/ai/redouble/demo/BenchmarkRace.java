@@ -76,6 +76,33 @@ public final class BenchmarkRace implements JobObserver<JobEvent> {
         return model == null ? Benchmark.REFERENCE : model + "#" + run;
     }
 
+    /**
+     * Runs the race on the dispatcher: subscribes this observer, writes the plan, submits the
+     * benchmark, and on a virtual thread waits for it and writes the last line, the reference's
+     * answer with the report or the failure, then unsubscribes. The benchmark is the one this
+     * race was built for, already given its input and its candidates.
+     */
+    public <A> void start(JobDispatcher dispatcher, Benchmark<?, A> benchmark, List<ModelSpec> raced, int runs) {
+        MessageBus.Subscription subscription = dispatcher.subscribe(this, JobEvent.class);
+        plan(raced, runs);
+        JobHandle<A> handle = dispatcher.submit(benchmark);
+        Thread.ofVirtual().name("benchmark-race-" + benchmark.getId()).start(() -> {
+            try {
+                complete(new BenchmarkOutcome<>(handle.get(), benchmark.report()));
+            }
+            catch (ExecutionException e) {
+                fail(e.getCause() != null ? e.getCause() : e);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                fail(e);
+            }
+            finally {
+                subscription.unsubscribe();
+            }
+        });
+    }
+
     /** The first line: every row the race will have, in race order, before any of them has an event. */
     public void plan(List<ModelSpec> raced, int runs) {
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -203,7 +230,7 @@ public final class BenchmarkRace implements JobObserver<JobEvent> {
     }
 
     /** The last line: the answer and the report, then the stream closes. */
-    public void complete(BenchmarkOutcome outcome) {
+    public void complete(BenchmarkOutcome<?> outcome) {
         Map<String, Object> line = new LinkedHashMap<>();
         line.put("type", "workflow_complete");
         line.put("answer", outcome.answer());

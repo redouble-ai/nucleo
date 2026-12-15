@@ -91,8 +91,11 @@ write and nothing to register. A call whose claim differs is refused before the 
 and the refusal reaches the model as the result of that call, a mistake it can correct:
 
 ```
-Scope mismatch: this flow is bound to CustomerScope[customerId=C-100] but the input names CustomerScope[customerId=C-200]
+Scope mismatch: this flow is bound to CustomerScope[customerId=C-100], and the input names another
 ```
+
+The model reads the binding, which the application set, and never the value it wrote; the log
+reads both.
 
 Any agent this one delegates to, and any job it fans out, inherits the same binding.
 

@@ -84,7 +84,9 @@ class DecideToolsTest {
             ExecutionException failure = assertThrows(ExecutionException.class, () -> read(file(listing, refused)), refused);
             Throwable cause = failure.getCause();
             assertInstanceOf(InvalidInputException.class, cause, refused + ": the refusal is the tool's own verdict on its input, which a decision thinker feeds back");
-            assertTrue(((InvalidInputException) cause).getLLMMessage().contains(refused), ((InvalidInputException) cause).getLLMMessage());
+            InvalidInputException invalid = (InvalidInputException) cause;
+            assertFalse(invalid.getLLMMessage().contains(refused), "the file's name came in with the input: the model never reads it back: " + invalid.getLLMMessage());
+            assertTrue(invalid.getMessage().contains(refused), "the log reads it: " + invalid.getMessage());
         }
         String digest = TextFormatterRegistry.format(minutes);
         assertTrue(digest.startsWith("minutes-2026-05-06.md (") && digest.contains(" characters): # Management meeting"), digest);

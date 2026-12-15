@@ -39,7 +39,7 @@ public class ScoreTheSelection {
         try {
             Identifiable workflow = Job.workflow("you", "score");
             Benchmark<OrderQuestion, SelectedOrders> race = new Benchmark<>(workflow, () -> new SelectingAgent(workflow), 1);
-            race.setInput(new OrderQuestion("Which orders of customer C-100 are delayed?"));
+            race.setInput(new OrderQuestion("Which orders of customer C-400 are delayed?"));
             race.setRubric("A good answer selects exactly the orders the question asks for,"
                     + " by their references, and says which they are in one sentence.");
             // The selection is comparable in code: the overlap of the selected order numbers

@@ -76,14 +76,15 @@ public final class ReadOnlyPalette {
     public static void requireReadOnly(ToolRegistry registry, String toolName, String owner)
             throws GuardrailException {
         ToolProvider provider = registry.getProviderByName(toolName);
+        // the tool name is the model's own text: the log reads it, the model's message does not
         if (provider == null) {
-            throw new GuardrailException(owner + " is read-only and tool '" + toolName
-                    + "' is not in its palette. Use one of the tools you were given.");
+            throw new GuardrailException(owner + " is read-only and tool '" + toolName + "' is not in its palette",
+                    owner + " is read-only and that tool is not in its palette. Use one of the tools you were given.");
         }
         if (!provider.readOnly()) {
-            throw new GuardrailException(owner + " is read-only and may only call tools that "
-                    + "change nothing. Tool '" + toolName + "' is not one of them. "
-                    + "Observe and report instead of acting.");
+            throw new GuardrailException(owner + " is read-only and tool '" + toolName + "' changes something",
+                    owner + " is read-only and may only call tools that change nothing, and that tool is not "
+                            + "one of them. Observe and report instead of acting.");
         }
     }
 

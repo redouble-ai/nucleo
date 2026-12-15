@@ -51,12 +51,6 @@ import java.util.concurrent.*;
  */
 @RestController
 public class DemoController {
-    /**
-     * How long the handle's holder waits for the run's own terminal event to end the stream
-     * once the handle settled. The dispatcher publishes the event before it settles the
-     * handle and the bus delivers in order, so the wait covers the bus's delivery alone.
-     */
-    static final Duration TERMINAL_EVENT_WAIT = Duration.ofSeconds(5);
     private final NucleoRuntime runtime;
     private final FileIndex index;
     private final CatalogAdmin admin;
@@ -116,7 +110,6 @@ public class DemoController {
         if (input.grade() != null) {
             agent.setGrade(input.grade());
         }
-        // subscribed before the submit, so the first scheduling events are already on the wire
         ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
         AgentTrace trace = new AgentTrace(json::writeValueAsString, workflow.getWorkflowId(), agent.getId(), line -> {
             try {
@@ -126,33 +119,7 @@ public class DemoController {
                 throw new UncheckedIOException(e);
             }
         }, emitter::complete);
-        MessageBus.Subscription subscription = runtime.dispatcher().subscribe(trace, JobEvent.class);
-        JobHandle<DemoAnswer> handle = runtime.dispatcher().submit(agent);
-        // the run's own terminal event ends the stream, from the trace, after every line before
-        // it; the handle's holder only waits for that end and unsubscribes, and ends the stream
-        // itself only when the run settled without its terminal event ever arriving
-        Thread.ofVirtual().name("agent-trace-" + agent.getId()).start(() -> {
-            try {
-                Throwable settled = null;
-                try {
-                    handle.get();
-                }
-                catch (ExecutionException e) {
-                    settled = e.getCause() != null ? e.getCause() : e;
-                }
-                if (!trace.awaitEnd(TERMINAL_EVENT_WAIT)) {
-                    trace.fail(settled != null ? settled
-                            : new IllegalStateException("The run settled without its terminal event reaching the stream"));
-                }
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                trace.fail(e);
-            }
-            finally {
-                subscription.unsubscribe();
-            }
-        });
+        RunStream.start(runtime.dispatcher(), agent, trace, "agent-trace");
         return emitter;
     }
 
@@ -344,31 +311,7 @@ public class DemoController {
                 throw new UncheckedIOException(e);
             }
         }, emitter::complete);
-        // subscribed before the submit, so the first scheduling events are already on the wire
-        MessageBus.Subscription subscription = runtime.dispatcher().subscribe(trace, JobEvent.class);
-        JobHandle<?> handle = runtime.dispatcher().submit(finder);
-        Thread.ofVirtual().name("decision-trace-" + finder.getId()).start(() -> {
-            try {
-                Throwable settled = null;
-                try {
-                    handle.get();
-                }
-                catch (ExecutionException e) {
-                    settled = e.getCause() != null ? e.getCause() : e;
-                }
-                if (!trace.awaitEnd(TERMINAL_EVENT_WAIT)) {
-                    trace.fail(settled != null ? settled
-                            : new IllegalStateException("The run settled without its terminal event reaching the stream"));
-                }
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                trace.fail(e);
-            }
-            finally {
-                subscription.unsubscribe();
-            }
-        });
+        RunStream.start(runtime.dispatcher(), finder, trace, "decision-trace");
         return emitter;
     }
 
@@ -404,7 +347,6 @@ public class DemoController {
         DemoQuery query = new DemoQuery();
         query.setQuery(input.query());
         benchmark.setInput(query);
-        // subscribed before the submit, so the first scheduling events are already on the wire
         ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
         BenchmarkRace race = new BenchmarkRace(json::writeValueAsString, workflow.getWorkflowId(), benchmark.getId(), line -> {
             try {
@@ -414,24 +356,7 @@ public class DemoController {
                 throw new UncheckedIOException(e);
             }
         }, emitter::complete);
-        MessageBus.Subscription subscription = runtime.dispatcher().subscribe(race, JobEvent.class);
-        race.plan(raced, input.runs());
-        JobHandle<DemoAnswer> handle = runtime.dispatcher().submit(benchmark);
-        Thread.ofVirtual().name("benchmark-race-" + benchmark.getId()).start(() -> {
-            try {
-                race.complete(new BenchmarkOutcome(handle.get(), benchmark.report()));
-            }
-            catch (ExecutionException e) {
-                race.fail(e.getCause() != null ? e.getCause() : e);
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                race.fail(e);
-            }
-            finally {
-                subscription.unsubscribe();
-            }
-        });
+        race.start(runtime.dispatcher(), benchmark, raced, input.runs());
         return emitter;
     }
 

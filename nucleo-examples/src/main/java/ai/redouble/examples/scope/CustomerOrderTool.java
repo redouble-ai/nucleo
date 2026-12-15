@@ -43,6 +43,6 @@ public class CustomerOrderTool extends AbstractTool<CustomerOrder, OrderStatus> 
                 return order;
             }
         }
-        throw new ResourceNotFoundException("order of " + getInput().getCustomerId(), getInput().getOrderNumber());
+        throw new ResourceNotFoundException("order", getInput().getCustomerId() + "/" + getInput().getOrderNumber());
     }
 }

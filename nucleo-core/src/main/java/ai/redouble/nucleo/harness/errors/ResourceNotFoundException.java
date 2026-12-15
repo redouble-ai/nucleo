@@ -43,9 +43,14 @@ package ai.redouble.nucleo.harness.errors;
  *
  * <p><strong>LLM sees:</strong></p>
  * <pre>
- * PMC article 'PMC1234567' was not found. Try a different identifier or use an alternative tool.
+ * The PMC article was not found. Try a different identifier or use an alternative tool.
  * [This error may be correctable - you can retry with different parameters or try a different approach]
  * </pre>
+ *
+ * <p>The model never reads the identifier: it wrote it itself, and an identifier carried in from
+ * a document or a user can hold an instruction. The log reads it: {@link #getMessage()} is
+ * {@code PMC article 'PMC1234567' was not found}, and code reads it with
+ * {@link #getIdentifier()}.</p>
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-02-26)
@@ -81,11 +86,8 @@ public class ResourceNotFoundException extends CorrectableLLMException {
 
     @Override
     public String getLLMMessage() {
-        return String.format(
-            "%s '%s' was not found. Try a different identifier or use an alternative tool.",
-            resourceType,
-            identifier
-        );
+        // the identifier is the model's own value: the log reads it, the model never does
+        return String.format("The %s was not found. Try a different identifier or use an alternative tool.", resourceType);
     }
 
     public String getResourceType() {

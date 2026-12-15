@@ -6,7 +6,6 @@
 
 package ai.redouble.examples.artifacts;
 
-import ai.redouble.examples.tool.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.schema.*;
@@ -40,14 +39,9 @@ public class CustomerOrdersTool extends AbstractTool<CustomerId, CustomerOrders>
 
     @Override
     public CustomerOrders execute(JobResources resources, JobContext<CustomerOrders> context) throws LLMReadableCheckedException {
-        List<OrderRecord> records = new ArrayList<>();
-        for (OrderStatus order : Orders.ofCustomer(getInput().getCustomerId())) {
-            OrderRecord record = new OrderRecord();
-            record.setOrderNumber(order.getOrderNumber());
-            record.setStatus(order.getStatus());
-            record.setPromisedFor(order.getPromisedFor());
-            record.setNote(order.getNote());
-            records.add(record);
+        List<OrderRecord> records = OrderLedger.of(getInput().getCustomerId());
+        if (records == null) {
+            throw new ResourceNotFoundException("customer", getInput().getCustomerId());
         }
         CustomerOrders orders = new CustomerOrders();
         orders.setOrders(records);

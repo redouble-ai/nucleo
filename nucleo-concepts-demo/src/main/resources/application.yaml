@@ -1,0 +1,36 @@
+server:
+  # Beside the demo, which takes 8080, so both can run at once
+  port: 8081
+  # The container stops accepting and drains in-flight requests before the runtime stops
+  shutdown: graceful
+
+spring:
+  application:
+    name: nucleo-concepts-demo
+  lifecycle:
+    # Above the longest run the page starts, the benchmark across every model
+    timeout-per-shutdown-phase: 7m
+  web:
+    error:
+      # A refused run's message says what to provide (which credential, which pin)
+      include-message: always
+
+logging:
+  level:
+    ai.redouble: INFO
+
+nucleo:
+  # The runtime's credentials, bound from the environment variables AGENTS.md names, exactly as
+  # the demo binds them (its application.yaml explains each line)
+  credentials:
+    aws-region: ${AWS_REGION:}
+    "aws-access-key-id.user": ${AWS_ACCESS_KEY_ID:}
+    aws-access-key-id: ${AWS_SECRET_ACCESS_KEY:}
+    anthropic-api-key: ${ANTHROPIC_API_KEY:}
+    openai-api-key: ${OPENAI_API_KEY:}
+    openai-compatible-api-key: ${OPENAI_COMPATIBLE_API_KEY:}
+    "openai-compatible-api-key.host": ${OPENAI_COMPATIBLE_API_KEY_HOST:}
+    azure-foundry-api-key: ${AZURE_FOUNDRY_API_KEY:}
+    "azure-foundry-api-key.host": ${AZURE_FOUNDRY_API_KEY_HOST:}
+    systemone-api-key: ${SYSTEMONE_API_KEY:}
+    "systemone-api-key.host": ${SYSTEMONE_API_KEY_HOST:}

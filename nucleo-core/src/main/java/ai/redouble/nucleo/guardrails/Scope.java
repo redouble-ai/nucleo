@@ -42,12 +42,14 @@ public interface Scope {
      * {@code Scope}-implementing class in the two class chains; the comparison then
      * covers exactly the axes both sides carry.
      *
-     * @throws GuardrailException the refusal, with the reason as its message
+     * @throws GuardrailException the refusal: the log reads the binding and what the input
+     *         named; the model reads the binding only, since what the input named is the model's
+     *         own value, and the binding is the application's
      */
     default void pass(Scope candidate) throws GuardrailException {
         if (sharesAxis(candidate) && !matches(candidate)) {
-            throw new GuardrailException("Scope mismatch: this flow is bound to " + this
-                    + " but the input names " + candidate);
+            throw new GuardrailException("Scope mismatch: this flow is bound to " + this + " but the input names " + candidate,
+                    "Scope mismatch: this flow is bound to " + this + ", and the input names another");
         }
     }
 
