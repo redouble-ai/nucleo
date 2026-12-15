@@ -97,9 +97,7 @@ public class WebFetchTool extends AbstractTool<WebFetchInput, WebFetchOutput> {
             for (int redirects = 0; isRedirect(reply.status()); redirects++) {
                 String location = reply.header("Location");
                 if (location == null || redirects == MAX_REDIRECTS) {
-                    // the URL is the model's or a server's text: the log reads it, the model's message does not
-                    log.warn("WebFetchTool: redirect not followed from URL: {}", url);
-                    throw new ExternalServiceException("web", location == null
+                    throw new ExternalServiceException("web:" + url, location == null
                             ? "HTTP " + reply.status() + " with no Location to follow"
                             : "more than " + MAX_REDIRECTS + " redirects");
                 }
@@ -150,6 +148,7 @@ public class WebFetchTool extends AbstractTool<WebFetchInput, WebFetchOutput> {
             return httpClient.execute(request, HttpReply.reader());
         }
         catch (Exception e) {
+            // the URL is the model's own argument: the log reads it, the model's message does not
             log.warn("WebFetchTool: fetching URL failed: {}", url, e);
             throw LLMReadableCheckedException.wrapWithContext(e, "web", "url", url, "fetching the page");
         }

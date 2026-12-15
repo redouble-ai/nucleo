@@ -316,9 +316,7 @@ public class ErrorsHierarchyContractTest {
         LLMReadableCheckedException raw = LLMReadableCheckedException.wrapWithContext(
                 new RuntimeException("outer", new IOException("connection reset")), "PubChem", "cid", 42, "compound fetch");
         assertEquals("compound fetch: connection reset", assertInstanceOf(ExternalServiceException.class, raw).getErrorDetails(),
-                "a raw failure becomes a service failure carrying the deepest message to the log");
-        assertEquals("PubChem service error: compound fetch failed", raw.getLLMMessage(),
-                "the model reads what failed; a library's message can quote what the model sent");
+                "a raw failure becomes a service failure carrying the deepest message");
     }
 
     @Test

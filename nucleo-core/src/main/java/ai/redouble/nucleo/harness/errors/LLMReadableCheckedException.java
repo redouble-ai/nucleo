@@ -184,9 +184,7 @@ public sealed abstract class LLMReadableCheckedException extends Exception imple
      *       with the caller's parameter name, so the LLM knows which input to fix</li>
      *   <li>{@link UncorrectableLLMException} (e.g., HTTP 500, auth failure) becomes
      *       {@link ExternalServiceException} with the operation context</li>
-     *   <li>Any other throwable becomes {@link ExternalServiceException}; the model reads the
-     *       operation that failed, and the log reads the throwable's own message too, which
-     *       often quotes what the model sent</li>
+     *   <li>Any other throwable becomes {@link ExternalServiceException}</li>
      * </ul>
      *
      * <p>A live retry signal in the chain is rethrown instead, as {@link #unwrap(Throwable)}
@@ -226,10 +224,10 @@ public sealed abstract class LLMReadableCheckedException extends Exception imple
                 operation + ": " + llm.getLLMMessage(), t);
         }
 
-        // No LLM-readable exception anywhere in the chain. A library's message often quotes what
-        // the model sent (a host, a path, a query): the log reads it, the model reads what failed
+        // No LLM-readable exception anywhere in the chain - use the deepest non-null message
         String message = getMostMeaningfulMessage(t);
-        return new ExternalServiceException(serviceName, operation + ": " + message, operation + " failed", t);
+        return new ExternalServiceException(serviceName,
+            operation + ": " + message, t);
     }
 
     /**

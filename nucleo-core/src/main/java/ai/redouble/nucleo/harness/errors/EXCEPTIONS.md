@@ -44,7 +44,9 @@ scope a call claimed, goes to the log only. The model wrote that value a moment 
 the refusal comes back on that very call, and a value carried in from a document, an email
 or a user can hold an instruction, which repeated in the runtime's message would reach the
 model a second time as the runtime's own words. A tool that writes its own rule or reason
-follows the same rule: name the field, never quote what was in it.
+follows the same rule: name the field, never quote the value the model sent in it. Everything
+else stays in the refusal: a program's output, a server's or a library's message, the text of
+the document being read are what the model needs to understand what went wrong.
 
 The unchecked ones described below carry one message: a `CorrectableRuntimeLLMException`
 or `UncorrectableRuntimeLLMException` is constructed from its message for the model, and

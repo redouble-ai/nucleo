@@ -366,10 +366,8 @@ public final class Prompts {
                 if (cause instanceof GuardrailException ge) {
                     return new ValidationResult(false, ge);
                 }
-                // the guard's own exception text goes to the log; the model reads that the guard failed
                 return new ValidationResult(false, new GuardrailException(
-                    "Guardrail " + g.getClass().getSimpleName() + " failed: " + cause.getMessage(),
-                    "Guardrail " + g.getClass().getSimpleName() + " failed"));
+                    "Guardrail " + g.getClass().getSimpleName() + " failed: " + cause.getMessage()));
             }
             catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

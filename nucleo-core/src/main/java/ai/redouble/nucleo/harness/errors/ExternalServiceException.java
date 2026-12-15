@@ -48,10 +48,9 @@ package ai.redouble.nucleo.harness.errors;
 public class ExternalServiceException extends UncorrectableLLMException {
     private final String serviceName;
     private final String errorDetails;
-    private final String llmDetails;
 
     /**
-     * Constructs an external service exception whose details the model and the log both read.
+     * Constructs an external service exception with service details.
      *
      * @param serviceName the name of the external service that failed
      * @param errorDetails description of what went wrong
@@ -60,12 +59,10 @@ public class ExternalServiceException extends UncorrectableLLMException {
         super(serviceName + " service error: " + errorDetails);
         this.serviceName = serviceName;
         this.errorDetails = errorDetails;
-        this.llmDetails = errorDetails;
     }
 
     /**
-     * Constructs an external service exception with cause, whose details the model and the log
-     * both read.
+     * Constructs an external service exception with service details and cause.
      *
      * @param serviceName the name of the external service that failed
      * @param errorDetails description of what went wrong
@@ -75,29 +72,11 @@ public class ExternalServiceException extends UncorrectableLLMException {
         super(serviceName + " service error: " + errorDetails, cause);
         this.serviceName = serviceName;
         this.errorDetails = errorDetails;
-        this.llmDetails = errorDetails;
-    }
-
-    /**
-     * Constructs an external service exception that tells the log and the model apart: the log
-     * reads every detail, a library's or a server's message included, which often quotes what
-     * the model sent; the model reads what failed.
-     *
-     * @param serviceName the name of the external service that failed
-     * @param errorDetails description of what went wrong, for the log
-     * @param llmDetails description of what went wrong, for the model
-     * @param cause the underlying cause
-     */
-    public ExternalServiceException(String serviceName, String errorDetails, String llmDetails, Throwable cause) {
-        super(serviceName + " service error: " + errorDetails, cause);
-        this.serviceName = serviceName;
-        this.errorDetails = errorDetails;
-        this.llmDetails = llmDetails;
     }
 
     @Override
     public String getLLMMessage() {
-        return String.format("%s service error: %s", serviceName, llmDetails);
+        return String.format("%s service error: %s", serviceName, errorDetails);
     }
 
     public String getServiceName() {

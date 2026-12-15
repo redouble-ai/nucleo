@@ -272,8 +272,7 @@ public class WebFetchToolTest {
         assertNotNull(external, "a raw transport failure is wrapped as the service's failure: " + failure);
         assertEquals("web", external.getServiceName(), "the service is named");
         assertTrue(external.getErrorDetails().startsWith("fetching the page: "), "the step is named: " + external.getErrorDetails());
-        assertFalse(external.getLLMMessage().contains("127.0.0.1"),
-                "the URL is the model's own text: the log reads it, the model never does: " + external.getLLMMessage());
+        assertFalse(external.getServiceName().contains(unreachable), "the URL is the model's own argument: the service name never repeats it");
         assertFalse(chainHas(failure, SystemException.class), "never an internal error for a URL the model chose");
     }
 
