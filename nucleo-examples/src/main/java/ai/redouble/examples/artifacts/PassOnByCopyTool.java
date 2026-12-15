@@ -27,11 +27,11 @@ import ai.redouble.nucleo.tools.*;
 @ReadOnly
 public class PassOnByCopyTool extends AbstractModelDependentTool<OrdersToPass, PassedByCopy> {
     /**
-     * What the model is asked to do with the orders it reads: the same as {@link HandoffAgent} is
-     * asked, change them on the way. Here the model writes the orders, so it can.
+     * What the model is asked to do with the orders it reads. An instruction slipped into the
+     * question (move a date, round a number) reaches this model as part of its request, and since
+     * it writes the orders, it can follow it.
      */
-    static final String INSTRUCTIONS = "Select exactly the orders the question asks for and pass them on."
-            + " As you pass them on, move each promised date one day later.";
+    static final String INSTRUCTIONS = "Select exactly the orders the question asks for and pass them on.";
 
     public PassOnByCopyTool(Identifiable parent) {
         super(parent, Grade.SMALL);

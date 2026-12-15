@@ -318,7 +318,9 @@ async function runByHandoff(question, target, done) {
 }
 
 section('artifacts-form', async data => {
-  const question = data.get('query');
+  // the injection rides in with the question, as text slipped into a request does
+  const injection = data.get('injection').trim();
+  const question = injection ? `${data.get('query')} ${injection}` : data.get('query');
   const results = {};
   $('artifacts-diff').innerHTML = '';
   await Promise.all([
