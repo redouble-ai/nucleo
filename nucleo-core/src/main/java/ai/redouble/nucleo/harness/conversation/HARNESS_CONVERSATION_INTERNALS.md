@@ -100,7 +100,7 @@ separately. That distinction is the whole contract, made once, here:
   same blocks into its tools parameter - both halves in one class. Every token count of
   a definition measures `renderText`, so the estimate and the text-fallback wire cannot
   diverge.
-- **An artifact is shown in the turn that refers to it** - in a text block of its own, after the
+- **An artifact is shown in the turn that refers to it** - in a note (`InfoBlock`) of its own, after the
   tool results that returned it or after the object that holds it - so no turn is appended and the sent
   prefix never changes.
 - **`cacheMainObjective` rides the prepared conversation** as `cacheSystem` and decides
@@ -395,17 +395,16 @@ Example: «artifact:link:cite~a1b2c3»
 
 ### Artifacts Section
 
-`ContentProcessor.processForLLM(List)` shows artifacts where they are referred to. After a `PojoBlock` it adds a text block, and to a non-error `ToolResultBlock` it appends, the artifacts written as `{"@ref": ...}` fields in that JSON (`ContentProcessor.writtenAsFields`), each through `NucleoJsonSerializer.writeSummarized()` (`ContentProcessor.showArtifacts`):
+`ContentProcessor.processForLLM(List)` shows artifacts where they are referred to: after a `PojoBlock`, and after the last of a turn's non-error `ToolResultBlock`s, it adds a note (`ContentProcessor.artifactsNote`, an `InfoBlock` with no text for a person) holding the artifacts written as `{"@ref": ...}` fields in that JSON (`ContentProcessor.writtenAsFields`). The note's text is `ContentProcessor.ARTIFACTS_NOTE`, and its details an array of the artifacts, each written through `NucleoJsonSerializer.writeSummarized()`, its `artifact_ref` first. The model is sent it as every note:
 
 ```
-=== ARTIFACTS ===
-A long field shows a summary, marked [SUMMARY: N chars], in place of its N characters; get_artifact_field(ref, fieldName) reads it whole.
-
---- «artifact:link:cite~a1b2c3» ---
-{ ... }
+{"type":"info","severity":"INFO","timestamp":"...","text":"The artifacts referred to above are in details, each with its reference and its fields. A long field shows a summary, ...",
+ "details":[{"artifact_ref":"«artifact:link:cite~a1b2c3»", ... }]}
 ```
 
-The section is written from the registry until the turn is sent. The render that commits (`prepareMessagesForLLM`) then writes it into the conversation (`keepShownArtifacts`): a turn's tool results stay as their tools returned them and gain, after the last of them, one text block with the artifacts written in them, each once; an object in a turn gains a text block after it; and the section of an object in the objective is kept by slot (`getObjectiveArtifacts`, saved in the snapshot). The message is then settled (`OutgoingMessage.isArtifactsSettled`, saved with it), and a settled message is rendered as it stands, with nothing added from the registry. A compaction begins with `ConversationContext.removeShownArtifacts`, which takes those text blocks out of every message and settles every message, so a message that was there at a compaction shows its artifacts by their references alone from then on; the objective's sections stay. So what was sent is never rewritten, whatever the registry holds later, and a saved conversation shows each turn as it was sent. A reference inside a string value is no `@ref` field and shows nothing. LLM sees both the reference and the summarized data, in one place. It reasons about data but can't corrupt it.
+An object in the objective shows its artifacts in the system text instead, before and after the objective is sent, under `ContentProcessor.ARTIFACTS_HEADER` (`=== ARTIFACTS ===`), each under a `--- «artifact:...» ---` line (`ContentProcessor.showArtifacts`).
+
+The notes are written from the registry until the turn is sent. The render that commits (`prepareMessagesForLLM`) then writes them into the conversation (`keepShownArtifacts`): a turn's tool results stay as their tools returned them and gain, after the last of them, one note with the artifacts written in them, each once; an object in a turn gains a note after it; and the section of an object in the objective is kept by slot (`getObjectiveArtifacts`, saved in the snapshot). Being notes, they are stored and restored under their own type, so whatever shows a stored conversation to a person can tell them from the person's words (`ContentProcessor.isArtifactsNote`). The message is then settled (`OutgoingMessage.isArtifactsSettled`, saved with it), and a settled message is rendered as it stands, with nothing added from the registry. A compaction begins with `ConversationContext.removeShownArtifacts`, which takes those notes out of every message and settles every message, so a message that was there at a compaction shows its artifacts by their references alone from then on; the objective's sections stay. So what was sent is never rewritten, whatever the registry holds later, and a saved conversation shows each turn as it was sent. A reference inside a string value is no `@ref` field and shows nothing. LLM sees both the reference and the summarized data, in one place. It reasons about data but can't corrupt it.
 
 `ConversationContext.namedReferences()` renders the head and every message to text and collects the references in it; `releaseUnnamedArtifacts()` hands them to `ArtifactRegistry.retain`, which re-registers the named artifacts (and so everything they contain) into an emptied registry. It runs after each compaction level and before a snapshot is taken.
 

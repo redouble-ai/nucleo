@@ -5,6 +5,15 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **The artifacts shown after a tool's result or an object in a turn are a note.** They are
+  kept in the turn as an `InfoBlock` with no text for a person, so an application that
+  replays a stored conversation no longer shows them as a message the person sent. The model
+  reads them in the note's `details`, an array of the artifacts each with its reference, in
+  place of the `=== ARTIFACTS ===` text block; the objective still shows its artifacts under
+  that header in the system text. `ContentProcessor.isArtifactsNote` tells such a note apart.
+  A stored conversation saved before this keeps its text blocks, which a compaction no longer
+  removes.
+
 - **Any number of texts are embedded in as few provider calls as the model allows.**
   `EmbedCall.forTexts(parent, texts, purpose)` returns one job per call to the embeddings
   model, cut by what the catalog entry says one call carries (`max_inputs_per_call`,

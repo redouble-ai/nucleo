@@ -144,7 +144,7 @@ When a client is about to call its model, it asks the conversation for
 text, the tool definitions, and the turns, each one a user turn or an assistant turn.
 Objects are serialized on the way, with every artifact replaced by its reference, and the
 artifacts an object or a tool result refers to are shown right after it, in the same turn,
-under `=== ARTIFACTS ===`. Nothing is appended after the turns, so what was sent before
+in a note (`InfoBlock`) that holds them by reference. Nothing is appended after the turns, so what was sent before
 stays byte for byte what a provider's prompt cache stored.
 
 That split is made once, here, for every provider. A client writes the objective into its

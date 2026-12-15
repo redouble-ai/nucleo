@@ -78,18 +78,18 @@ String ref = registry.register(cite);  // Returns "«artifact:link:cite~a7f3b2»
 ```
 
 **3. The artifact is shown where it arrived.** The message that carries a tool's result
-carries, after its results, a text block showing each artifact they returned under its
-reference, with long fields shown as summaries, so the model reasons over the real content.
-The result itself stays as the tool returned it:
+carries, after its results, a note (`ContentBlocks.InfoBlock`) showing each artifact they
+returned under its reference, with long fields shown as summaries, so the model reasons over
+the real content. The result itself stays as the tool returned it. The model is sent the note
+as JSON:
 
 ```
-=== ARTIFACTS ===
---- «artifact:link:cite~a7f3b2» ---
-{
-  "doi": "10.1038/s41586-024-07386-0",
-  "authors": ["Smith, J.", "Chen, L."]
-}
+{"type":"info","severity":"INFO","timestamp":"...","text":"The artifacts referred to above are in details, ...",
+ "details":[{"artifact_ref":"«artifact:link:cite~a7f3b2»","doi":"10.1038/s41586-024-07386-0","authors":["Smith, J.","Chen, L."]}]}
 ```
+
+The note is stored as a note, so whatever shows a stored conversation to a person can tell it
+from the person's words; it has no text for a person.
 
 What a result showed is written into the conversation when its turn is first sent, and is
 never rewritten. An artifact returned by two tool calls is shown in both results and held
@@ -179,7 +179,7 @@ A reference has the form `«artifact:type~id»`, with the guillemets: the artifa
 `@TypeAlias`, then a short random id. The delimiters make a reference stand out from the prose
 around it, so it survives the model's context intact, and the type tells a reader, person or
 model, what it points at without looking it up. The same form is used everywhere: in the
-`=== ARTIFACTS ===` section of a result, in the `{"@ref": ...}` placeholders, in `artifact_refs` lists and in tool
+note that shows a result's artifacts, in the `{"@ref": ...}` placeholders, in `artifact_refs` lists and in tool
 inputs that take a reference. A model that writes a reference without the guillemets or the
 `artifact:` prefix is still understood: `ArtifactRegistry.normalizeToKey()` turns every
 variant into the canonical form, `ArtifactRegistry.refsMentionedIn()` finds the references

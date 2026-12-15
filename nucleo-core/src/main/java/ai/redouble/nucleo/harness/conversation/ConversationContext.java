@@ -1288,7 +1288,7 @@ public class ConversationContext implements Serializable {
 
     /**
      * Removes from every message the artifacts it shows, and settles every message so that
-     * no rendering shows them again: a message that was sent loses the text blocks its
+     * no rendering shows them again: a message that was sent loses the notes its
      * artifacts were written into, and a message not yet sent is sent without any. Called
      * as a compaction begins. The artifacts stay in the registry, a model reads them by
      * their references, and what the objective shows is untouched.
@@ -1341,11 +1341,14 @@ public class ConversationContext implements Serializable {
         List<ContentBlock> objectiveBlocks = new ArrayList<>(head.values());
         ResponseRequirements requirements = new ResponseRequirements(formatter.supportsNativeToolCalling(), thinkingActive);
         objectiveBlocks.addAll(replyFormatPosition(head, objectiveBlocks), replyFormatDefinitions(stream, requirements));
-        // An object of an objective that was sent is its JSON and the artifacts it showed then
+        // An object of the objective is its JSON and the artifacts it shows as text: those it
+        // showed when it was sent, or, before then, those it shows now
         Map<ContentBlock, String> keptBySlot = new IdentityHashMap<>();
         for (Map.Entry<String, ContentBlock> slot : head.entrySet()) {
-            if (slot.getValue() instanceof PojoBlock && objectiveArtifacts.containsKey(slot.getKey())) {
-                keptBySlot.put(slot.getValue(), objectiveArtifacts.get(slot.getKey()));
+            if (slot.getValue() instanceof PojoBlock) {
+                keptBySlot.put(slot.getValue(), objectiveArtifacts.containsKey(slot.getKey())
+                        ? objectiveArtifacts.get(slot.getKey())
+                        : processor.artifactsOf(slot.getValue()));
             }
         }
         for (int i = objectiveBlocks.size() - 1; i >= 0; i--) {

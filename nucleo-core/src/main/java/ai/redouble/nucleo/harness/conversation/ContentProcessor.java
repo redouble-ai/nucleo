@@ -6,11 +6,13 @@
 
 package ai.redouble.nucleo.harness.conversation;
 
+import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.schema.*;
 
+import java.time.*;
 import java.util.*;
 import java.util.regex.*;
 
@@ -20,8 +22,9 @@ import java.util.regex.*;
  * <p>An object block is written through {@code NucleoJsonSerializer.writeSummarizedWithRefs}:
  * every artifact in it becomes its reference and is registered in the conversation's
  * registry. The artifacts so written are then shown, each with its fields, right after the
- * text that refers to them: after the object in the same turn, and inside a tool's result
- * for the artifacts that result returned. An artifact is shown wherever a block refers to
+ * text that refers to them: in a note after the object in the same turn, in a note after a
+ * turn's tool results for the artifacts those results returned, and after the objective in
+ * the system text. An artifact is shown wherever a block refers to
  * it, so one returned by two tool calls is shown in both results, and nothing is appended
  * to the end of a request.
  *
@@ -35,9 +38,12 @@ import java.util.regex.*;
  * @since 0.1 (2025-11-13)
  */
 public class ContentProcessor {
-    /** What opens the artifacts shown after the text that refers to them. */
-    public static final String ARTIFACTS_HEADER = "\n\n=== ARTIFACTS ===\n"
-            + "A long field shows a summary, marked [SUMMARY: N chars], in place of its N characters; get_artifact_field(ref, fieldName) reads it whole.\n\n";
+    /** How a long field of an artifact is shown, which the model reads before the artifacts. */
+    private static final String SUMMARIES = "A long field shows a summary, marked [SUMMARY: N chars], in place of its N characters; get_artifact_field(ref, fieldName) reads it whole.";
+    /** What opens the artifacts the objective shows, in the system text. */
+    public static final String ARTIFACTS_HEADER = "\n\n=== ARTIFACTS ===\n" + SUMMARIES + "\n\n";
+    /** The text of the note that shows the artifacts of a turn, which holds them in its details. */
+    public static final String ARTIFACTS_NOTE = "The artifacts referred to above are in details, each with its reference and its fields. " + SUMMARIES;
     /** An artifact written as a field: the one member of the object the serializer writes in its place. */
     private static final Pattern WRITTEN_AS_FIELD = Pattern.compile(
             "\"" + Pattern.quote(NucleoJsonSerializer.ARTIFACT_REF_AS_SHOWN) + "\"\\s*:\\s*\"(«artifact:[^»\"]+»)\"");
@@ -77,9 +83,9 @@ public class ContentProcessor {
 
     /**
      * Processes a list of content blocks for LLM consumption: an object becomes its JSON,
-     * followed by a text block showing the artifacts written in it, and the tool results of
-     * the list are followed by one text block showing the artifacts written in them, each
-     * once. The results themselves, and every other block, pass through unchanged; a result
+     * followed by a note showing the artifacts written in it, and the tool results of
+     * the list are followed by one note showing the artifacts written in them, each
+     * once ({@link #withArtifactsKept}). The results themselves, and every other block, pass through unchanged; a result
      * that reports an error shows no artifact.
      *
      * @param blocks the blocks of a message whose artifacts are not settled
@@ -110,11 +116,12 @@ public class ContentProcessor {
 
     /**
      * The blocks of a turn that is being sent, to be kept in place of the given ones: the
-     * artifacts the turn shows written into it as text blocks of their own, so every later
-     * rendering shows the turn as it was first sent, whatever the registry holds by then. An
-     * object is followed by a text block of its artifacts, and the turn's tool results are
-     * followed, after the last of them, by one text block of the artifacts written in them.
-     * Every given block is kept as it is.
+     * artifacts the turn shows written into it as notes of their own ({@link #artifactsNote}),
+     * so every later rendering shows the turn as it was first sent, whatever the registry
+     * holds by then, and whatever shows the stored turn to a person can tell the note from
+     * the person's words. An object is followed by a note of its artifacts, and the turn's
+     * tool results are followed, after the last of them, by one note of the artifacts written
+     * in them. Every given block is kept as it is.
      */
     public List<ContentBlock> withArtifactsKept(List<ContentBlock> blocks) {
         List<ContentBlock> kept = new ArrayList<>();
@@ -123,9 +130,12 @@ public class ContentProcessor {
         for (ContentBlock block : blocks) {
             kept.add(block);
             if (block instanceof PojoBlock) {
-                String artifacts = show(((JsonBlock)processForLLM(block)).json());
-                if (!artifacts.isEmpty()) {
-                    kept.add(new TextBlock(artifacts));
+                List<Artifact> written = writtenAsFields(((JsonBlock)processForLLM(block)).json(), context.getArtifactRegistry());
+                if (!written.isEmpty()) {
+                    for (Artifact artifact : written) {
+                        shown.putIfAbsent(ArtifactRegistry.normalizeToKey(artifact.getArtifactRef()), artifact);
+                    }
+                    kept.add(artifactsNote(written));
                 }
             }
             else if (block instanceof ToolResultBlock result) {
@@ -139,23 +149,42 @@ public class ContentProcessor {
         }
         if (!returned.isEmpty()) {
             returned.forEach(shown::putIfAbsent);
-            kept.add(afterResults, new TextBlock(showArtifacts(new ArrayList<>(returned.values()))));
+            kept.add(afterResults, artifactsNote(new ArrayList<>(returned.values())));
         }
         return kept;
     }
 
     /**
-     * The given blocks without the artifacts a sent turn shows: every text block written by
+     * The given blocks without the artifacts a sent turn shows: every note written by
      * {@link #withArtifactsKept} is left out, and every other block is kept as it is.
      */
     public static List<ContentBlock> withoutShownArtifacts(List<ContentBlock> blocks) {
         List<ContentBlock> without = new ArrayList<>();
         for (ContentBlock block : blocks) {
-            if (!(block instanceof TextBlock text && text.text().startsWith(ARTIFACTS_HEADER))) {
+            if (!isArtifactsNote(block)) {
                 without.add(block);
             }
         }
         return without;
+    }
+
+    /** Whether the block is a note {@link #withArtifactsKept} wrote, which shows a turn's artifacts. */
+    public static boolean isArtifactsNote(ContentBlock block) {
+        return block instanceof InfoBlock info && info.text().equals(ARTIFACTS_NOTE);
+    }
+
+    /**
+     * The note that shows the given artifacts in a turn: {@link #ARTIFACTS_NOTE} for the model,
+     * the artifacts as its details, an array of them, each as
+     * {@code NucleoJsonSerializer.writeSummarized} writes it, its reference included, and
+     * nothing for a person.
+     */
+    static InfoBlock artifactsNote(List<Artifact> artifacts) {
+        StringJoiner details = new StringJoiner(",", "[", "]");
+        for (Artifact artifact : artifacts) {
+            details.add(NucleoJsonSerializer.writeSummarized(artifact));
+        }
+        return new InfoBlock(ARTIFACTS_NOTE, details.toString(), null, UserNotificationEvent.Severity.INFO, Instant.now());
     }
 
     /**

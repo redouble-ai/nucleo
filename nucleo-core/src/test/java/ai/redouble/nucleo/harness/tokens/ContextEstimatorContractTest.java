@@ -327,8 +327,8 @@ class ContextEstimatorContractTest {
         PreparedConversation prepared = conversation.render(formatter, false);
         assertEquals(2, prepared.turns().size(), "the artifact is part of the turn that returned it");
         assertTrue(prepared.turns().getLast().contentBlocks().get(1) instanceof TextBlock shown
-                        && shown.text().startsWith(ContentProcessor.ARTIFACTS_HEADER) && shown.text().contains("https://example.org/ports"),
-                "shown in a text block of the same turn, after the tool's result");
+                        && shown.text().contains(ContentProcessor.ARTIFACTS_NOTE) && shown.text().contains("https://example.org/ports"),
+                "shown in a note of the same turn, after the tool's result, which the model is sent as its JSON");
     }
 
     @Test

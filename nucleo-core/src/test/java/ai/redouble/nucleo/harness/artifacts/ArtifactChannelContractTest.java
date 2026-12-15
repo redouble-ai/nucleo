@@ -105,14 +105,14 @@ public class ArtifactChannelContractTest {
         assertEquals("{\"page\":{\"@ref\":\"" + ref + "\"}}", ((ContentBlocks.ToolResultBlock)last.contentBlocks().getFirst()).resultJson(),
                 "the result is what the tool returned and nothing more, the artifact as its reference");
         String rendered = ((ContentBlocks.TextBlock)last.contentBlocks().get(1)).text();
-        assertTrue(rendered.contains("=== ARTIFACTS ==="),
-                "the documented header opens the artifacts the result returned");
-        assertTrue(rendered.contains("--- " + ref + " ---"), "each artifact is shown under its reference");
+        assertTrue(rendered.contains("\"type\":\"info\"") && rendered.contains(ContentProcessor.ARTIFACTS_NOTE),
+                "the artifacts the result returned are shown in a note, which the model is sent as its JSON");
+        assertTrue(rendered.contains("\"details\":[{\"artifact_ref\":\"" + ref + "\""), "each artifact is shown with its reference: " + rendered);
         assertTrue(rendered.contains("[SUMMARY:"),
                 "a long summarizable field renders as a summary with the length prefix, not verbatim");
         assertFalse(rendered.contains("C".repeat(20_000)),
                 "the 20K-char content itself must not flood the context");
-        assertTrue(prepared.systemText() == null || !prepared.systemText().contains("=== ARTIFACTS ==="),
+        assertTrue(prepared.systemText() == null || !prepared.systemText().contains(ContentProcessor.ARTIFACTS_HEADER.trim()),
                 "and none of it leaks into the system channel");
     }
 

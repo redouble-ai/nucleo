@@ -121,8 +121,10 @@ class ArtifactsInConversationTest {
         String text = textOf(prepared.turns().getFirst());
         String ref = holder.getPage().getArtifactRef();
         assertNotNull(ref, "writing the object registered the artifact");
-        assertTrue(text.indexOf("\"@ref\"") < text.indexOf(ContentProcessor.ARTIFACTS_HEADER.trim()), "the object first, with the artifact as its reference, then the artifact: " + text);
-        assertTrue(text.contains("--- " + ref + " ---") && text.contains("https://example.com/in-a-turn"), "the artifact is shown under its reference with its fields");
+        assertTrue(text.indexOf("\"@ref\"") < text.indexOf(ContentProcessor.ARTIFACTS_NOTE), "the object first, with the artifact as its reference, then the note of the artifact: " + text);
+        assertTrue(text.contains(ref) && text.contains("https://example.com/in-a-turn"), "the note shows the artifact with its reference and its fields");
+        conversation.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        assertTrue(turn.getContentBlocks().stream().anyMatch(ContentProcessor::isArtifactsNote), "a sent turn keeps the artifact as a note, which no person typed");
     }
 
     @Test
@@ -152,7 +154,7 @@ class ArtifactsInConversationTest {
     }
 
     @Test
-    void theResultsOfATurnStayAsReturned_andOneTextBlockAfterThemShowsTheirArtifactsEachOnce() {
+    void theResultsOfATurnStayAsReturned_andOneNoteAfterThemShowsTheirArtifactsEachOnce() {
         ConversationContext conversation = conversation();
         String shared = conversation.getArtifactRegistry().register(page("in-both-results"));
         String own = conversation.getArtifactRegistry().register(page("in-the-second-only"));
@@ -165,11 +167,14 @@ class ArtifactsInConversationTest {
         conversation.addMessage(results);
         conversation.prepareMessagesForLLM(new GenericContentFormatter(), false);
         List<ContentBlock> blocks = results.getContentBlocks();
-        assertEquals(3, blocks.size(), "two results and one block of artifacts");
+        assertEquals(3, blocks.size(), "two results and one note of artifacts");
         assertEquals(asField(shared), ((ToolResultBlock)blocks.get(0)).resultJson(), "a result is what its tool returned and nothing more");
         assertInstanceOf(ToolResultBlock.class, blocks.get(1), "the results stay together, as a provider requires");
-        String shown = ((TextBlock)blocks.get(2)).text();
-        assertTrue(shown.startsWith(ContentProcessor.ARTIFACTS_HEADER), "the artifacts are a text block of their own, after the last result");
+        assertTrue(ContentProcessor.isArtifactsNote(blocks.get(2)), "the artifacts are a note of their own, after the last result");
+        InfoBlock note = (InfoBlock)blocks.get(2);
+        assertNull(note.humanText(), "a person is shown nothing of the note");
+        String shown = note.detailsJson();
+        assertTrue(shown.startsWith("[") && shown.contains(shared) && shown.contains(own), "the details list each artifact with its reference: " + shown);
         assertEquals(1, occurrences(shown, "https://example.com/in-both-results"), "an artifact two results of the turn return is shown once");
         assertEquals(1, occurrences(shown, "https://example.com/in-the-second-only"));
     }
@@ -188,10 +193,10 @@ class ArtifactsInConversationTest {
         conversation.addMessage(unsent);
 
         conversation.removeShownArtifacts();
-        assertEquals(List.of(new ToolResultBlock("call-1", asField(first), false)), sent.getContentBlocks(), "a sent turn loses the block its artifacts were written into and keeps its result");
+        assertEquals(List.of(new ToolResultBlock("call-1", asField(first), false)), sent.getContentBlocks(), "a sent turn loses the note its artifacts were written into and keeps its result");
         PreparedConversation next = conversation.prepareMessagesForLLM(new GenericContentFormatter(), false);
         String all = textOf(next.turns().get(1)) + textOf(next.turns().get(3));
-        assertFalse(all.contains(ContentProcessor.ARTIFACTS_HEADER.trim()), "no later rendering shows an artifact in a message that was there at the removal, sent before it or not");
+        assertFalse(all.contains(ContentProcessor.ARTIFACTS_NOTE), "no later rendering shows an artifact in a message that was there at the removal, sent before it or not");
         assertTrue(all.contains(first) && all.contains(second), "each artifact stays named by its reference");
         assertEquals(List.of(new ToolResultBlock("call-2", asField(second), false)), unsent.getContentBlocks());
         assertNotNull(conversation.getArtifactRegistry().get(first), "the registry holds the artifacts, to be read by reference");
@@ -202,7 +207,7 @@ class ArtifactsInConversationTest {
         assertTrue(textOf(conversation.prepareMessagesForLLM(new GenericContentFormatter(), false).turns().get(5)).contains("https://example.com/never-shown"),
                 "a result that arrives after the removal shows its artifacts as any result does");
         ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
-        assertFalse(textOf(restored.render(new GenericContentFormatter(), false).turns().get(1)).contains(ContentProcessor.ARTIFACTS_HEADER.trim()),
+        assertFalse(textOf(restored.render(new GenericContentFormatter(), false).turns().get(1)).contains(ContentProcessor.ARTIFACTS_NOTE),
                 "and a restored conversation shows none where they were removed");
     }
 
@@ -262,7 +267,7 @@ class ArtifactsInConversationTest {
         conversation.addMessage(result("call-1", "{\"table\":\"reference | title\\n" + ref + " | table-row\"}"));
         PreparedConversation prepared = conversation.render(new GenericContentFormatter(), false);
         String text = textOf(prepared.turns().getLast());
-        assertFalse(text.contains(ContentProcessor.ARTIFACTS_HEADER.trim()), "a reference inside a text is no field, so nothing is shown beyond what the tool wrote: " + text);
+        assertFalse(text.contains(ContentProcessor.ARTIFACTS_NOTE), "a reference inside a text is no field, so nothing is shown beyond what the tool wrote: " + text);
         assertFalse(text.contains("https://example.com/table-row"));
         assertSame(row, conversation.getArtifactRegistry().get(ref), "the row resolves whole by its reference");
     }
