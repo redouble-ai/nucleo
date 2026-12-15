@@ -121,7 +121,8 @@ public class DateCalculatorTool extends AbstractTool<DateCalculatorInput, DateCa
             return LocalDate.parse(value, DATE_FORMAT);
         }
         catch (DateTimeParseException e) {
-            throw new InvalidInputException(param, value, "must be a yyyy-MM-dd date: " + e.getMessage());
+            // the parser's message quotes the model's text: it reaches the log as the cause, never the model
+            throw new InvalidInputException(param, value, "must be a yyyy-MM-dd date", e);
         }
     }
 }

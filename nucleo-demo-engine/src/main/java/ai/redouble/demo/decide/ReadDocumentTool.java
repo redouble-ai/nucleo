@@ -55,13 +55,14 @@ public class ReadDocumentTool extends DecisionTool<FileEntry, Document> {
             switch (input.getKind()) {
                 case FileEntry.TEXT -> document.setText(text(file));
                 case FileEntry.OFFICE -> document.setText(DeterministicExtractTool.officeText(file));
+                // the file's name and kind come in with the input: the log reads them, the model's rule does not
                 case FileEntry.PDF, FileEntry.IMAGE -> throw new InvalidInputException("file", input.getName(),
-                        "a text file or an Office document; " + input.getName() + " is " + (input.getKind().equals(FileEntry.PDF) ? "a PDF" : "an image")
+                        "a text file or an Office document; this one is " + (input.getKind().equals(FileEntry.PDF) ? "a PDF" : "an image")
                                 + ", which needs a model that can see, and this palette has none");
                 case FileEntry.BINARY -> throw new InvalidInputException("file", input.getName(),
-                        "a text file or an Office document; " + input.getName() + " is binary, there is no text in it");
-                case FileEntry.EMPTY -> throw new InvalidInputException("file", input.getName(), "a file with something in it; " + input.getName() + " is empty");
-                default -> throw new InvalidInputException("file", input.getName(), "a file of a kind the listing names; " + input.getKind() + " is not one");
+                        "a text file or an Office document; this one is binary, there is no text in it");
+                case FileEntry.EMPTY -> throw new InvalidInputException("file", input.getName(), "a file with something in it; this one is empty");
+                default -> throw new InvalidInputException("file", input.getName(), "a file of a kind the listing names; this one's kind is not one");
             }
         }
         catch (IOException e) {
@@ -92,7 +93,7 @@ public class ReadDocumentTool extends DecisionTool<FileEntry, Document> {
         }
         if (text.length() > 0 && (double) undecodable / text.length() > UNDECODABLE_SHARE) {
             throw new InvalidInputException("file", input.getName(), "a text file; " + undecodable + " of " + text.length()
-                    + " characters of " + input.getName() + " do not decode, so it is not one");
+                    + " characters of this one do not decode, so it is not one");
         }
         return text.toString();
     }

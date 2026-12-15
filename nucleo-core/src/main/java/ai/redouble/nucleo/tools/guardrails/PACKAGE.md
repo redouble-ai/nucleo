@@ -106,8 +106,10 @@ Nothing else is wired: no guardrail class, no registration, no setup per tool. W
 agent is submitted, Nucleo seals its scope onto it, and from then on neither code nor model
 output can change it. Every job the agent submits whose input implements the marker is
 judged against the sealed scope before the job exists. A call that names C-200 is refused
-with a `GuardrailException` whose message is `Scope mismatch: this flow is bound to
-CustomerScope[customerId=C-100] but the input names CustomerScope[customerId=C-200]`. The
+with a `GuardrailException`. The log reads `Scope mismatch: this flow is bound to
+CustomerScope[customerId=C-100] but the input names CustomerScope[customerId=C-200]`; the
+model reads `Scope mismatch: this flow is bound to CustomerScope[customerId=C-100], and the
+input names another`, never the value it wrote. The
 model receives it as the result of that call, marked as a mistake it can correct, and
 answers without C-200's data. Code that submits such a job itself sees the same refusal
 through the handle: `get()` throws an `ExecutionException` caused by the

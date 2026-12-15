@@ -92,7 +92,7 @@ refused at the search agent's step, two agents below the binding, with a mistake
 read:
 
 ```
-Scope mismatch: this flow is bound to CustomerScope[customerId=Smith] but the input names CustomerScope[customerId=Jones]
+Scope mismatch: this flow is bound to CustomerScope[customerId=Smith], and the input names another
 ```
 
 The search reports Smith's own latest order, A-2007, and the reply is right. A principal the

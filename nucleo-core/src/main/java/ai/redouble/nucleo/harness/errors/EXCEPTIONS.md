@@ -38,6 +38,14 @@ Every Nucleo exception carries two messages, one for each reader:
 | `getMessage()` | the log and the developer: technical | "System error in Tool instantiation: Failed to create instance of com.foo.MyTool" |
 | `getLLMMessage()` | the model: plain and actionable | "A system error occurred in Tool instantiation. The operation could not be completed." |
 
+**The model never reads back a value it sent.** When a tool refuses its input, the model
+reads what was refused and why; the value itself, the identifier that names nothing, the
+scope a call claimed, goes to the log only. The model wrote that value a moment before and
+the refusal comes back on that very call, and a value carried in from a document, an email
+or a user can hold an instruction, which repeated in the runtime's message would reach the
+model a second time as the runtime's own words. A tool that writes its own rule or reason
+follows the same rule: name the field, never quote what was in it.
+
 The unchecked ones described below carry one message: a `CorrectableRuntimeLLMException`
 or `UncorrectableRuntimeLLMException` is constructed from its message for the model, and
 `getMessage()` returns that same string. `explainToLLM()` is the message together with the
@@ -51,11 +59,11 @@ The first choice is whose problem the failure is.
 arguments and call again.
 
 - `InvalidInputException(parameterName, invalidValue, validationRule)` - the input broke a
-  rule: invalid syntax, a blank field. The model reads the parameter, the value and the
-  rule, so write the rule as the way to get it right.
+  rule: invalid syntax, a blank field. The model reads the parameter and the rule, so write
+  the rule as the way to get it right; the log reads the value too.
 - `ResourceNotFoundException(resourceType, identifier)` - a well-formed identifier that
-  names nothing, a fetch by id that finds no record. The model is told to try another
-  identifier or another tool.
+  names nothing, a fetch by id that finds no record. The model reads the kind of resource and
+  is told to try another identifier or another tool; the log reads the identifier.
 - `GuardrailException` - a guardrail refused the call ([Writing
   guardrails](../../guardrails/PACKAGE.md)).
 

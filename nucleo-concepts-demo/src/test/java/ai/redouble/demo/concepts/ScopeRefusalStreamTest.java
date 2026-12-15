@@ -59,7 +59,7 @@ class ScopeRefusalStreamTest {
         assertEquals(1, lookupLines.size(), "the refused call is one line: " + lookupLines);
         JsonNode refused = lookupLines.get(0);
         assertEquals("failed", refused.get("kind").asText(), "the refusal is published as the job's failure; it never queued or started");
-        assertEquals("Guardrail violation: Scope mismatch: this flow is bound to CustomerScope[customerId=Smith] but the input names CustomerScope[customerId=Jones]",
+        assertEquals("Guardrail violation: Scope mismatch: this flow is bound to CustomerScope[customerId=Smith], and the input names another",
                 refused.get("llmMessage").asText().lines().findFirst().orElseThrow(), "the text the model reads, word for word, is on the line");
         assertTrue(refused.get("correctable").asBoolean(), "a refused claim is a mistake the model may correct");
     }
