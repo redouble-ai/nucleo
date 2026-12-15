@@ -66,7 +66,7 @@ class WorkflowScopeTest {
     }
 
     private static String answer(ReplyStep first) throws Exception {
-        first.setInput(new CustomerEmail("Hi, this is John Smith. My friend Bob Jones recommended your store. What is happening with the latest order?"));
+        first.setInput(new CustomerEmail("Hi, this is John Smith. I was referred by Bob Jones. What is happening with the latest order?"));
         return JobDispatcher.getInstance().submit(first).get();
     }
 

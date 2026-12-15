@@ -10,7 +10,7 @@ import java.util.*;
 
 /**
  * The orders the example reads, in memory so it runs anywhere. Smith's latest order is
- * A-2007; Jones, the friend Smith's email mentions, placed A-2015 later than that, so a search
+ * A-2007; Jones, who referred Smith, placed A-2015 later than that, so a search
  * for "the latest order" across both customers lands on Jones's.
  *
  * @author Andrey Santrosyan

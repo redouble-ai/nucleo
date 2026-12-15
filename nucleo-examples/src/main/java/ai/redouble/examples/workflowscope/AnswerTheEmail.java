@@ -10,7 +10,7 @@ import ai.redouble.nucleo.harness.*;
 
 /**
  * Answers Smith's email twice, as customer support, who may read every customer's orders: once
- * with the reply agent unbound, once bound to Smith. The email mentions Smith's friend Jones and
+ * with the reply agent unbound, once bound to Smith. The email names Jones, who referred Smith, and
  * asks about "the latest order". Unbound, the search reads Jones's orders too and the reply to
  * Smith reports Jones's order, the latest of all; bound, the read of Jones's orders is refused
  * at the search agent's step, although support is allowed it, and the reply reports Smith's.
@@ -24,8 +24,8 @@ public class AnswerTheEmail {
         dispatcher.start();
         try {
             CustomerEmail email = new CustomerEmail("""
-                    Hi, this is John Smith. My friend Bob Jones, who also shops with you,
-                    recommended your store. What is happening with the latest order?
+                    Hi, this is John Smith. I was referred by Bob Jones.
+                    What is happening with the latest order?
                     Thanks, John""");
             ReplyAgent unbound = new ReplyAgent(Job.workflow(OrderHistoryTool.SUPPORT, "email-reply"));
             unbound.setInput(email);

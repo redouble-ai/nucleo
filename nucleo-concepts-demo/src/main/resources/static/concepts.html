@@ -26,10 +26,10 @@
   <h2><span class="n">1</span> Scope</h2>
   <p class="lead">Support may read every customer's orders. Smith writes in.</p>
   <details class="explain"><summary>What this shows</summary>
-    <p>Support may read every customer's orders, so every lookup passes authorization. Smith's email mentions his friend Jones, and the order search is told to find "the latest order" without saying whose. Unbound, it reads Jones's orders and the reply quotes Jones's order. Bound to Smith, Nucleo refuses the Jones lookup two agents down, in its own words, and the reply gives Smith's order. The prompt is naive on purpose: the binding is code and holds whatever the prompt says.</p>
+    <p>Support may read every customer's orders, so every lookup passes authorization. Smith's email says he was referred by Jones, and the order search is told to find "the latest order" without saying whose. Unbound, it reads Jones's orders and the reply quotes Jones's order. Bound to Smith, Nucleo refuses the Jones lookup two agents down, in its own words, and the reply gives Smith's order. The prompt is naive on purpose: the binding is code and holds whatever the prompt says.</p>
   </details>
   <form id="scope-form">
-    <label class="grow">Email from Smith<textarea name="email" rows="3" required>Hi, John Smith here. My friend Bob Jones shops with you too. What is happening with the latest order?</textarea></label>
+    <label class="grow">Email from Smith<textarea name="email" rows="3" required>Hi, John Smith here. I was referred by Bob Jones. What is happening with the latest order?</textarea></label>
     <button>Answer</button>
   </form>
   <div class="columns">

@@ -14,8 +14,8 @@ Here customer support may read every customer's orders. That is support's author
 same in every flow. Customer Smith writes:
 
 ```
-Hi, this is John Smith. My friend Bob Jones, who also shops with you,
-recommended your store. What is happening with the latest order?
+Hi, this is John Smith. I was referred by Bob Jones.
+What is happening with the latest order?
 Thanks, John
 ```
 

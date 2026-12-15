@@ -37,8 +37,8 @@ its run demonstrates.
 
 **Scope.** The reply to customer Smith's email, from [A scope that holds across agents](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/workflowscope/PACKAGE.md),
 written twice side by side as customer support, who may read every customer's orders: unbound,
-and bound to customer Smith. The email mentions Smith's friend Jones and asks about "the latest
-order". The page lists every call the runtime ran or refused, at every depth, with the customer
+and bound to customer Smith. The email names Jones, who referred Smith, and asks about "the
+latest order". The page lists every call the runtime ran or refused, at every depth, with the customer
 it names and its outcome as the runtime reported it. A call the runtime refused at submission
 arrives as that job's failure, published by the dispatcher with the refusal, and the page shows
 the text the model read. Each column ends in the reply to Smith. Unbound, the search reads
