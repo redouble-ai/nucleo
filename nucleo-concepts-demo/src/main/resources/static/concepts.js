@@ -53,6 +53,12 @@ function callTracker() {
     jobs,
     calls,
     line(l) {
+      // a call no job carried out (a tool that does not exist), with the text the model read in its next request
+      if (l.type === 'refused') {
+        const call = calls.find(c => c.parent === l.parent && c.name === l.name && !c.job && !c.refused);
+        if (call) call.refused = l.llmMessage;
+        return;
+      }
       if (l.type !== 'job') return;
       const j = l.job;
       const job = jobs.get(j.id) || {id: j.id, parent: j.parent, name: j.name, tool: j.tool, own: j.own};
@@ -350,7 +356,12 @@ section('exceptions-form', async data => {
       const job = call.job ? tracker.jobs.get(call.job) : null;
       const argument = call.input ? Object.values(call.input).join(', ') : '';
       let outcome = badge('b-run', 'running');
-      if (job && job.failed) {
+      if (call.refused) {
+        outcome = `<div class="twotext">
+            <div><div class="label">${badge('b-warn', 'refused, not run')}</div></div>
+            <div><div class="label">the model read</div><pre>${esc(call.refused)}</pre></div></div>`;
+      }
+      else if (job && job.failed) {
         outcome = `<div class="twotext">
             <div><div class="label">the log</div><pre>${esc(job.failed.message)}</pre></div>
             <div><div class="label">the model read ${job.failed.correctable === true ? badge('b-warn', 'correctable') : job.failed.correctable === false ? badge('b-bad', 'not correctable') : ''}</div>

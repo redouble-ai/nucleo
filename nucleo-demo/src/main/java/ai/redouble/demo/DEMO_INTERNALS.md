@@ -271,7 +271,10 @@ role the process runs under: whatever the AWS default chains resolve).
   carrying `result` as
   the tool returned it), failed, timed_out and cancelled with the message; a failed line
   whose error is one of Nucleo's exceptions also carries `llmMessage`, the text the calling
-  model reads (`explainToLLM()`), and `correctable`. Every terminal
+  model reads (`explainToLLM()`), and `correctable`. A call the model decided that no job
+  ever carried out, such as a call to a tool that does not exist, is a `refused` line
+  (`parent`, `name`, `llmMessage`): the text the model read is the call's result in the
+  thinker's next request as it was sent, found there by the call's id. Every terminal
   line carries `measured`, the run's totals so far (`RunMeasure`: calls, tokens, latency,
   cost, the model that served, the wall time), summed the way the benchmark's rows are. The
   last line is `workflow_complete` with the `DemoAnswer` (`answer`, `skillsUsed`), the
