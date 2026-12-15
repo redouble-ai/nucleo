@@ -3,7 +3,7 @@
 Every release of Nucleo, newest first. Released artifacts are on Maven Central under the
 group `ai.redouble`; a published version is never changed in place.
 
-## Unreleased
+## 0.1.6 (2026-12-15)
 
 - **A refusal never repeats the model's own wrong argument back to it.** The model reads what
   was refused and why; the value it sent, the identifier that names nothing, the scope a call
@@ -27,6 +27,17 @@ group `ai.redouble`; a published version is never changed in place.
   `EmbedCall.forTexts(parent, texts, purpose)` returns one job per call to the embeddings
   model, cut by what the catalog entry says one call carries (`max_inputs_per_call`,
   `max_tokens_per_call`); an entry that states neither is sent one text per call, as before.
+
+- **An embeddings call reports the rate limits its endpoint states.** The response of a call
+  through `OpenAICompatibleEmbeddingsClient` or `AzureOpenAIEmbeddingsClient` carries the
+  endpoint's response headers under `getProviderHeaders()` and the limits they state under
+  `getRateLimitInfo()`, and a discovery run writes those limits into the embeddings entry's
+  `tpm` and `rpm`, as it does for a chat entry
+  ([#53](https://github.com/redouble-ai/nucleo/issues/53)).
+
+- **An example shows a scope that holds across agents.** In
+  `ai.redouble.examples.workflowscope` a principal allowed to read every customer is kept to
+  the one customer a reply is about, two agents below the binding.
 
 - **A note the runtime adds to a user turn is a block of its own, `InfoBlock`.** It is
   stored under its own type, so an application that replays a stored conversation to a
