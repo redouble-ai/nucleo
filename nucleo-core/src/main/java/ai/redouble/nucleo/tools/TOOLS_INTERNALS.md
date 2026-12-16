@@ -203,8 +203,13 @@ indistinguishable from one that was never populated, which matters when a skepti
 it could not verify something. Filtering applies even to tools the class itself declared,
 since the binding can be applied by a subclass constructor over an inherited declaration.
 
-`sub_thinker` and `request_tools` need no special case. `sub_thinker` declares
-`IRREVERSIBLE`, so the sweep withholds it like anything else above the ceiling.
+`sub_thinker` and `request_tools` need no special case in the sweep. A thinker registers
+`sub_thinker` as a `SubThinkerProvider`, whose impact is the holder's own ceiling, read
+at each ask, and `IRREVERSIBLE` when nothing binds the holder: the sub-agent is sealed with
+that same ceiling at the submission door, so a call to it can change what the holder can
+and no more. It is therefore within every ceiling its holder is held to and stays in a
+bound palette. A sub-agent copies its parent's providers except that one, and holds its
+own. `SubThinker` registered by its class alone names no holder and is `IRREVERSIBLE`.
 `request_tools` is read-only whatever its catalog holds, since listing and activating tools
 changes nothing outside the palette, so it stays; what it can grant a bound thinker is the
 catalog `ToolHub.catalogOf` filtered to the ceiling, and a tool that reached the registry

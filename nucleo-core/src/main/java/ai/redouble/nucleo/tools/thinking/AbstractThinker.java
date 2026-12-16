@@ -337,8 +337,9 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         this.toolRegistry.register(GetArtifactFieldTool.class);
         this.toolRegistry.register(ReadRowsTool.class);
         this.toolRegistry.register(ReadArtifactsTool.class);
-        // Sub-agent spawning - any thinker can delegate sub-tasks
-        this.toolRegistry.register(SubThinker.class);
+        // Sub-agent spawning - any thinker can delegate sub-tasks. The provider answers
+        // this thinker's ceiling as the tool's impact, since a sub-agent inherits it
+        this.toolRegistry.register(new SubThinkerProvider(this));
     }
 
     /**
@@ -556,7 +557,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      */
     protected void reconcileToolRegistry() {
         if (getDepth().ordinal() >= delegationThreshold().ordinal()) {
-            toolRegistry.register(SubThinker.class);
+            toolRegistry.register(new SubThinkerProvider(this));
         }
         else {
             toolRegistry.unregister(SubThinker.class);

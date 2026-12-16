@@ -344,7 +344,7 @@ public class ImpactPaletteTest {
     }
 
     @Test
-    void subThinkerIsWithheldByTheSameRuleAsAnyMutatingTool() {
+    void subThinkerRegisteredByItsClassAloneIsWithheldLikeAnyIrreversibleTool() {
         ToolRegistry registry = new ToolRegistry();
         registry.register(SubThinker.class);
         registry.register(ReaderTool.class);
@@ -352,7 +352,48 @@ public class ImpactPaletteTest {
         ImpactPalette.sweep(registry, ToolImpact.READ_ONLY, OWNER);
 
         assertFalse(registry.hasTool("sub_thinker"),
-                "delegation must not survive the sweep - a sub-agent does not inherit the parent's constraints");
+                "the class alone names no holder whose ceiling the sub-agent would take, so it is held to be irreversible");
+    }
+
+    @Test
+    void aBoundThinkerKeepsSubThinkerAtItsOwnCeiling() {
+        for (ToolImpact ceiling : List.of(ToolImpact.READ_ONLY, ToolImpact.REVERSIBLE)) {
+            Map<String, String> definitions = definitionsOf(new PaletteThinker(Job.workflow("test-user", "impact-palette-test"), ceiling));
+            String tag = ", " + ceiling.name().toLowerCase().replace('_', '-') + "]";
+            assertTrue(definitions.containsKey("sub_thinker"), "a sub-agent inherits its caller's ceiling, so delegating stays within it, under " + ceiling);
+            assertTrue(definitions.get("sub_thinker").endsWith(tag), "a call to sub_thinker can change what its holder can: " + definitions.get("sub_thinker"));
+        }
+    }
+
+    @Test
+    void anUnboundThinkersSubThinkerIsIrreversible() {
+        Map<String, String> definitions = definitionsOf(new PaletteThinker(Job.workflow("test-user", "impact-palette-test"), null));
+        assertTrue(definitions.get("sub_thinker").endsWith(", irreversible]"),
+                "nothing binds the holder, so its sub-agent can do whatever it can: " + definitions.get("sub_thinker"));
+    }
+
+    @Test
+    void aSubAgentHoldsItsOwnSubThinkerAndNeverItsParents() {
+        PaletteThinker parent = new PaletteThinker(Job.workflow("test-user", "impact-palette-test"), ToolImpact.REVERSIBLE);
+        SubThinker delegate = new SubThinker(parent);
+        int held = 0;
+        for (ToolProvider provider : delegate.getProviders()) {
+            if ("sub_thinker".equals(provider.name())) {
+                held++;
+                assertNotSame(providerNamed(parent, "sub_thinker"), provider,
+                        "the parent's sub_thinker answers the parent's ceiling; the delegate's answers its own");
+            }
+        }
+        assertEquals(1, held);
+    }
+
+    private static ToolProvider providerNamed(AbstractThinker<?, ?> thinker, String name) {
+        for (ToolProvider provider : thinker.getProviders()) {
+            if (name.equals(provider.name())) {
+                return provider;
+            }
+        }
+        throw new AssertionError(name + " is not among the thinker's tools");
     }
 
     @Test

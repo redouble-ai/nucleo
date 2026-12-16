@@ -192,11 +192,16 @@ still exists after it, and whatever the call added can be taken away again.
 
 A doer or a thinker may declare `READ_ONLY` or `REVERSIBLE` only when everything it can reach
 is at or below that impact. For a doer that means every job it submits. For a thinker it
-means its whole palette, through any agents in it, and a palette that cannot grow: a thinker
-that can widen its own palette while it runs, through `request_tools` or through a
-`sub_thinker` inheriting a tool above that impact, cannot declare it. Orchestrators whose
-effect is whatever the caller names - `sub_thinker`, and any fan-out doer running a worker
-the caller chose - can never declare either.
+means its whole palette, through any agents in it, and a palette that cannot grow above that
+impact. The way to make that hold is to bind the thinker to the same ceiling in its
+constructor (below): its catalog, what `request_tools` can grant it and every sub-agent it
+starts are then held to it. A fan-out doer running a worker the caller chose can never
+declare either.
+
+`sub_thinker` has the impact of the thinker that holds it. A sub-agent takes everything
+from the thinker that calls it, its ceiling included, so a call to `sub_thinker` can change
+what its holder can change: in a thinker bound to a ceiling it reads that ceiling and stays
+in the palette, and in a thinker nothing binds it reads `irreversible`.
 
 `request_tools`, `find_tools` and `request_skill` are read-only whatever they list: showing
 the tools there are and activating one changes the thinker's own palette and nothing outside
@@ -505,7 +510,8 @@ supervisor trustworthy is that it never ran anything that changed something; a s
 only promise "read-only from now on". It is available on `AbstractThinker`,
 `SingleObjectiveThinker`, `ReactiveThinker`, `ChatThinker` and `AbstractToollessThinker`, so
 it combines with any shape of thinker. It also travels: every sub-agent of a bound thinker,
-every agent it calls as a tool, and their own descendants are bound too, and a flow bound to
+every agent it calls as a tool, and their own descendants are bound too, which is why a
+bound thinker keeps `sub_thinker`, and a flow bound to
 one case keeps both its case and its binding through every delegation ([Scope and the trust
 boundary](guardrails/PACKAGE.md)).
 

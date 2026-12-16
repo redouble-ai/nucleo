@@ -117,6 +117,11 @@ public class SubThinker extends SingleObjectiveThinker<SubThinkerInput, SubThink
                     // per-turn catalog snapshots, rebuilt by this delegate's own reconcile
                     continue;
                 }
+                if (provider instanceof SubThinkerProvider) {
+                    // the parent's sub_thinker answers the PARENT's ceiling; this delegate
+                    // registered its own, which answers the ceiling sealed onto it
+                    continue;
+                }
                 addTool(provider);
             }
         }
