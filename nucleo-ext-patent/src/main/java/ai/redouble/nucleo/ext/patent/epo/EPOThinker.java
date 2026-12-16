@@ -37,7 +37,7 @@ import java.util.*;
 public class EPOThinker extends SingleObjectiveThinker<EPOThinkerInput, EPOThinkerOutput> {
     public EPOThinker(Identifiable parent) {
         // EPOThinkerOutput: a list of patent records with bibliographic fields
-        super(parent, new ThinkerDeclaration(Grade.MEDIUM, OutputSize.STANDARD));
+        super(parent, new ThinkerDeclaration(Grade.MEDIUM, OutputSize.STANDARD), ToolImpact.READ_ONLY);
         this.setAnswerHandler(new PojoResponseHandler<>(EPOThinkerOutput.class));
         this.setMaxIterations(10);
     }

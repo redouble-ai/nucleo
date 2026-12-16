@@ -31,7 +31,7 @@ import java.util.*;
 @Impact(ToolImpact.READ_ONLY)
 public class OrderSearchAgent extends SingleObjectiveThinker<CustomerEmail, LatestOrder> {
     public OrderSearchAgent(Identifiable parent) {
-        super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT));
+        super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT), ToolImpact.READ_ONLY);
         setAnswerHandler(new PojoResponseHandler<>(LatestOrder.class));
     }
 

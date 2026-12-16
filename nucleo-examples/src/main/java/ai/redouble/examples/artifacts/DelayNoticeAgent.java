@@ -30,7 +30,7 @@ import java.util.*;
 @Impact(ToolImpact.READ_ONLY)
 public class DelayNoticeAgent extends SingleObjectiveThinker<NoticeRequest, DelayNotice> {
     public DelayNoticeAgent(Identifiable parent) {
-        super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.STANDARD));
+        super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.STANDARD), ToolImpact.READ_ONLY);
         setAnswerHandler(new PojoResponseHandler<>(DelayNotice.class));
     }
 

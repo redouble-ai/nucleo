@@ -34,7 +34,7 @@ import java.util.*;
 public class UsptoOdpThinker extends SingleObjectiveThinker<UsptoOdpThinkerInput, UsptoOdpThinkerOutput> {
     public UsptoOdpThinker(Identifiable parent) {
         // UsptoOdpThinkerOutput: a list of application records with their fields
-        super(parent, new ThinkerDeclaration(Grade.MEDIUM, OutputSize.STANDARD));
+        super(parent, new ThinkerDeclaration(Grade.MEDIUM, OutputSize.STANDARD), ToolImpact.READ_ONLY);
         this.setAnswerHandler(new PojoResponseHandler<>(UsptoOdpThinkerOutput.class));
         this.setMaxIterations(10);
     }

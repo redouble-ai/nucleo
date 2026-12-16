@@ -62,7 +62,7 @@ public class LiteratureAggregator extends SingleObjectiveThinker<PaperAggregator
      */
     public LiteratureAggregator(Identifiable parent) {
         // LiteratureAggregationOutput: a synthesis over a list of papers; observed max 15.7K tokens
-        super(parent, new ThinkerDeclaration(Grade.XL, OutputSize.STANDARD));
+        super(parent, new ThinkerDeclaration(Grade.XL, OutputSize.STANDARD), ToolImpact.READ_ONLY);
         this.setAnswerHandler(new PojoResponseHandler<>(LiteratureAggregationOutput.class));
         this.setMaxIterations(20);
     }

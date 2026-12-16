@@ -36,7 +36,7 @@ import java.util.*;
 public class DemoAgent extends SingleObjectiveThinker<DemoQuery, DemoAnswer> {
 
     public DemoAgent(Identifiable parent) {
-        super(parent, new ThinkerDeclaration(Grade.MEDIUM, OutputSize.COMPACT));
+        super(parent, new ThinkerDeclaration(Grade.MEDIUM, OutputSize.COMPACT), ToolImpact.READ_ONLY);
         setAnswerHandler(new PojoResponseHandler<>(DemoAnswer.class));
         setMaxIterations(8);
         setUpstreamRetries(DemoPolicy.UPSTREAM_RETRIES);
