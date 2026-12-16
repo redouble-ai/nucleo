@@ -136,30 +136,20 @@ public final class RequestToolsProvider implements ToolProvider {
     }
 
     /**
-     * The highest impact it can admit: that of the tool of its catalog with the most, and
-     * none when a tool of the catalog declared none. The catalog of a bound thinker is made
-     * of tools at or below its ceiling alone, so its {@code request_tools} stays in its
-     * palette.
+     * Read-only, whatever its catalog holds: listing tools and activating one changes the
+     * thinker's own palette and nothing outside it. What a bound thinker may be granted and
+     * may call is held elsewhere: its catalog is made of the tools within its ceiling alone,
+     * and every call is checked against the ceiling ({@link ImpactPalette#require}).
      */
     @Override
     public ToolImpact impact() {
-        ToolImpact highest = ToolImpact.READ_ONLY;
-        for (ToolProvider provider : catalog) {
-            ToolImpact impact = provider.impact();
-            if (impact == null) {
-                return null;
-            }
-            if (!impact.within(highest)) {
-                highest = impact;
-            }
-        }
-        return highest;
+        return ToolImpact.READ_ONLY;
     }
 
     @Deprecated(since = "0.1.7", forRemoval = true)
     @Override
     public boolean readOnly() {
-        return impact() == ToolImpact.READ_ONLY;
+        return true;
     }
 
     @Override

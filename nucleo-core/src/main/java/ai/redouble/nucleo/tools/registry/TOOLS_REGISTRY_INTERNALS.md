@@ -81,12 +81,13 @@ removal - it decides what the model is OFFERED. `require` asserts a tool may RUN
 guarantee: the registry is rebuilt every turn and can be widened after the definitions were
 built (by `request_tools`, by system-wide tools, by a direct `addTool`), so only the
 per-call check holds. Both are called from `AbstractThinker`'s own call path, outside any
-overridable hook. `RequestToolsProvider` has the highest impact its catalog can admit, and
-none when a tool of the catalog declared none, so the sweep needs no special case for it:
-`ToolHub.catalogOf` gives a bound thinker the tools of its catalog within its ceiling alone,
-and its `request_tools` survives, while one that could admit a tool above the ceiling is
-swept like any such tool. `request_skill` survives (admitting a skill changes the
-conversation's own preamble and nothing outside it).
+overridable hook. `RequestToolsProvider` is read-only whatever its catalog holds, since
+listing and activating tools changes the palette and nothing outside it, so it survives
+every sweep with no special case. What it can grant is a separate matter: `ToolHub.catalogOf`
+gives a bound thinker the tools of its catalog within its ceiling alone, and a tool that
+entered the registry past that is swept before the next definitions and refused at the
+call. `request_skill` survives too (admitting a skill changes the conversation's own
+preamble and nothing outside it).
 
 ## The meta-tools
 

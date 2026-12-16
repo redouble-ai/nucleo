@@ -445,51 +445,46 @@ public class ImpactPaletteTest {
     }
 
     @Test
-    void requestToolsIsWithheldWhenItCouldAdmitAToolThatChangesSomething() {
+    void requestToolsIsReadOnlyWhateverItsCatalogHolds() {
+        assertEquals(ToolImpact.READ_ONLY, new RequestToolsProvider(Set.of()).impact());
+        assertEquals(ToolImpact.READ_ONLY,
+                new RequestToolsProvider(Set.of(ClassToolProvider.of(NoterTool.class), ClassToolProvider.of(DeleterTool.class))).impact(),
+                "listing and activating tools changes nothing, however much the tools themselves can change");
+        assertEquals(ToolImpact.READ_ONLY,
+                new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(WriterTool.class))).impact(),
+                "an undeclared tool in the catalog says nothing about request_tools itself");
+        assertEquals(ToolImpact.READ_ONLY, ClassToolProvider.of(RequestToolsTool.class).impact());
+    }
+
+    @Test
+    void requestToolsStaysInABoundPaletteAndTheToolsAboveTheCeilingDoNot() {
+        for (ToolImpact ceiling : List.of(ToolImpact.READ_ONLY, ToolImpact.REVERSIBLE)) {
+            ToolRegistry registry = new ToolRegistry();
+            registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(DeleterTool.class),
+                    ClassToolProvider.of(WriterTool.class))));
+            registry.register(ReaderTool.class);
+            registry.register(DeleterTool.class);
+            registry.register(WriterTool.class);
+
+            ImpactPalette.sweep(registry, ceiling, OWNER);
+
+            assertTrue(registry.hasTool(RequestToolsProvider.NAME), "request_tools is within every ceiling, under " + ceiling);
+            assertTrue(registry.hasTool("reader"));
+            assertFalse(registry.hasTool("deleter"), "a tool above the ceiling is withheld however it came, under " + ceiling);
+            assertFalse(registry.hasTool("writer"), "an undeclared tool is withheld, under " + ceiling);
+        }
+    }
+
+    @Test
+    void aToolGrantedAboveTheCeilingIsStillRefusedWhenCalled() {
+        // request_tools is offered to a bound thinker whatever its catalog holds, so the
+        // guarantee is the check at the call: a grant cannot carry a tool past the ceiling
         ToolRegistry registry = new ToolRegistry();
-        registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(WriterTool.class))));
-        registry.register(ReaderTool.class);
+        registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(DeleterTool.class))));
+        registry.register(DeleterTool.class);
 
-        ImpactPalette.sweep(registry, ToolImpact.READ_ONLY, OWNER);
-
-        assertFalse(registry.hasTool(RequestToolsProvider.NAME),
-                "a request_tools whose catalog holds a mutating tool must not survive the sweep");
-        assertTrue(registry.hasTool("reader"));
-    }
-
-    @Test
-    void requestToolsOverReadOnlyToolsAloneSurvivesWithoutASpecialCase() {
-        ToolRegistry registry = new ToolRegistry();
-        registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(SecondReaderTool.class))));
-
-        ImpactPalette.sweep(registry, ToolImpact.READ_ONLY, OWNER);
-
-        assertTrue(registry.hasTool(RequestToolsProvider.NAME),
-                "a request_tools that can admit only read-only tools changes nothing");
-    }
-
-    @Test
-    void requestToolsHasTheHighestImpactItCanAdmit() {
-        assertEquals(ToolImpact.READ_ONLY, new RequestToolsProvider(Set.of()).impact(), "it can admit nothing");
-        assertEquals(ToolImpact.REVERSIBLE,
-                new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(NoterTool.class))).impact());
-        assertEquals(ToolImpact.IRREVERSIBLE,
-                new RequestToolsProvider(Set.of(ClassToolProvider.of(NoterTool.class), ClassToolProvider.of(DeleterTool.class))).impact());
-        assertNull(new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(WriterTool.class))).impact(),
-                "a catalog that holds an undeclared tool can admit a tool nobody vouched for");
-    }
-
-    @Test
-    void requestToolsUnderAReversibleCeilingStaysWhenItsCatalogIsWithinIt() {
-        ToolRegistry kept = new ToolRegistry();
-        kept.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ReaderTool.class), ClassToolProvider.of(NoterTool.class))));
-        ImpactPalette.sweep(kept, ToolImpact.REVERSIBLE, OWNER);
-        assertTrue(kept.hasTool(RequestToolsProvider.NAME));
-
-        ToolRegistry withheld = new ToolRegistry();
-        withheld.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(NoterTool.class), ClassToolProvider.of(DeleterTool.class))));
-        ImpactPalette.sweep(withheld, ToolImpact.REVERSIBLE, OWNER);
-        assertFalse(withheld.hasTool(RequestToolsProvider.NAME), "it could admit a tool whose change cannot be undone");
+        assertThrows(GuardrailException.class, () -> ImpactPalette.require(registry, "deleter", ToolImpact.REVERSIBLE, OWNER));
+        assertThrows(GuardrailException.class, () -> ImpactPalette.require(registry, "deleter", ToolImpact.READ_ONLY, OWNER));
     }
 
     /** A thinker that holds one tool of every kind and never runs: only its definitions are read. */

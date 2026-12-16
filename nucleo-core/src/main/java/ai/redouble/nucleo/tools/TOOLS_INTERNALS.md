@@ -203,9 +203,12 @@ indistinguishable from one that was never populated, which matters when a skepti
 it could not verify something. Filtering applies even to tools the class itself declared,
 since the binding can be applied by a subclass constructor over an inherited declaration.
 
-`sub_thinker` and `request_tools` need no special case: `sub_thinker` declares no impact,
-and `request_tools` has the highest impact its catalog can admit, so the sweep withholds
-them like anything else above the ceiling.
+`sub_thinker` and `request_tools` need no special case. `sub_thinker` declares
+`IRREVERSIBLE`, so the sweep withholds it like anything else above the ceiling.
+`request_tools` is read-only whatever its catalog holds, since listing and activating tools
+changes nothing outside the palette, so it stays; what it can grant a bound thinker is the
+catalog `ToolHub.catalogOf` filtered to the ceiling, and a tool that reached the registry
+any other way is refused at the call.
 
 Both constraints travel across a delegation, by the same mechanism: the submission door
 seals the spawning orchestrator's `ScopeGuard` onto every child it submits, and the guard

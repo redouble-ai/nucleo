@@ -144,8 +144,10 @@ Read-only is the lowest of the ceilings a thinker can be bound to. A thinker bou
 3. A call to a tool declared `IRREVERSIBLE` is refused, and so is a call to a tool that
    declared no impact
 
-`request_tools` itself has the highest impact its catalog can admit, and stays in a bound
-palette for that reason alone: the catalog of a bound thinker holds nothing above its ceiling.
+`request_tools` itself is read-only whatever its catalog holds, as `find_tools` and
+`request_skill` are, so it stays in every bound palette: listing tools and activating one
+changes nothing outside the palette. The ceiling is held by the catalog, which for a bound
+thinker holds nothing above it, and by the check at every call.
 
 ## How it works inside
 

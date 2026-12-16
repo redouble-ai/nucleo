@@ -27,7 +27,7 @@ import java.util.*;
  * <p>Registered per turn by the thinker's {@code reconcileToolRegistry}, with the catalog as it
  * stands that turn, and unregistered when the catalog is empty. Read-only by declaration: admitting
  * a skill changes the conversation's own preamble and nothing outside it, so a read-only thinker
- * keeps it on the palette where {@code request_tools} is withheld.
+ * keeps it on the palette, as it keeps {@code request_tools}.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-11)

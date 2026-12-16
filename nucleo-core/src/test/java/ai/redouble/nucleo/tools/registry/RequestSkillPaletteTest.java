@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * How {@code request_skill} reaches a model and how a call to it reaches the conversation,
  * without any model in the loop: the per-turn palette hook offers the tool exactly when the
  * thinker has a skill catalog, the tool's schema is that catalog, a read-only thinker keeps it
- * where it loses {@code request_tools}, and a call submitted through the thinker's own tool
+ * as it keeps {@code request_tools}, and a call submitted through the thinker's own tool
  * path lands the skill in the conversation the thinker handed over.
  *
  * @author Andrey Santrosyan
@@ -151,7 +151,7 @@ public class RequestSkillPaletteTest {
     }
 
     @Test
-    void aReadOnlyThinkerKeepsRequestSkill_andARequestToolsOverReadOnlyToolsAlone() {
+    void aReadOnlyThinkerKeepsRequestSkillAndRequestTools() {
         ProbeThinker readOnly = new ProbeThinker(root(), new SkillSelector("pal.cite"), true);
         Set<String> palette = readOnly.palette();
         assertTrue(palette.contains(RequestSkillProvider.NAME),
@@ -161,7 +161,7 @@ public class RequestSkillPaletteTest {
         registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ai.redouble.nucleo.tools.builtin.CurrentTimeTool.class))));
         ImpactPalette.sweep(registry, ToolImpact.READ_ONLY, "probe");
         assertTrue(registry.hasTool(RequestSkillProvider.NAME));
-        assertTrue(registry.hasTool(RequestToolsProvider.NAME), "a request_tools that can admit only read-only tools stays");
+        assertTrue(registry.hasTool(RequestToolsProvider.NAME), "listing and activating tools changes nothing, so request_tools stays");
     }
 
     @Test

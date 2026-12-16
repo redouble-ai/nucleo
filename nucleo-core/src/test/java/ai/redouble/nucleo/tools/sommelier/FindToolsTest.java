@@ -211,10 +211,10 @@ public class FindToolsTest {
     }
 
     @Test
-    void aReadOnlyThinkerCannotActivateATool_soItIsGivenNoLookupEither() {
+    void aReadOnlyThinkerWhoseCatalogHoldsNoReadOnlyToolIsOfferedNeitherTool() {
         Map<String, ToolDefinitionBlock> offered = new CatalogThinker(SommelierFixtures.catalog(31), true).offered();
-        assertFalse(offered.containsKey(RequestToolsProvider.NAME), "request_tools changes the palette and is withheld from a read-only thinker");
-        assertFalse(offered.containsKey(FindToolsTool.NAME), "a lookup whose result cannot be activated is not offered");
+        assertFalse(offered.containsKey(RequestToolsProvider.NAME), "its catalog holds nothing within its ceiling, and an empty catalog offers no request_tools");
+        assertFalse(offered.containsKey(FindToolsTool.NAME), "nor a lookup over nothing");
     }
 
     @Test

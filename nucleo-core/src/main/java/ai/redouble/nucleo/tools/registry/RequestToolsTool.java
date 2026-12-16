@@ -32,7 +32,7 @@ import org.slf4j.*;
 @LLMDescription("Activate tools from the catalog. Pass tool names to load their full schemas so you can call them. "
         + "A tool that is already among your tools is active, even when the catalog lists it too: call it directly, "
         + "without activating it again.")
-@Impact(ToolImpact.IRREVERSIBLE)
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY, min = 1, max = 1)
 public class RequestToolsTool extends AbstractDoer<RequestToolsInput, RequestToolsResult> implements ToolRegistryAware {
     private static final Logger log = LoggerFactory.getLogger(RequestToolsTool.class);

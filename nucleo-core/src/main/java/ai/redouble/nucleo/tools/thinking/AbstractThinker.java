@@ -566,7 +566,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // request_tools, which the provider validates natively; it is never injected into
         // the prompt as free text. A longer one is not shown at all: request_tools takes
         // the names find_tools returned. The catalog of a read-only thinker holds its
-        // read-only tools alone, so its request_tools and find_tools survive the sweep.
+        // read-only tools alone, and request_tools and find_tools are read-only themselves.
         Set<ToolProvider> catalog = ToolHub.getInstance().catalogOf(this);
         if (catalog != null && !catalog.isEmpty()) {
             boolean listed = catalog.size() <= Settings.get(SommelierSettings.class).listedTools;

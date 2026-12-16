@@ -196,8 +196,12 @@ means its whole palette, through any agents in it, and a palette that cannot gro
 that can widen its own palette while it runs, through `request_tools` or through a
 `sub_thinker` inheriting a tool above that impact, cannot declare it. Orchestrators whose
 effect is whatever the caller names - `sub_thinker`, and any fan-out doer running a worker
-the caller chose - can never declare either. `request_tools` is given the highest impact its
-catalog can admit.
+the caller chose - can never declare either.
+
+`request_tools`, `find_tools` and `request_skill` are read-only whatever they list: showing
+the tools there are and activating one changes the thinker's own palette and nothing outside
+it. What a bound thinker can be granted is held by its catalog, which holds the tools within
+its ceiling alone, and by the check at every call.
 
 A tool that is not a class of your own states its impact through `ToolProvider.impact()`,
 which answers null when nothing declared one.
