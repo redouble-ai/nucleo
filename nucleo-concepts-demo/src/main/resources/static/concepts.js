@@ -425,7 +425,8 @@ const seconds = ms => `${(ms / 1000).toFixed(1)} s`;
 /** One square per thread of the pool: red when a sleeping call holds it, blue when a working one does, grey when it is free. */
 function slots(side, capacity) {
   const asleep = side.count('asleep'), held = asleep + side.count('running');
-  return `<span class="slots">${[...Array(capacity).keys()].map(i => `<i class="${i < asleep ? 'asleep' : i < held ? 'running' : ''}"></i>`).join('')}</span>`;
+  // sixteen to a row, so thirty-two are two rows of squares and not thirty-two slivers
+  return `<span class="slots${capacity > 16 ? ' rows' : ''}" style="grid-template-columns: repeat(${Math.min(capacity, 16)}, 1fr)">${[...Array(capacity).keys()].map(i => `<i class="${i < asleep ? 'asleep' : i < held ? 'running' : ''}"></i>`).join('')}</span>`;
 }
 
 /**

@@ -73,9 +73,10 @@ thirty that need none, run twice side by side. The model is a fake one, `FakeMod
 tokens against a limit per minute and refuses a call that does not fit with a 429, and each side
 has its own. On the left, `RetryRun`, with no part of the runtime: the work goes to an executor,
 and a refused call sleeps for the random exponential backoff that providers recommend and tries
-again, keeping its thread while it sleeps. On a pool of eight threads the sleepers soon hold all
-of them, and the work that needs no model waits behind them; on virtual threads, the form's
-other choice, it goes ahead, and many more calls are refused. On the right, `AdmissionDrill`
+again, keeping its thread while it sleeps. The form chooses what it runs on: a pool of 32
+threads, of 8, or virtual threads. In a pool the sleepers soon hold every thread, and the work
+that needs no model waits behind them; with more threads it waits less and more calls are
+refused, and on virtual threads it does not wait, and the most calls are refused. On the right, `AdmissionDrill`
 submits every item as a `BatchItemTool` job that declares its tokens, so admission sends a call
 only when the model has room for it: none is refused, a waiting call holds nothing, and the work
 that needs no model runs at once. The page draws every piece of work as a box with the tokens it
