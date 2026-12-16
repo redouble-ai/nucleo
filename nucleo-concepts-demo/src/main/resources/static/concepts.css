@@ -37,7 +37,7 @@ pre.json mark.changed { background: rgba(220, 60, 60, .35); color: inherit; bord
 .cell small { display: block; min-height: 1.2em; font-size: .8em; line-height: 1.2; }
 .legend .cell { display: inline-block; padding: .2rem .7rem; margin-right: .4rem; }
 .clock { font-size: 1.6rem; font-variant-numeric: tabular-nums; margin-right: .5rem; }
-.gauges { display: grid; grid-template-columns: max-content 11rem 1fr; gap: .45rem .75rem; align-items: center; min-height: 5.5rem; font-variant-numeric: tabular-nums; }
+.gauges { display: grid; grid-template-columns: max-content 9.5rem 1fr; gap: .45rem .75rem; align-items: center; font-variant-numeric: tabular-nums; }
 .slots { display: flex; gap: .2rem; }
 .slots i { flex: 1; height: 1.1rem; border-radius: .2rem; background: rgba(128, 128, 128, .2); }
 .slots i.asleep { background: rgba(220, 60, 60, .75); }

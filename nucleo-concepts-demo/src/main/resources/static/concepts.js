@@ -393,9 +393,9 @@ section('admission-form', async data => {
   const setup = await (await fetch('admission/batch')).json();
   const workers = data.get('workers') ? Number(data.get('workers')) : null;
   const retry = batchSide(setup, $('admission-retry'), false, side => workers === null
-      ? {bar: '', text: `virtual, ${side.count('asleep')} asleep, ${side.count('waiting')} waiting`}
+      ? {bar: '', text: `virtual, ${side.count('asleep')} asleep`}
       : {bar: slots(side, workers), text: `${side.count('asleep')} of ${workers} asleep`});
-  const nucleo = batchSide(setup, $('admission-nucleo'), true, side => ({bar: '', text: `virtual, ${side.count('waiting')} waiting in line`}));
+  const nucleo = batchSide(setup, $('admission-nucleo'), true, side => ({bar: '', text: `virtual, 0 asleep`}));
   $('admission-score').innerHTML = '';
   const clock = setInterval(() => { retry.draw(); nucleo.draw(); }, 100);
   try {
@@ -413,7 +413,7 @@ section('admission-form', async data => {
       ['429s', side => side.outcome.refused],
       ['"No AI" work all done after', side => seconds(side.noModelDoneMs)],
       ['Model utilization', side => `${side.tokensPercent()}%`],
-      ['Connections: time held that was spent working', side => `${side.workingPercent()}%`],
+      ['Threads: time spent working, not asleep', side => `${side.workingPercent()}%`],
     ];
     $('admission-score').innerHTML = `<table class="score"><tr><th></th><th>Retry on 429</th><th>Admission</th></tr>${rows.map(([name, of]) =>
         `<tr><td>${esc(name)}</td><td>${esc(of(retry))}</td><td>${esc(of(nucleo))}</td></tr>`).join('')}</table>`;
@@ -422,7 +422,7 @@ section('admission-form', async data => {
 
 const seconds = ms => `${(ms / 1000).toFixed(1)} s`;
 
-/** One square per thread or connection there is: red when a sleeping call holds it, blue when a working one does, grey when it is free. */
+/** One square per thread of the pool: red when a sleeping call holds it, blue when a working one does, grey when it is free. */
 function slots(side, capacity) {
   const asleep = side.count('asleep'), held = asleep + side.count('running');
   return `<span class="slots">${[...Array(capacity).keys()].map(i => `<i class="${i < asleep ? 'asleep' : i < held ? 'running' : ''}"></i>`).join('')}</span>`;
@@ -430,11 +430,11 @@ function slots(side, capacity) {
 
 /**
  * One side of the admission section: the state of every item of the batch, the clock and the
- * gauges. A call that sleeps or works holds one connection, and how long the calls did each is
+ * gauges. An item that sleeps or works holds one thread, and how long the items did each is
  * summed as their states change. The threads gauge is the side's own, a bar and a text, since
  * only one side can have a pool of them, and only a side that reserves tokens has some set aside.
  */
-function batchSide({items, tokensPerMinute, connections}, target, reserves, threads) {
+function batchSide({items, tokensPerMinute}, target, reserves, threads) {
   const started = performance.now();
   const cells = new Map(items.map(item => [item.number, {item, state: 'queued', refusals: 0}]));
   let at = started;
@@ -463,16 +463,15 @@ function batchSide({items, tokensPerMinute, connections}, target, reserves, thre
       const head = reserves ? [...cells.values()].find(cell => cell.state === 'waiting' && cell.item.tokens > 0) : null;
       return head ? Math.min(100 - side.tokensPercent(), Math.round(100 * head.item.tokens / allowed())) : 0;
     },
-    /** Of the time connections were held, the share their holders worked. */
+    /** Of the time threads were held, the share their holders worked. */
     workingPercent: () => side.runningMs ? Math.round(100 * side.runningMs / (side.runningMs + side.asleepMs)) : 0,
     draw() {
       const refused = side.outcome ? side.outcome.refused : [...cells.values()].reduce((sum, cell) => sum + cell.refusals, 0);
-      const running = side.count('running'), held = running + side.count('asleep'), tokens = side.tokensPercent(), reserved = side.reservedPercent();
+      const tokens = side.tokensPercent(), reserved = side.reservedPercent();
       const thread = threads(side);
       target.innerHTML = `<p><b class="clock">${seconds(side.elapsedMs())}</b> ${badge(refused ? 'b-bad' : 'b-ok', `${refused} × 429`)} ${badge('b-ok', `${side.count('done')} of ${items.length} done`)}</p>
         <div class="gauges">
           <span>Threads</span><span>${thread.bar}</span><span>${esc(thread.text)}</span>
-          <span>Connections</span><span>${slots(side, connections)}</span><span>${held} of ${connections} held, <b>${running} in use</b></span>
           <span>Model utilization</span><span class="meter"><i style="width:${tokens}%"></i><i class="reserved" style="width:${reserved}%"></i></span><span><b>${tokens}% used</b>${reserved ? `, ${reserved}% reserved` : ''}${tokens + reserved < 95 ? `, ${100 - tokens - reserved}% wasted` : ''}</span>
         </div>
         <div class="board">${[...cells.values()].map(({item, state, refusals}) =>

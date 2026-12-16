@@ -61,7 +61,7 @@ class NucleoConceptsApplicationTest {
         for (JsonNode line : completed) {
             assertEquals(line.get("result").get("number").asLong(), appeared.indexOf(line.get("job").get("id").asText()) + 1, "the n-th job is the n-th item");
         }
-        // of sixty calls at most a few are served in the second it takes thirty short items to go through eight connections
+        // of sixty calls at most a few are served in the moment the thirty short items take
         long withoutModel = items.stream().filter(item -> item.getTokens() == 0).count();
         assertEquals(withoutModel, completed.stream().limit(withoutModel + 10).filter(line -> line.get("result").get("tokens").asLong() == 0).count(),
                 "work that needs no model does not wait behind the calls that do");

@@ -13,10 +13,9 @@ import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.tools.*;
 
 /**
- * Runs one item of the batch as a job, in a transaction of its own, so it declares a database
- * connection. A call to the model declares the tokens it needs as well, and admission grants the
- * two together or neither: a call starts only when the model has room for it, and until then
- * holds no connection.
+ * Runs one item of the batch as a job. A call to the model declares the tokens it needs, so
+ * admission starts it only when the model has room for it, and the job waits until then holding
+ * nothing. An item that needs no model declares nothing and waits for nothing.
  *
  * <p>A real model call never writes this declaration: {@code requireModel} makes it, with the
  * catalog entry's own limits. The model here is a fake one, which no catalog lists, so the tool
@@ -31,13 +30,11 @@ import ai.redouble.nucleo.tools.*;
 public class BatchItemTool extends AbstractTool<BatchItem, BatchItem> {
     private final FakeModel model;
     private final TokenBucketRateLimiter budget;
-    private final BatchConnections connections;
 
-    public BatchItemTool(Identifiable parent, FakeModel model, TokenBucketRateLimiter budget, BatchConnections connections) {
+    public BatchItemTool(Identifiable parent, FakeModel model, TokenBucketRateLimiter budget) {
         super(parent);
         this.model = model;
         this.budget = budget;
-        this.connections = connections;
     }
 
     // region requirements
@@ -46,7 +43,6 @@ public class BatchItemTool extends AbstractTool<BatchItem, BatchItem> {
         JobRequirements requirements = new JobRequirements();
         requirements.setRequiresTransaction(false);
         requirements.setReadOnly(true);
-        requirements.requireRateLimiter(connections, null);
         if (getInput().getTokens() > 0) {
             requirements.requireRateLimiter(budget, getInput().getTokens().intValue());
         }

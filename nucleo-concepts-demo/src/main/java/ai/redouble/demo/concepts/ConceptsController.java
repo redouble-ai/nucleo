@@ -130,10 +130,10 @@ public class ConceptsController {
         return stream(workflow, agent, "exceptions", false, true);
     }
 
-    /** The batch both sides of the admission section run and the two limits they run it under, so the page draws its board and gauges before it starts. */
+    /** The batch both sides of the admission section run and the model's limit, so the page draws its board and gauges before it starts. */
     @GetMapping("/admission/batch")
     public AdmissionSetup admissionBatch() {
-        return new AdmissionSetup(CallBatch.demo().getItems(), FakeModel.TOKENS_PER_MINUTE, BatchConnections.CAPACITY);
+        return new AdmissionSetup(CallBatch.demo().getItems(), FakeModel.TOKENS_PER_MINUTE);
     }
 
     /** Admission: the batch submitted at once against a fake model's tokens per minute, each call reserved before it is sent. */
@@ -257,7 +257,7 @@ public class ConceptsController {
 
     public record RetryInput(Integer workers) {}
 
-    public record AdmissionSetup(List<BatchItem> items, int tokensPerMinute, int connections) {}
+    public record AdmissionSetup(List<BatchItem> items, int tokensPerMinute) {}
 
     public record BenchmarkRun(String query, Integer runs) {}
 }
