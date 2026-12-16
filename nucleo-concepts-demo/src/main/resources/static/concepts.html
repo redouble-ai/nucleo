@@ -73,8 +73,10 @@
   <h2><span class="n">4</span> Admission</h2>
   <p class="lead">90 pieces of work, one model, 120K tokens a minute.</p>
   <details class="explain"><summary>What this shows</summary>
-    <p>The same batch runs twice, each time against its own fake model, which counts tokens and answers 429 when a call does not fit. A cell is one piece of work with the tokens it costs; DB is work that needs no model. On the left, a refused call sleeps for a random time that grows with every refusal, and tries again. It keeps its thread while it sleeps, so soon every thread is asleep and the DB work behind them cannot start. On the right, each call reserves its tokens before it is sent: nothing is refused, a waiting call holds no thread, and the DB work runs at once. Virtual threads free the DB work on the left too, and then far more calls are refused.</p>
+    <p>The same batch runs twice, each time against its own fake model, which counts tokens and answers 429 when a call does not fit. Every piece of work runs in one transaction and needs one of 8 database connections. On the left, a refused call sleeps for a random time that grows with every refusal, and tries again. It keeps its thread and its connection while it sleeps, so soon the sleepers hold them all, and work that needs no model cannot start. On the right, each call reserves its tokens and its connection together before it is sent: nothing is refused, a waiting call holds neither, and the work that needs no model runs at once. Virtual threads do not rescue the left side: there are more threads, and still 8 connections.</p>
   </details>
+  <p>Every box is one piece of work. <b>0.8K</b> and <b>6K</b> are model calls, by the tokens they cost. A third of the work is <b>no AI</b>: it needs no model at all. Watch how long it waits.</p>
+  <p class="legend"><span class="cell queued">not started</span><span class="cell waiting">waiting in line</span><span class="cell asleep">asleep after a 429</span><span class="cell running">working</span><span class="cell done">done</span></p>
   <form id="admission-form">
     <label>Retry runs on<select name="workers"><option value="8">8 threads</option><option value="">virtual threads</option></select></label>
     <button>Run both</button>

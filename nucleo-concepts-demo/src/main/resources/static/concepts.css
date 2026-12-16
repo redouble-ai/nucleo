@@ -34,11 +34,17 @@ pre.json mark.changed { background: rgba(220, 60, 60, .35); color: inherit; bord
 .cell.asleep { background: rgba(220, 60, 60, .45); }
 .cell.done { background: rgba(40, 160, 80, .35); }
 .cell.large { grid-column: span 2; font-weight: 600; }
-.cell sup { font-size: .8em; line-height: 0; margin-left: .15rem; }
+.cell small { display: block; min-height: 1.2em; font-size: .8em; line-height: 1.2; }
+.legend .cell { display: inline-block; padding: .2rem .7rem; margin-right: .4rem; }
 .clock { font-size: 1.6rem; font-variant-numeric: tabular-nums; margin-right: .5rem; }
-.threads i { display: inline-block; width: 1.1rem; height: 1.1rem; margin-right: .2rem; vertical-align: -.2rem; border-radius: .2rem; background: rgba(128, 128, 128, .2); }
-.threads i.asleep { background: rgba(220, 60, 60, .75); }
-.threads i.running { background: rgba(60, 120, 230, .75); }
+.gauges { display: grid; grid-template-columns: max-content 11rem 1fr; gap: .45rem .75rem; align-items: center; min-height: 5.5rem; font-variant-numeric: tabular-nums; }
+.slots { display: flex; gap: .2rem; }
+.slots i { flex: 1; height: 1.1rem; border-radius: .2rem; background: rgba(128, 128, 128, .2); }
+.slots i.asleep { background: rgba(220, 60, 60, .75); }
+.slots i.running { background: rgba(60, 120, 230, .75); }
+.meter { display: flex; height: 1.1rem; border-radius: .2rem; background: rgba(128, 128, 128, .2); overflow: hidden; }
+.meter i { height: 100%; background: rgba(60, 120, 230, .75); }
+.meter i.reserved { background: rgba(60, 120, 230, .3); }
 table.score { margin-top: 1rem; font-size: 1.1rem; }
 table.score th, table.score td { padding: .4rem 1.5rem .4rem 0; text-align: left; font-variant-numeric: tabular-nums; }
 table.score td + td { font-weight: 600; }

@@ -17,9 +17,9 @@ import java.util.concurrent.*;
 
 /**
  * Runs the batch through Nucleo's admission: submits every item at once and waits for all of
- * them. Each run has a {@link FakeModel} of its own, and the token budget admission reserves
- * from is the runtime's, with the same limit as the model and as empty when the run starts. The
- * other side of the section is {@link RetryRun}.
+ * them. Each run has a {@link FakeModel} and {@link BatchConnections} of its own, and the token
+ * budget admission reserves from is the runtime's, with the same limit as the model and as empty
+ * when the run starts. The other side of the section is {@link RetryRun}.
  *
  * @author Andrey Santrosyan
  * @since 0.1.7 (2026-12-16)
@@ -39,9 +39,10 @@ public class AdmissionDrill extends AbstractDoer<CallBatch, BatchOutcome> {
         TokenBucketRateLimiter budget = new TokenBucketRateLimiter("fake-model",
                 new TokenBucketRateLimiter.Config(FakeModel.TOKENS_PER_MINUTE / 1_000, FakeModel.TOKENS_PER_MINUTE));
         budget.tryTake(List.of(FakeModel.TOKENS_PER_MINUTE), List.of());
+        BatchConnections connections = new BatchConnections();
         List<JobHandle<BatchItem>> running = new ArrayList<>();
         for (BatchItem item : getInput().getItems()) {
-            BatchItemTool tool = new BatchItemTool(this, model, budget);
+            BatchItemTool tool = new BatchItemTool(this, model, budget, connections);
             tool.setInput(item);
             running.add(submitInStep(tool));
         }

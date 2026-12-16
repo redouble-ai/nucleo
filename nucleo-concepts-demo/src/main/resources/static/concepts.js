@@ -390,14 +390,12 @@ section('exceptions-form', async data => {
 // ---- 4. admission -------------------------------------------------------------------------
 
 section('admission-form', async data => {
-  const items = (await (await fetch('admission/batch')).json()).items;
+  const setup = await (await fetch('admission/batch')).json();
   const workers = data.get('workers') ? Number(data.get('workers')) : null;
-  const retry = batchSide(items, $('admission-retry'), side => workers === null
-      ? `${side.count('running')} working, ${side.count('asleep')} asleep`
-      : `<span class="threads">${[...Array(workers).keys()].map(i =>
-          `<i class="${i < side.count('asleep') ? 'asleep' : i < side.count('asleep') + side.count('running') ? 'running' : ''}"></i>`).join('')}</span>
-         ${workers} threads, ${side.count('asleep')} asleep`);
-  const nucleo = batchSide(items, $('admission-nucleo'), side => `${side.count('running')} working, ${side.count('waiting')} waiting, holding no thread`);
+  const retry = batchSide(setup, $('admission-retry'), false, side => workers === null
+      ? {bar: '', text: `virtual, ${side.count('asleep')} asleep, ${side.count('waiting')} waiting`}
+      : {bar: slots(side, workers), text: `${side.count('asleep')} of ${workers} asleep`});
+  const nucleo = batchSide(setup, $('admission-nucleo'), true, side => ({bar: '', text: `virtual, ${side.count('waiting')} waiting in line`}));
   $('admission-score').innerHTML = '';
   const clock = setInterval(() => { retry.draw(); nucleo.draw(); }, 100);
   try {
@@ -413,8 +411,9 @@ section('admission-form', async data => {
       ['Total time', side => seconds(side.outcome.elapsedMs)],
       ['Requests sent', side => side.outcome.requests],
       ['429s', side => side.outcome.refused],
-      ['Work that needs no model, all done after', side => seconds(side.noModelDoneMs)],
-      ['Thread time spent asleep', side => side.asleepMs ? `${Math.round(100 * side.asleepMs / (side.asleepMs + side.runningMs))}%` : 'none'],
+      ['"No AI" work all done after', side => seconds(side.noModelDoneMs)],
+      ['Model utilization', side => `${side.tokensPercent()}%`],
+      ['Connections: time held that was spent working', side => `${side.workingPercent()}%`],
     ];
     $('admission-score').innerHTML = `<table class="score"><tr><th></th><th>Retry on 429</th><th>Admission</th></tr>${rows.map(([name, of]) =>
         `<tr><td>${esc(name)}</td><td>${esc(of(retry))}</td><td>${esc(of(nucleo))}</td></tr>`).join('')}</table>`;
@@ -423,15 +422,23 @@ section('admission-form', async data => {
 
 const seconds = ms => `${(ms / 1000).toFixed(1)} s`;
 
+/** One square per thread or connection there is: red when a sleeping call holds it, blue when a working one does, grey when it is free. */
+function slots(side, capacity) {
+  const asleep = side.count('asleep'), held = asleep + side.count('running');
+  return `<span class="slots">${[...Array(capacity).keys()].map(i => `<i class="${i < asleep ? 'asleep' : i < held ? 'running' : ''}"></i>`).join('')}</span>`;
+}
+
 /**
- * One side of the admission section: the state of every item of the batch, the clock, and how
- * long threads slept and worked, summed as the states change. The line under the board is the
- * side's own, since only one of the two has threads to show.
+ * One side of the admission section: the state of every item of the batch, the clock and the
+ * gauges. A call that sleeps or works holds one connection, and how long the calls did each is
+ * summed as their states change. The threads gauge is the side's own, a bar and a text, since
+ * only one side can have a pool of them, and only a side that reserves tokens has some set aside.
  */
-function batchSide(items, target, status) {
+function batchSide({items, tokensPerMinute, connections}, target, reserves, threads) {
   const started = performance.now();
   const cells = new Map(items.map(item => [item.number, {item, state: 'queued', refusals: 0}]));
   let at = started;
+  const allowed = () => side.elapsedMs() / 60_000 * tokensPerMinute;
   const side = {
     outcome: null, failure: null, noModelDoneMs: 0, asleepMs: 0, runningMs: 0,
     count: state => [...cells.values()].filter(cell => cell.state === state).length,
@@ -445,13 +452,32 @@ function batchSide(items, target, status) {
       if (refusals !== undefined) cell.refusals = refusals;
       if (state === 'done' && cell.item.tokens === 0) side.noModelDoneMs = now - started;
     },
+    elapsedMs: () => side.outcome ? side.outcome.elapsedMs : performance.now() - started,
+    /** The tokens of the calls the model has served, as a share of what its limit has allowed since the start. */
+    tokensPercent() {
+      const served = [...cells.values()].filter(cell => cell.state === 'running' || cell.state === 'done').reduce((sum, cell) => sum + cell.item.tokens, 0);
+      return Math.min(100, Math.round(100 * served / allowed()));
+    },
+    /** Of the rest, the share admission keeps for the call at the head of its line: those behind it may take only what it does not need. */
+    reservedPercent() {
+      const head = reserves ? [...cells.values()].find(cell => cell.state === 'waiting' && cell.item.tokens > 0) : null;
+      return head ? Math.min(100 - side.tokensPercent(), Math.round(100 * head.item.tokens / allowed())) : 0;
+    },
+    /** Of the time connections were held, the share their holders worked. */
+    workingPercent: () => side.runningMs ? Math.round(100 * side.runningMs / (side.runningMs + side.asleepMs)) : 0,
     draw() {
-      const elapsed = side.outcome ? side.outcome.elapsedMs : performance.now() - started;
       const refused = side.outcome ? side.outcome.refused : [...cells.values()].reduce((sum, cell) => sum + cell.refusals, 0);
-      target.innerHTML = `<p><b class="clock">${seconds(elapsed)}</b> ${badge(refused ? 'b-bad' : 'b-ok', `${refused} × 429`)} ${badge('b-ok', `${side.count('done')} of ${items.length} done`)}</p>
+      const running = side.count('running'), held = running + side.count('asleep'), tokens = side.tokensPercent(), reserved = side.reservedPercent();
+      const thread = threads(side);
+      target.innerHTML = `<p><b class="clock">${seconds(side.elapsedMs())}</b> ${badge(refused ? 'b-bad' : 'b-ok', `${refused} × 429`)} ${badge('b-ok', `${side.count('done')} of ${items.length} done`)}</p>
+        <div class="gauges">
+          <span>Threads</span><span>${thread.bar}</span><span>${esc(thread.text)}</span>
+          <span>Connections</span><span>${slots(side, connections)}</span><span>${held} of ${connections} held, <b>${running} in use</b></span>
+          <span>Model utilization</span><span class="meter"><i style="width:${tokens}%"></i><i class="reserved" style="width:${reserved}%"></i></span><span><b>${tokens}% used</b>${reserved ? `, ${reserved}% reserved` : ''}${tokens + reserved < 95 ? `, ${100 - tokens - reserved}% wasted` : ''}</span>
+        </div>
         <div class="board">${[...cells.values()].map(({item, state, refusals}) =>
-          `<div class="cell ${state}${item.tokens >= 5000 ? ' large' : ''}" title="${item.tokens ? `${item.tokens} tokens` : 'needs no model'}">${item.tokens ? `${item.tokens / 1000}K` : 'DB'}${refusals ? `<sup>${refusals}</sup>` : ''}</div>`).join('')}</div>
-        <p>${status(side)}</p>${side.failure ? `<div class="callout bad">${esc(side.failure)}</div>` : ''}`;
+          `<div class="cell ${state}${item.tokens >= 5000 ? ' large' : ''}">${item.tokens ? `${item.tokens / 1000}K` : 'no AI'}<small>${refusals ? `${refusals}×429` : ''}</small></div>`).join('')}</div>
+        ${side.failure ? `<div class="callout bad">${esc(side.failure)}</div>` : ''}`;
     },
     end(l) {
       if (l.type === 'workflow_complete') side.outcome = l.answer;

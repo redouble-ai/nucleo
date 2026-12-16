@@ -71,16 +71,20 @@ text the model read and whether it was told it may fix the call.
 **Admission.** One batch of 90 pieces of work (`CallBatch`), sixty calls to a model and
 thirty that need none, run twice side by side. The model is a fake one, `FakeModel`: it counts
 tokens against a limit per minute and refuses a call that does not fit with a 429, and each side
-has its own. On the left, `RetryRun`, with no part of the runtime: the work goes to an executor,
-and a refused call sleeps for the random exponential backoff that providers recommend and tries
-again, keeping its thread while it sleeps. On a pool of threads the sleepers soon hold all of
-them, and the work that needs no model waits behind them; on virtual threads, the form's other
-choice, it goes ahead, and many more calls are refused. On the right, `AdmissionDrill` submits
-every item as a `BatchItemTool` job that declares its tokens, so admission sends a call only
-when the model has room for it: none is refused, a waiting call holds nothing, and the work that
-needs no model runs at once. The page draws every piece of work as a cell with the tokens it
-costs, and ends with both sides' time, requests, refusals and the share of thread time spent
-asleep.
+has its own. Every piece of work runs in one transaction and needs one of eight database
+connections (`BatchConnections`), which are permits with no database behind them. On the left,
+`RetryRun`, with no part of the runtime: the work goes to an executor, and a refused call sleeps
+for the random exponential backoff that providers recommend and tries again, keeping its thread
+and its connection while it sleeps. The sleepers soon hold them all, and the work that needs no
+model waits behind them, on a pool of eight threads and on virtual threads, the form's other
+choice, alike: there the connections run out instead. On the right, `AdmissionDrill` submits
+every item as a `BatchItemTool` job that declares its tokens and its connection, so admission
+sends a call only when the model has room for it: none is refused, a waiting call holds nothing,
+and the work that needs no model runs at once. The page draws every piece of work as a box with
+the tokens it costs and how often it was refused, with three gauges: the threads, the
+connections held and in use, and the model's utilization, the share of its limit used since the start, with what
+admission keeps for the call at the head of its line shown apart. It ends
+with both sides' time, requests, refusals and the share of the connections' time that was work.
 
 **Benchmark.** The order agent raced on every model of every grade the deployment can call,
 judged blind by the strongest against a reference run, as
@@ -102,7 +106,7 @@ documents for the agent run and the benchmark.
 - `POST /artifacts/copy` - `{customerId, question}`: the orders passed on by copy
 - `POST /artifacts/handoff` - `{query}`: the orders passed on by handoff, every model turn carrying its request as sent
 - `POST /exceptions` - `{query}`: the shipment agent
-- `GET /admission/batch` - the batch both sides of the admission section run
+- `GET /admission/batch` - the batch both sides of the admission section run, the model's tokens per minute and the connections there are
 - `POST /admission` - the batch through admission
 - `POST /admission/retry` - `{workers}`: the batch retried on 429, on a pool of that many threads, or on virtual threads when `workers` is null; its lines are documented on `RetryRun`
 - `GET /benchmark/models` - the catalog ids of the models a race runs now

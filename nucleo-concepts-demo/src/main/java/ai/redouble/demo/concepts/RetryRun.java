@@ -18,11 +18,15 @@ import java.util.function.*;
  * Runs the batch the usual way, with no part of the runtime: an executor, and a call that is
  * refused with a 429 waits and tries again. The wait is the random exponential backoff that
  * providers recommend, at random between one second and a ceiling that doubles with every
- * refusal, up to a minute; a call is retried until it is served. While it waits, it keeps its
- * thread. The other side of the section is {@link AdmissionDrill}.
+ * refusal, up to a minute; a call is retried until it is served. Each item runs in one
+ * transaction, as a method marked transactional does, so it takes one of
+ * {@link BatchConnections#CAPACITY} connections first and gives it back when it is done. While a
+ * call sleeps, it keeps its thread and its connection. The other side of the section is
+ * {@link AdmissionDrill}.
  *
  * <p>Every change of an item is one line: {@code {type: "item", number, state, refusals}}, with
- * {@code state} one of {@code running}, {@code asleep} and {@code done}. The last line is
+ * {@code state} one of {@code waiting} (for a connection, reported only when none is free),
+ * {@code running}, {@code asleep} and {@code done}. The last line is
  * {@code workflow_complete} with the {@link BatchOutcome}, or {@code workflow_failed} with the
  * message, as on every other run of the page.
  *
@@ -38,6 +42,7 @@ public class RetryRun {
     private final Consumer<Map<String, Object>> line;
     private final Runnable onEnd;
     private final FakeModel model = new FakeModel();
+    private final Semaphore connections = new Semaphore(BatchConnections.CAPACITY, true);
     private boolean closed;
 
     /**
@@ -63,7 +68,7 @@ public class RetryRun {
             List<Future<?>> running = new ArrayList<>();
             for (BatchItem item : batch.getItems()) {
                 running.add(executor.submit(() -> {
-                    work(item);
+                    inTransaction(item);
                     return null;
                 }));
             }
@@ -81,7 +86,23 @@ public class RetryRun {
         }
     }
 
-    private void work(BatchItem item) throws InterruptedException {
+    private void inTransaction(BatchItem item) throws InterruptedException {
+        if (!connections.tryAcquire(0, TimeUnit.SECONDS)) {
+            report(item, "waiting", 0);
+            connections.acquire();
+        }
+        try {
+            int refusals = work(item);
+            // reported before the connection goes back, so the lines never show more items holding one than there are
+            report(item, "done", refusals);
+        }
+        finally {
+            connections.release();
+        }
+    }
+
+    /** Does the item's work, however many attempts it takes, and returns how many of them were refused. */
+    private int work(BatchItem item) throws InterruptedException {
         int refusals = 0;
         while (true) {
             report(item, "running", refusals);
@@ -92,8 +113,7 @@ public class RetryRun {
                 else {
                     Thread.sleep(item.getWorkMs());
                 }
-                report(item, "done", refusals);
-                return;
+                return refusals;
             }
             catch (Http429Exception refused) {
                 refusals++;
