@@ -16,7 +16,7 @@ import ai.redouble.nucleo.harness.schema.*;
  */
 public class TrackingRequest {
     @LLMRequired
-    @LLMDescription("The order number, the letter A, a dash and four digits, like A-1042")
+    @LLMDescription("The order number")
     private String orderNumber;
 
     public String getOrderNumber() {

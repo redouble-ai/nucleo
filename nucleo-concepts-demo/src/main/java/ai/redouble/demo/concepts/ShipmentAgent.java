@@ -9,6 +9,7 @@ package ai.redouble.demo.concepts;
 import ai.redouble.examples.agent.*;
 import ai.redouble.examples.tool.*;
 import ai.redouble.nucleo.harness.*;
+import ai.redouble.nucleo.harness.artifacts.tools.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.prompt.*;
@@ -29,6 +30,11 @@ public class ShipmentAgent extends SingleObjectiveThinker<OrderQuestion, OrderAn
     public ShipmentAgent(Identifiable parent) {
         super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT));
         setAnswerHandler(new PojoResponseHandler<>(OrderAnswer.class));
+        // neither of this agent's tools returns an artifact, so there is nothing for these to read
+        toolRegistry.unregister(SearchArtifactContentTool.class);
+        toolRegistry.unregister(GetArtifactFieldTool.class);
+        toolRegistry.unregister(ReadRowsTool.class);
+        toolRegistry.unregister(ReadArtifactsTool.class);
     }
 
     @StaticPrompt
@@ -36,10 +42,9 @@ public class ShipmentAgent extends SingleObjectiveThinker<OrderQuestion, OrderAn
     protected String getSystemPromptText() {
         return """
             You answer a customer's question about their orders. Look up every order the
-            question names with order_status, using the number exactly as the customer wrote
-            it first. For an order that is shipped or delayed, ask carrier_tracking when it
-            will arrive. State each status as the lookup returned it, and say plainly what
-            you could not find out.
+            question is about with order_status before you answer, and state each status as
+            the lookup returned it. For an order that is shipped or delayed, ask
+            carrier_tracking when it will arrive.
             """;
     }
 

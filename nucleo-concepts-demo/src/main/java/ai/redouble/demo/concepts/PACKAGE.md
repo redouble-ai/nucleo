@@ -63,7 +63,9 @@ cannot.
 with one more tool, `CarrierTrackingTool`, whose service is down. One question meets a
 malformed order number (`InvalidInputException`, correctable), an order that does not exist
 (`ResourceNotFoundException`, correctable) and the broken service (`SystemException`, not
-correctable). For each failed call the page shows the message that went to the log beside the
+correctable). Neither tool's description says how an order number is written, so the model
+learns it from the refusal and can correct the call. For each failed call the page shows the
+top of the stack trace, the exception's class and the two frames it came from, beside the
 text the model read and whether it was told it may fix the call.
 
 **Admission.** `LedgerDrill` submits a batch of `PostEntryTool` jobs at once. Each declares a

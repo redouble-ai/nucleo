@@ -68,6 +68,8 @@ public final class AgentTrace implements StreamedRun {
     private volatile boolean closed;
     /** Whether a model turn's line carries the request as sent; see {@link #setIncludeRequests}. */
     private volatile boolean includeRequests;
+    /** Whether a failed job's line carries the exception's stack trace; see {@link #setIncludeStackTraces}. */
+    private volatile boolean includeStackTraces;
     private final AtomicBoolean ended = new AtomicBoolean();
     private final CountDownLatch finished = new CountDownLatch(1);
 
@@ -92,6 +94,15 @@ public final class AgentTrace implements StreamedRun {
      */
     public void setIncludeRequests(boolean includeRequests) {
         this.includeRequests = includeRequests;
+    }
+
+    /**
+     * Whether a failed job's line carries {@code stackTrace}, the exception as Java prints it.
+     * Off by default, since a stack trace is for the log; a page that sets the log beside what
+     * the model read turns it on.
+     */
+    public void setIncludeStackTraces(boolean includeStackTraces) {
+        this.includeStackTraces = includeStackTraces;
     }
 
     @Override
@@ -206,6 +217,11 @@ public final class AgentTrace implements StreamedRun {
                     decidedCall(snapshot, iteration);
                 }
                 line.put("message", failed.getError() != null ? failed.getError().getMessage() : failed.message());
+                if (includeStackTraces && failed.getError() != null) {
+                    StringWriter printed = new StringWriter();
+                    failed.getError().printStackTrace(new PrintWriter(printed, true));
+                    line.put("stackTrace", printed.toString());
+                }
                 // a Nucleo exception says what the calling model reads, word for word, and whether it may fix the call
                 if (failed.getError() instanceof LLMReadableException readable) {
                     line.put("llmMessage", readable.explainToLLM());

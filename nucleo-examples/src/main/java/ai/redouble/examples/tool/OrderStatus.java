@@ -16,7 +16,7 @@ import ai.redouble.nucleo.harness.schema.*;
  * @since 0.1 (2026-09-27)
  */
 public class OrderStatus {
-    @LLMDescription("The order number, the letter A, a dash and four digits")
+    @LLMDescription("The order number")
     private String orderNumber;
     @LLMDescription("The customer the order belongs to")
     private String customerId;

@@ -101,7 +101,7 @@ public class ConceptsController {
         Identifiable workflow = Job.workflow(user(principal), "artifacts-copy");
         PassByCopyDoer doer = new PassByCopyDoer(workflow);
         doer.setInput(new CustomerQuestion(input.customerId(), input.question()));
-        return stream(workflow, doer, "artifacts-copy", false);
+        return stream(workflow, doer, "artifacts-copy");
     }
 
     /**
@@ -115,16 +115,19 @@ public class ConceptsController {
         Identifiable workflow = Job.workflow(user(principal), "artifacts-handoff");
         HandoffAgent agent = new HandoffAgent(workflow);
         agent.setInput(new OrderQuestion(query(input)));
-        return stream(workflow, agent, "artifacts-handoff", true);
+        return stream(workflow, agent, "artifacts-handoff", true, false);
     }
 
-    /** Exceptions: one question that meets a malformed number, a missing order and a broken service. */
+    /**
+     * Exceptions: one question that meets a malformed number, a missing order and a broken service.
+     * A failed call's line carries the stack trace, so the page sets the log beside what the model read.
+     */
     @PostMapping(value = "/exceptions", produces = MediaType.APPLICATION_NDJSON_VALUE)
     public ResponseBodyEmitter exceptions(@RequestBody QueryRun input, Principal principal) {
         Identifiable workflow = Job.workflow(user(principal), "exceptions");
         ShipmentAgent agent = new ShipmentAgent(workflow);
         agent.setInput(new OrderQuestion(query(input)));
-        return stream(workflow, agent, "exceptions");
+        return stream(workflow, agent, "exceptions", false, true);
     }
 
     /** Admission: a batch of postings submitted at once against a small pool and a small rate; no model. */
@@ -185,14 +188,18 @@ public class ConceptsController {
 
     /** One run streamed through the engine's trace, ending with the run's answer or its failure. */
     private ResponseBodyEmitter stream(Identifiable workflow, Job<?> root, String name) {
-        return stream(workflow, root, name, false);
+        return stream(workflow, root, name, false, false);
     }
 
-    /** One run streamed through the engine's trace; with {@code requests}, every model turn carries the request as sent. */
-    private ResponseBodyEmitter stream(Identifiable workflow, Job<?> root, String name, boolean requests) {
+    /**
+     * One run streamed through the engine's trace; with {@code requests}, every model turn carries
+     * the request as sent, and with {@code stackTraces}, every failed job its exception's stack trace.
+     */
+    private ResponseBodyEmitter stream(Identifiable workflow, Job<?> root, String name, boolean requests, boolean stackTraces) {
         ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
         AgentTrace trace = new AgentTrace(json::writeValueAsString, workflow.getWorkflowId(), root.getId(), sink(emitter), emitter::complete);
         trace.setIncludeRequests(requests);
+        trace.setIncludeStackTraces(stackTraces);
         RunStream.start(runtime.dispatcher(), root, trace, name);
         return emitter;
     }

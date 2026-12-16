@@ -60,10 +60,10 @@
   <h2><span class="n">3</span> Exceptions</h2>
   <p class="lead">A bad number, a missing order, a service down.</p>
   <details class="explain"><summary>What this shows</summary>
-    <p>One question hits a malformed order number, an order that does not exist and a tracking service that is down. For each failed call the page shows what went to the log beside what the model read, and whether it was told it may fix the call. The model turns 1002 into A-1002 by itself; the broken service reaches it as a plain system error, its host and account only in the log.</p>
+    <p>One question hits a malformed order number, an order that does not exist and a tracking service that is down. For each failed call the page shows the Java exception as it goes to the log beside what the model read, and whether it was told it may fix the call. Nothing told the model how an order number is written: it learns that from the refusal, and can turn 1002 into A-1002 by itself. The broken service reaches it as a plain system error it cannot fix.</p>
   </details>
   <form id="exceptions-form">
-    <label class="grow">Question<input name="query" value="Where is order 1002, and A-9999? When does A-1002 arrive?" required></label>
+    <label class="grow">Question<input name="query" value="When will order 1002 arrive? And where is A-9999?" required></label>
     <button>Ask</button>
   </form>
   <div id="exceptions-out" class="result"></div>

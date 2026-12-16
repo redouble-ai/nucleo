@@ -73,7 +73,7 @@ function callTracker() {
       if (j.tool && (l.kind === 'queued' || l.kind === 'failed')) pair(j);
       if (l.kind === 'started') job.started = true;
       if (l.kind === 'completed') { job.result = l.result; job.done = true; }
-      if (l.kind === 'failed') job.failed = {message: l.message, llmMessage: l.llmMessage, correctable: l.correctable};
+      if (l.kind === 'failed') job.failed = {message: l.message, llmMessage: l.llmMessage, correctable: l.correctable, stackTrace: l.stackTrace};
     },
     depth(call) {
       let depth = 1;
@@ -362,8 +362,14 @@ section('exceptions-form', async data => {
             <div><div class="label">the model read</div><pre>${esc(call.refused)}</pre></div></div>`;
       }
       else if (job && job.failed) {
+        // the top three lines of the trace, the exception's class without its message and the two frames
+        // it came from; a job the runtime failed without an exception has only its message
+        const printed = job.failed.stackTrace ? job.failed.stackTrace.split('\n') : null;
+        const top = printed
+          ? [printed[0].split(': ')[0], ...printed.filter(line => line.startsWith('\tat ')).slice(0, 2).map(line => line.replace('\t', '    '))].join('\n')
+          : job.failed.message;
         outcome = `<div class="twotext">
-            <div><div class="label">the log</div><pre>${esc(job.failed.message)}</pre></div>
+            <div><div class="label">the log</div><pre class="trace">${esc(top)}</pre></div>
             <div><div class="label">the model read ${job.failed.correctable === true ? badge('b-warn', 'correctable') : job.failed.correctable === false ? badge('b-bad', 'not correctable') : ''}</div>
               <pre>${esc(job.failed.llmMessage || '')}</pre></div></div>`;
       }

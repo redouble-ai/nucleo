@@ -271,7 +271,8 @@ role the process runs under: whatever the AWS default chains resolve).
   carrying `result` as
   the tool returned it), failed, timed_out and cancelled with the message; a failed line
   whose error is one of Nucleo's exceptions also carries `llmMessage`, the text the calling
-  model reads (`explainToLLM()`), and `correctable`. A call the model decided that no job
+  model reads (`explainToLLM()`), and `correctable`, and with `setIncludeStackTraces(true)`
+  every failed line carries `stackTrace`, the exception as Java prints it. A call the model decided that no job
   ever carried out, such as a call to a tool that does not exist, is a `refused` line
   (`parent`, `name`, `llmMessage`): the text the model read is the call's result in the
   thinker's next request as it was sent, found there by the call's id. Every terminal

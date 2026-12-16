@@ -172,6 +172,18 @@ class AgentTraceTest {
         assertFalse(system.get("llmMessage").asText().contains("clock-02.internal"), "the model's is not: " + system.get("llmMessage").asText());
         trace.observe(new JobFailedEvent(tool, new IllegalStateException("not one of Nucleo's"), 1, null, null));
         assertNull(lines.get(3).get("llmMessage"), "an exception outside Nucleo's set states nothing for the model on the line");
+        assertNull(lines.get(1).get("stackTrace"), "no stack trace unless it is asked for");
+    }
+
+    @Test
+    void aFailedToolCarriesTheStackTraceAsJavaPrintsItWhenAskedFor() {
+        trace.setIncludeStackTraces(true);
+        trace.observe(new JobScheduled(snapshot(AGENT, null, DemoAgent.class, JobType.THINKER, "DemoAgent", null)));
+        JobSnapshot tool = snapshot("job-tool-1", AGENT, CurrentTimeTool.class, JobType.TOOL, "Get Current Time", 1L);
+        trace.observe(new JobFailedEvent(tool, new InvalidInputException("zone", "Mars", "an IANA time zone, like Europe/Paris"), 1, null, null));
+        List<String> printed = lines.get(1).get("stackTrace").asText().lines().toList();
+        assertTrue(printed.get(0).startsWith(InvalidInputException.class.getName() + ": "), "the class and its message first: " + printed.get(0));
+        assertTrue(printed.get(1).startsWith("\tat " + AgentTraceTest.class.getName()), "then where it was thrown: " + printed.get(1));
     }
 
     @Test

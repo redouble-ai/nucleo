@@ -15,7 +15,8 @@ import ai.redouble.nucleo.tools.*;
  * The carrier's tracking service, which is down for the whole demo: every call fails the way a
  * broken dependency fails, with a {@link SystemException}. Its message for the log names the
  * host, the port and the service account, as a real one would; its message for the model says
- * only that the service could not answer. The exceptions section shows the two side by side.
+ * only that the service could not answer. The exceptions section shows the top of the stack
+ * trace beside what the model read.
  *
  * @author Andrey Santrosyan
  * @since 0.1.6 (2026-11-30)

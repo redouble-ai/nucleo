@@ -10,14 +10,15 @@ import ai.redouble.nucleo.harness.schema.*;
 
 /**
  * The order-status tool's input: the one parameter a model fills in when it calls the tool,
- * and a Java caller sets when it submits it.
+ * and a Java caller sets when it submits it. The description leaves the format out on purpose:
+ * the model learns it from the tool's refusal of a malformed number and corrects the call.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-27)
  */
 public class OrderNumber {
     @LLMRequired
-    @LLMDescription("The order number, the letter A, a dash and four digits, like A-1042")
+    @LLMDescription("The order number")
     private String orderNumber;
 
     public OrderNumber() {
