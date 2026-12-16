@@ -69,7 +69,7 @@ class NucleoConceptsApplicationTest {
     @Test
     void thePageIsToldTheBatchBeforeItRuns() throws Exception {
         String body = mvc.perform(get("/admission/batch")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertEquals(45, JSON.readTree(body).get("items").size());
+        assertEquals(90, JSON.readTree(body).get("items").size());
     }
 
     @Test

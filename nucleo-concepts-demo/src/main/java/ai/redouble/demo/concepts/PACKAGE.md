@@ -68,8 +68,8 @@ learns it from the refusal and can correct the call. For each failed call the pa
 top of the stack trace, the exception's class and the two frames it came from, beside the
 text the model read and whether it was told it may fix the call.
 
-**Admission.** One batch of 45 pieces of work (`CallBatch`), thirty calls to a model and
-fifteen that need none, run twice side by side. The model is a fake one, `FakeModel`: it counts
+**Admission.** One batch of 90 pieces of work (`CallBatch`), sixty calls to a model and
+thirty that need none, run twice side by side. The model is a fake one, `FakeModel`: it counts
 tokens against a limit per minute and refuses a call that does not fit with a 429, and each side
 has its own. On the left, `RetryRun`, with no part of the runtime: the work goes to an executor,
 and a refused call sleeps for the random exponential backoff that providers recommend and tries

@@ -21,13 +21,13 @@ public class CallBatch {
     private List<BatchItem> items;
 
     /**
-     * Forty-five items: in every fifteen, nine small calls, one large one and five that need no
-     * model. The thirty calls cost 39,600 tokens together, which {@link FakeModel#TOKENS_PER_MINUTE}
-     * serves in 19.8 seconds: no scheduling can finish sooner, and an audience can watch it whole.
+     * Ninety items: in every fifteen, nine small calls, one large one and five that need no
+     * model. The sixty calls cost 79,200 tokens together, which {@link FakeModel#TOKENS_PER_MINUTE}
+     * serves in 39.6 seconds: no scheduling can finish sooner, and an audience can watch it whole.
      */
     public static CallBatch demo() {
         List<BatchItem> items = new ArrayList<>();
-        for (long number = 1; number <= 45; number++) {
+        for (long number = 1; number <= 90; number++) {
             if (number % 3 == 0) {
                 items.add(new BatchItem(number, 0L, 200L));
             }

@@ -71,7 +71,7 @@
 
 <section id="admission">
   <h2><span class="n">4</span> Admission</h2>
-  <p class="lead">45 pieces of work, one model, 120K tokens a minute.</p>
+  <p class="lead">90 pieces of work, one model, 120K tokens a minute.</p>
   <details class="explain"><summary>What this shows</summary>
     <p>The same batch runs twice, each time against its own fake model, which counts tokens and answers 429 when a call does not fit. A cell is one piece of work with the tokens it costs; DB is work that needs no model. On the left, a refused call sleeps for a random time that grows with every refusal, and tries again. It keeps its thread while it sleeps, so soon every thread is asleep and the DB work behind them cannot start. On the right, each call reserves its tokens before it is sent: nothing is refused, a waiting call holds no thread, and the DB work runs at once. Virtual threads free the DB work on the left too, and then far more calls are refused.</p>
   </details>
