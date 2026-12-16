@@ -86,6 +86,13 @@ public class ThinkerPaletteContractTest {
     }
 
     @Test
+    void everyThinkerCanAskWhatTimeItIs_withoutDeclaringTheTool() {
+        ProbeThinker thinker = new ProbeThinker(root());
+        thinker.setInput(input(Depth.QUICK));
+        assertTrue(thinker.reconciled().contains("get_current_time"), "the palette starts with it, at any depth: " + thinker.reconciled());
+    }
+
+    @Test
     void reconcileIsIdempotent_andTracksDepthAsState() {
         ProbeThinker thinker = new ProbeThinker(root());
         thinker.setInput(input(Depth.STANDARD));

@@ -98,7 +98,8 @@ What the notice agent receives comes from two places:
 - **From the runtime:** the order records those references name, the objects the tool built,
   shown in full after its objective under `=== ARTIFACTS ===`; nothing else of the first
   agent's, neither its other orders, nor its conversation, nor its tool results; and its own
-  tools, `depot_contact` and the artifact tools (`read_artifacts` and the rest). It does not
+  tools, `depot_contact` and the ones every agent has (`get_current_time`, `read_artifacts`
+  and the rest). It does not
   have `customer_orders`: it needs neither the tool that fetched the orders nor that tool's
   permissions, because the runtime carried the data to it.
 

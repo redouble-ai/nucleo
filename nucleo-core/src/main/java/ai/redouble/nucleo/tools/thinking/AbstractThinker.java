@@ -332,6 +332,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         }
         // System-wide tools from ToolHub
         this.toolRegistry.registerAll(ToolHub.getInstance().getSystemWideTools());
+        // A model does not know what day it is, and answers from its training when it cannot ask
+        this.toolRegistry.register(CurrentTimeTool.class);
         // Always register artifact access tools - lightweight, no-op if no artifacts exist
         this.toolRegistry.register(SearchArtifactContentTool.class);
         this.toolRegistry.register(GetArtifactFieldTool.class);

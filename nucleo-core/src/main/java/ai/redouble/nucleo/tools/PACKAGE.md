@@ -377,8 +377,9 @@ shows the shape of a thinker working toward one answer: extend
 body, so it cannot read fields your constructor sets. A palette that depends on the input
 belongs in `reconcileToolRegistry()` (below).
 
-Beside the tools you declare, every thinker is given four tools for reading its artifacts in
-full, `get_artifact_field`, `search_artifact_content`, `read_rows` and `read_artifacts` ([Artifact
+Beside the tools you declare, every thinker is given `get_current_time`, since a model does not
+know what day it is, four tools for reading its artifacts in full, `get_artifact_field`,
+`search_artifact_content`, `read_rows` and `read_artifacts` ([Artifact
 tools](../harness/artifacts/tools/PACKAGE.md)), `sub_thinker` for delegating part of the work
 (below), and any tool registered for all thinkers with
 `ToolHub.getInstance().registerSystemWideTool`. When it declares tools or skills the model

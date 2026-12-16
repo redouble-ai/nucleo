@@ -19,8 +19,8 @@ import java.util.*;
 /**
  * The second agent of the handoff: it writes the customer a delay notice for the orders it is
  * handed. It cannot list orders; it declares one tool of its own, {@link DepotContactTool}, and
- * the runtime adds the artifact tools. What it knows of the orders is what the runtime carried
- * to it: the records the calling agent's model named, shown in full after its objective.
+ * the runtime adds the ones every thinker has. What it knows of the orders is what the runtime
+ * carried to it: the records the calling agent's model named, shown in full after its objective.
  *
  * @author Andrey Santrosyan
  * @since 0.1.6 (2026-11-30)

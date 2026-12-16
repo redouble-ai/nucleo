@@ -19,6 +19,9 @@ group `ai.redouble`; a published version is never changed in place.
   (`event_aid`, `source_url`), so the value the model sends always arrives; before, it was
   dropped and a required field refused every call
   ([#60](https://github.com/redouble-ai/nucleo/issues/60)).
+- **Every thinker can ask what time it is.** `get_current_time` is on every thinker's palette
+  with the artifact tools, and no longer has to be declared; a thinker that should not have it
+  takes it off with `toolRegistry.unregister(CurrentTimeTool.class)`.
 
 ## 0.1.6 (2026-12-15)
 

@@ -73,7 +73,7 @@ public class ToolHubAdmissionWhileRunningTest {
 
         @Override
         protected ToolSelector declareCompatibleTools() {
-            return new ToolSelector(CurrentTimeTool.class);
+            return new ToolSelector(DateCalculatorTool.class);
         }
 
         @Override
@@ -155,7 +155,7 @@ public class ToolHubAdmissionWhileRunningTest {
     }
 
     private static final Asking<RequestToolsResult> TOOL =
-            (thinker, conversation) -> ToolHub.getInstance().requestTools(thinker, List.of("get_current_time"), thinker.registry());
+            (thinker, conversation) -> ToolHub.getInstance().requestTools(thinker, List.of("calculate_dates"), thinker.registry());
     private static final Asking<RequestSkillResult> SKILL =
             (thinker, conversation) -> ToolHub.getInstance().requestSkills(thinker, List.of("running.cite"), conversation);
 
@@ -169,17 +169,17 @@ public class ToolHubAdmissionWhileRunningTest {
 
     @Test
     void aPassingToolRuleGrantsOnTheThinkersThreadAndThroughAJobOfIt() throws Exception {
-        ToolHub.getInstance().registerAdmission(null, CurrentTimeTool.class, PassingGuard::new);
+        ToolHub.getInstance().registerAdmission(null, DateCalculatorTool.class, PassingGuard::new);
         for (boolean throughAJob : List.of(false, true)) {
             RequestToolsResult result = (RequestToolsResult) asked(TOOL, throughAJob);
-            assertEquals(List.of("get_current_time"), result.getAdmitted(), "through a job: " + throughAJob);
+            assertEquals(List.of("calculate_dates"), result.getAdmitted(), "through a job: " + throughAJob);
         }
         assertEquals(2, PassingGuard.parents.size(), "the rule ran each time");
     }
 
     @Test
     void aDenyingToolRuleGivesItsOwnReasonOnTheThinkersThreadAndThroughAJobOfIt() throws Exception {
-        ToolHub.getInstance().registerAdmission(null, "get_current_*", DenyingGuard::new);
+        ToolHub.getInstance().registerAdmission(null, "calculate_*", DenyingGuard::new);
         for (boolean throughAJob : List.of(false, true)) {
             RequestToolsResult result = (RequestToolsResult) asked(TOOL, throughAJob);
             assertTrue(result.getAdmitted().isEmpty());
