@@ -3,6 +3,23 @@
 Every release of Nucleo, newest first. Released artifacts are on Maven Central under the
 group `ai.redouble`; a published version is never changed in place.
 
+## Unreleased
+
+- **A tool says whether what it changes can be undone.** `@Impact` declares one of three
+  values of `ToolImpact`, `READ_ONLY`, `REVERSIBLE` or `IRREVERSIBLE`, and a thinker
+  constructed with a `ToolImpact` is offered and may call only the tools at or below it, so
+  an agent can be bound to the tools whose changes can be undone. The model reads the impact
+  in the tag after a tool's description, and a tool served over MCP publishes it as
+  `readOnlyHint` and `destructiveHint`. A tool that declares nothing is held to be
+  irreversible, is named once in a warning, and reads `impact unspecified` to the model.
+  `@ReadOnly`, `ToolProvider.readOnly()` and `ReadOnlyScope` are deprecated and read as
+  before until 1.0; `ReadOnlyPalette` is now `ImpactPalette`.
+- **A tool input field with two capitals in a row reaches the tool.** A field such as
+  `eventAId` or `sourceURL` is named in the schema exactly as the call is read back
+  (`event_aid`, `source_url`), so the value the model sends always arrives; before, it was
+  dropped and a required field refused every call
+  ([#60](https://github.com/redouble-ai/nucleo/issues/60)).
+
 ## 0.1.6 (2026-12-15)
 
 - **A refusal never repeats the model's own wrong argument back to it.** The model reads what
