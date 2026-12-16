@@ -16,7 +16,7 @@ label.grow textarea { width: 100%; font: inherit; padding: .5rem; border-radius:
 .said mark.changed { background: rgba(220, 60, 60, .35); }
 .twotext { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .75rem; }
 .twotext pre { white-space: pre-wrap; margin: .25rem 0; }
-.twotext pre.trace { white-space: pre; overflow-x: auto; font-size: .75rem; line-height: 1.6; padding: .5rem .75rem; border-radius: .4rem; background: rgba(220, 60, 60, .1); }
+.twotext pre.trace { white-space: pre; overflow-x: auto; font-size: .72rem; line-height: 1.6; padding: .5rem; border-radius: .4rem; background: rgba(220, 60, 60, .1); }
 pre.json { font-size: .9rem; line-height: 1.45; padding: .5rem .75rem; border-radius: .4rem; background: rgba(128, 128, 128, .08); overflow-wrap: anywhere; }
 details.explain { margin: .25rem 0 .75rem; }
 details.explain summary { cursor: pointer; }

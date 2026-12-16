@@ -366,7 +366,7 @@ section('exceptions-form', async data => {
         // it came from; a job the runtime failed without an exception has only its message
         const printed = job.failed.stackTrace ? job.failed.stackTrace.split('\n') : null;
         const top = printed
-          ? [printed[0].split(': ')[0], ...printed.filter(line => line.startsWith('\tat ')).slice(0, 2).map(line => line.replace('\t', '    '))].join('\n')
+          ? [printed[0].split(': ')[0], ...printed.filter(line => line.startsWith('\tat ')).slice(0, 2).map(line => line.replace('\t', '  '))].join('\n')
           : job.failed.message;
         outcome = `<div class="twotext">
             <div><div class="label">the log</div><pre class="trace">${esc(top)}</pre></div>
