@@ -88,10 +88,11 @@ share of the threads' time that was work.
 **Benchmark.** The order agent raced on every model of every grade the deployment can call,
 judged blind by the strongest against a reference run, as
 [Racing a grade](../../../../../../../../nucleo-examples/src/main/java/ai/redouble/examples/benchmark/PACKAGE.md)
-describes. Before the race, a spoiler lists the models it will run, by grade. The race draws in
-the demo's own table (the engine's `race.js`): one row per run, live, sorted by the judge's
-score, cost and score coloured from green to red, the judge's verdict folded under each row.
-Under it, the cheapest and the dearest of the models with the top score.
+describes. A model whose provider cannot serve a call fails its run there and then
+(`RacedOrderAgent`), so a model that is down does not hold up the table. Before the race, a
+spoiler lists the models it will run, by grade. The race draws in the demo's own table (the
+engine's `race.js`): one row per run, live, sorted by the judge's score, cost and score
+coloured from green to red, the judge's verdict folded under each row. Under it, the cheapest and the dearest of the models with the top score.
 
 ## Endpoints
 

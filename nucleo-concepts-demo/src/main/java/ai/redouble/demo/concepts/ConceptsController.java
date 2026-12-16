@@ -190,7 +190,7 @@ public class ConceptsController {
                     "No model to race: a benchmark needs at least one open entry whose provider is configured; export a provider's credential and run the discovery");
         }
         Identifiable workflow = Job.workflow(user(principal), "benchmark");
-        Benchmark<OrderQuestion, OrderAnswer> benchmark = new Benchmark<>(workflow, () -> new OrderAgent(workflow), input.runs());
+        Benchmark<OrderQuestion, OrderAnswer> benchmark = new Benchmark<>(workflow, () -> new RacedOrderAgent(workflow), input.runs());
         benchmark.setCandidates(raced);
         benchmark.setInput(new OrderQuestion(input.query()));
         ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
