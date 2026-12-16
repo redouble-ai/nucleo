@@ -91,7 +91,7 @@ class ExamplesTest {
     /** Plain code bound to one customer, submitting the tool with whatever claim it was handed. */
     @ToolName("bound_lookup")
     @LLMDescription("Look an order up inside one customer's case")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     static class BoundDoer extends AbstractDoer<CustomerOrder, String> implements CustomerScoped {
         private final String customerId;
 

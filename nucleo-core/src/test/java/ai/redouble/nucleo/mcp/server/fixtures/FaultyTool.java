@@ -25,7 +25,7 @@ import java.time.*;
 @MCP
 @ToolName("mcp_faulty")
 @LLMDescription("Fails in the requested way.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class FaultyTool extends AbstractTool<FaultInput, String> {
     public static final Duration SLOW_RUN = Duration.ofSeconds(20);
 

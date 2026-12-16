@@ -36,7 +36,7 @@ import java.time.*;
 @DisplayName(value = "Judge", action = "Judging a run of a benchmark against the reference")
 @ToolName("benchmark_judge")
 @LLMDescription("Scores one run of a task against the reference run under a fixed rubric, blind.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 3, max = 3)
 public class JudgeTool extends AbstractModelDependentTool<JudgeInput, JudgeVerdict> {
     static final String INSTRUCTIONS = """

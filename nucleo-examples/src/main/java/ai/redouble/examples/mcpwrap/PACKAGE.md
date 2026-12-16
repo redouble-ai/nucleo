@@ -8,7 +8,7 @@ your own, with the input and output classes fixed in your code:
 ```java
 @ToolName("order_status")
 @LLMDescription("Look up one order by its number: its status, its customer, the date it was promised for")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class RemoteOrderStatusTool extends AbstractTool<OrderNumber, OrderStatus> {
     public RemoteOrderStatusTool(Identifiable parent) {
         super(parent);
@@ -77,8 +77,9 @@ several times over:
   off the input; a claim carried inside a generic JSON blob is invisible to them. Wrapped,
   the input can implement the same markers as any local tool, and a case-bound agent's
   remote calls are held to its case like the rest.
-- **The declarations hold.** `readOnly = true` is yours to assert, so a read-only agent may
-  keep the tool; a generic MCP tool is never read-only, because nothing can vouch for it.
+- **The declarations hold.** The tool's impact is yours to assert with `@Impact`, so a
+  read-only agent may keep the tool; a generic MCP tool declares no impact, because nothing
+  can vouch for it.
   The requirements say what the call holds, and the result can carry your artifact types
   onward instead of text.
 - **It is testable.** A test hands `OrdersServer` a fake and the tool runs without a

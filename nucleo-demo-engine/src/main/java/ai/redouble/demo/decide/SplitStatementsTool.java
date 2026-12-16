@@ -27,7 +27,7 @@ import java.util.regex.*;
  */
 @ToolName("split_statements")
 @LLMDescription("Splits a document into its statements: the sentences of every paragraph and every bullet, each with its place in the document")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class SplitStatementsTool extends DecisionTool<Document, ListArtifact<Statement>> {
     /** A sentence ends at a period, question or exclamation mark followed by a space and an upper-case letter, a digit or a quote. */
     private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?])\\s+(?=[A-Z0-9\"'(\\[])");

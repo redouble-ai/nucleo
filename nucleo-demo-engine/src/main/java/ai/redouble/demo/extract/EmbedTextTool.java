@@ -27,7 +27,7 @@ import java.time.*;
 @DisplayName(value = "Embed Text", action = "Embedding a text")
 @ToolName("embed_text")
 @LLMDescription("Turns a text into a vector on the deployment's embeddings model.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class EmbedTextTool extends AbstractTool<TextToEmbed, Embedding> {
     /** The reservation's token estimate: a character count over this is a conservative token count for every tokenizer in use. */

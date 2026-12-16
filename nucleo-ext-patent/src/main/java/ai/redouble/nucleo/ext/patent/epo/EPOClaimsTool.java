@@ -24,7 +24,7 @@ import java.time.*;
 @ToolName("epo_claims")
 @DisplayName(value = "EPO Claims", action = "Fetching Patent Claims")
 @LLMDescription("Fetch the full claims text of a patent from EPO OPS by patent number.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class EPOClaimsTool extends AbstractEPOTool<EPOClaimsInput, EPOClaimsOutput> {
     private static final Logger log = LoggerFactory.getLogger(EPOClaimsTool.class);

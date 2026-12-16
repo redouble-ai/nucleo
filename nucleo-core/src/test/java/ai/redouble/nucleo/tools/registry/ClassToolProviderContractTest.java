@@ -59,7 +59,7 @@ class ClassToolProviderContractTest {
 
     @ToolName("counted_probe")
     @LLMDescription("Counts a thing.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class CountedTool extends AbstractTool<CountedInput, Confirmation> {
         public CountedTool(Identifiable parent) {
             super(parent);
@@ -74,7 +74,7 @@ class ClassToolProviderContractTest {
     /** A model-dependent tool that learns its grade later - the shape the inheritance rule exists for. */
     @ToolName("graded_probe")
     @LLMDescription("Answers at whatever grade it inherited.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class GradedTool extends AbstractModelDependentTool<CountedInput, Confirmation> {
         public GradedTool(Identifiable parent) {
             super(parent);
@@ -89,6 +89,7 @@ class ClassToolProviderContractTest {
     /** No (Identifiable) constructor - the contract violation the factory must name. */
     @ToolName("ctorless_probe")
     @LLMDescription("Cannot be constructed by the framework.")
+    @Impact(ToolImpact.READ_ONLY)
     public static class CtorlessTool extends AbstractTool<CountedInput, Confirmation> {
         public CtorlessTool() {
             super(null);
@@ -111,7 +112,7 @@ class ClassToolProviderContractTest {
 
     @ToolName("refined_probe")
     @LLMDescription("Accepts only the resolved values.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     @SchemaRefinedBy(ColumnsRefiner.class)
     public static class RefinedTool extends CountedTool {
         public RefinedTool(Identifiable parent) {
@@ -128,6 +129,7 @@ class ClassToolProviderContractTest {
 
     @ToolName("broken_refined_probe")
     @LLMDescription("Declares a refiner that cannot do its work.")
+    @Impact(ToolImpact.READ_ONLY)
     @SchemaRefinedBy(BrokenRefiner.class)
     public static class BrokenRefinedTool extends CountedTool {
         public BrokenRefinedTool(Identifiable parent) {
@@ -147,6 +149,7 @@ class ClassToolProviderContractTest {
 
     @ToolName("unbuildable_refined_probe")
     @LLMDescription("Declares a refiner the provider cannot construct.")
+    @Impact(ToolImpact.READ_ONLY)
     @SchemaRefinedBy(UnbuildableRefiner.class)
     public static class UnbuildableRefinedTool extends CountedTool {
         public UnbuildableRefinedTool(Identifiable parent) {
@@ -290,7 +293,7 @@ class ClassToolProviderContractTest {
 
     @ToolName("dated_probe")
     @LLMDescription("Needs a date.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class DatedTool extends AbstractTool<DatedInput, Confirmation> {
         public DatedTool(Identifiable parent) {
             super(parent);

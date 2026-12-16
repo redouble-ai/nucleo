@@ -622,8 +622,8 @@ public class McpDialectHostileInputTest {
         }
 
         @Override
-        public boolean readOnly() {
-            return delegate.readOnly();
+        public ToolImpact impact() {
+            return delegate.impact();
         }
 
         @Override

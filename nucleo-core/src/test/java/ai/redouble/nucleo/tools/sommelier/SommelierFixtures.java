@@ -84,7 +84,7 @@ final class SommelierFixtures {
     /** Stands where a model call would: answers the question it was given through the script. */
     @ToolName("scripted_sommelier_call")
     @LLMDescription("Answers a sommelier question from a script.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     static class ScriptedCall extends AbstractTool<SommelierQuestion, SommelierAnswer> {
         private final Function<SommelierQuestion, List<String>> script;
 

@@ -21,7 +21,7 @@ import ai.redouble.nucleo.tools.*;
 @ToolName("mcp_echo")
 @DisplayName(value = "Echo", action = "Echoing")
 @LLMDescription("Echoes text back with the calling principal.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class EchoTool extends AbstractTool<EchoInput, EchoOutput> {
     public EchoTool(Identifiable parent) {
         super(parent);

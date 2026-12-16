@@ -32,7 +32,7 @@ import java.time.temporal.*;
 @DisplayName(value = "Date Calculator", action = "Calculating date difference")
 @ToolName("calculate_dates")
 @LLMDescription("Compares two dates and calculates the difference. Use this for date comparisons, calculating days/months between dates, and checking timing rules.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class DateCalculatorTool extends AbstractTool<DateCalculatorInput, DateCalculatorOutput> {
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");

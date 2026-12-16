@@ -72,7 +72,20 @@ public abstract class SingleObjectiveThinker<I extends ThinkerInput, O extends T
      * @param forceReadOnly true to bind this thinker to tools that change nothing
      */
     protected SingleObjectiveThinker(Identifiable parent, ThinkerDeclaration declaration, boolean forceReadOnly) {
-        super(parent, declaration, forceReadOnly);
+        this(parent, declaration, forceReadOnly ? ToolImpact.READ_ONLY : null);
+    }
+
+    /**
+     * Goal-directed thinker bound to a ceiling. See
+     * {@link AbstractThinker#AbstractThinker(Identifiable, ThinkerDeclaration, ToolImpact)} for what the binding
+     * guarantees and how it travels to whatever this thinker delegates to.
+     *
+     * @param parent  the parent identity for lineage tracking
+     * @param ceiling the highest impact this thinker's tools may have; null binds nothing
+     * @since 0.1.7
+     */
+    protected SingleObjectiveThinker(Identifiable parent, ThinkerDeclaration declaration, ToolImpact ceiling) {
+        super(parent, declaration, ceiling);
         this.cacheAllMessages = true;
         // Safety timeout: if thinker dies without cleanup, evict after 30 min
         setRetainDuration(java.time.Duration.ofMinutes(30));

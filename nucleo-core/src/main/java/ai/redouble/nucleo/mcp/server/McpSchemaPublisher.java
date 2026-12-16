@@ -65,6 +65,19 @@ public final class McpSchemaPublisher {
     }
 
     /**
+     * The tool's declared impact as the standard hints state it: {@code readOnlyHint} for a
+     * tool that changes nothing, and {@code destructiveHint} false for one whose change can
+     * be undone, true for one whose change cannot. The destructive hint is left out for a
+     * read-only tool, where the protocol gives it no meaning, and for a tool that declared
+     * no impact, about which nothing is asserted.
+     */
+    private static McpSchema.ToolAnnotations annotations(ToolProvider provider) {
+        ToolImpact impact = provider.impact();
+        Boolean destructive = impact == null || impact == ToolImpact.READ_ONLY ? null : Boolean.valueOf(impact == ToolImpact.IRREVERSIBLE);
+        return new McpSchema.ToolAnnotations(provider.displayName(), impact == ToolImpact.READ_ONLY, destructive, null, null, null);
+    }
+
+    /**
      * The tool as one dialect publishes it. The boundary rules apply to the canonical schema
      * first; the dialect then respells what is left. Whether structured content is sent is
      * decided on the canonical output schema and is the same on every dialect.
@@ -74,7 +87,7 @@ public final class McpSchemaPublisher {
         McpSchema.Tool.Builder builder = McpSchema.Tool.builder(provider.name(), McpJsonDefaults.getMapper(), NucleoJsonSerializer.writeCompact(dialect.inputSchema(schema)))
                 .title(provider.displayName())
                 .description(provider.description())
-                .annotations(new McpSchema.ToolAnnotations(provider.displayName(), provider.readOnly(), null, null, null, null))
+                .annotations(annotations(provider))
                 .meta(weightMeta(provider.weight()));
         JsonNode outputSchema = outputSchemaOf(provider);
         if (outputSchema != null) {

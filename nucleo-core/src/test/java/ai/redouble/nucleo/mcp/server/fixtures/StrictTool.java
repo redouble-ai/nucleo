@@ -22,7 +22,7 @@ import ai.redouble.nucleo.tools.*;
 @ToolName("mcp_strict")
 @DisplayName(value = "Strict", action = "Checking")
 @LLMDescription("Accepts a typed input and reports only how many fields arrived.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class StrictTool extends AbstractTool<StrictInput, EchoOutput> {
     public StrictTool(Identifiable parent) {
         super(parent);

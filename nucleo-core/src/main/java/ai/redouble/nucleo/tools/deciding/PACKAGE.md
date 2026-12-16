@@ -171,7 +171,7 @@ public class Verdict extends AbstractArtifact {
 
 @ToolName("split_note")
 @LLMDescription("Splits a note into its parts")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class SplitNote extends DecisionTool<Note, ListArtifact<Note>> {
     public SplitNote(Identifiable parent) { super(parent); }
 
@@ -191,7 +191,7 @@ public class SplitNote extends DecisionTool<Note, ListArtifact<Note>> {
 /** The key tool: it produces the verdicts the answer is a list of, one per note. */
 @ToolName("judge_note")
 @LLMDescription("Judges whether a note is worth keeping")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class JudgeNote extends DecisionTool<Note, ListArtifact<Verdict>> {
     public JudgeNote(Identifiable parent) { super(parent); }
 
@@ -206,7 +206,7 @@ public class JudgeNote extends DecisionTool<Note, ListArtifact<Verdict>> {
 
 @ToolName("triage")
 @LLMDescription("Keeps the verdicts on the parts of a note worth keeping")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class Triage extends DecisionThinker<Note, Verdict> {
     public Triage(Identifiable parent) {
         super(parent, Verdict.class, JudgeNote.class, List.of(SplitNote.class),

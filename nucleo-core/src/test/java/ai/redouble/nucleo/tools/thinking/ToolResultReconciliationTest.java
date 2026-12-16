@@ -313,6 +313,7 @@ public class ToolResultReconciliationTest {
 
     @ToolName("normal_tool")
     @LLMDescription("Test tool that returns a serializable output")
+    @Impact(ToolImpact.READ_ONLY)
     public static class NormalTool extends AbstractTool<StubInput, StubOutput> {
         public NormalTool(Identifiable parent) {
             super(parent);
@@ -333,6 +334,7 @@ public class ToolResultReconciliationTest {
 
     @ToolName("exploding_tool")
     @LLMDescription("Test tool whose output throws during serialization")
+    @Impact(ToolImpact.READ_ONLY)
     public static class ExplodingTool extends AbstractTool<StubInput, ExplodingOutput> {
         public ExplodingTool(Identifiable parent) {
             super(parent);
@@ -353,6 +355,7 @@ public class ToolResultReconciliationTest {
 
     @ToolName("llm_fail_tool")
     @LLMDescription("Test tool that throws an LLM-readable correctable error")
+    @Impact(ToolImpact.READ_ONLY)
     public static class LlmReadableFailTool extends AbstractTool<StubInput, StubOutput> {
         public LlmReadableFailTool(Identifiable parent) {
             super(parent);
@@ -373,6 +376,7 @@ public class ToolResultReconciliationTest {
 
     @ToolName("runtime_fail_tool")
     @LLMDescription("Test tool that throws a raw RuntimeException")
+    @Impact(ToolImpact.READ_ONLY)
     public static class RuntimeFailTool extends AbstractTool<StubInput, StubOutput> {
         public RuntimeFailTool(Identifiable parent) {
             super(parent);
@@ -393,6 +397,7 @@ public class ToolResultReconciliationTest {
 
     @ToolName("cancel_fail_tool")
     @LLMDescription("Test tool that throws a CancellationException")
+    @Impact(ToolImpact.READ_ONLY)
     public static class CancelFailTool extends AbstractTool<StubInput, StubOutput> {
         public CancelFailTool(Identifiable parent) {
             super(parent);

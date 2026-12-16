@@ -134,21 +134,36 @@ annotation processor:
 </plugin>
 ```
 
-### Saying that a tool changes nothing
+### Saying how far a tool's effect goes
 
-A tool is assumed to change something unless it carries `@ReadOnly`. `OrderStatusTool`
-carries it:
+A tool declares its impact with `@Impact`, one of the three values of `ToolImpact`, in order:
+
+1. `READ_ONLY`: the tool changes nothing
+2. `REVERSIBLE`: it changes something, and what was there before the call can be restored
+3. `IRREVERSIBLE`: what it changes cannot be put back
+
+`OrderStatusTool` declares the first:
 
 ```java
 @ToolName("order_status")
 @LLMDescription("Look up one order by its number: its status, its customer, the date it was promised for")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 ```
 
-`@ReadOnly` is a promise that the tool observes the world without changing it, and it
-decides where the tool may run: a thinker bound to look without touching (below) is offered
-read-only tools and nothing else. It has no attributes, so nothing stored outside the code
-can make a tool read-only.
+The declaration is a promise the author makes and a reviewer can check. It decides where the
+tool may run: a thinker bound to a ceiling (below) is offered the tools at or below it and
+nothing else. It is what the model reads about the tool, in the tag after its description.
+And it is what a client is told when the tool is served over MCP.
+
+A tool that declares nothing is held to be `IRREVERSIBLE` wherever a rule is enforced, so a
+tool nobody reviewed and a tool that deletes never have to be told apart. Nucleo names it in a
+warning in the log, once, when it is first registered, and the model reads `impact unspecified`
+in its tag: nobody asserted more about it.
+
+The declaration lives in the code and nowhere else. `@Impact` is never read through the
+deployment's annotation store ([Descriptions kept outside the
+code](../harness/annotations/PACKAGE.md)), so nothing stored outside the code can set or
+change a tool's impact. It is not inherited: a subclass of a tool declares its own.
 
 A tool is read-only when nothing anyone observes afterwards has changed. Reads of every kind
 qualify: database SELECTs, HTTP GETs and search endpoints, pure computation, model calls,
@@ -165,22 +180,40 @@ happened. That is why a document-parsing tool is read-only although it uploads b
 job ids back: it is how an agent reads a PDF. Producing a new document from an input is a
 read as well, since the input and everything else stay untouched.
 
-An unmarked tool is treated as one that changes things. Marking it is an assertion the
-author makes and a reviewer can check, so an unmarked tool never has to be told apart from an
-unreviewed one.
+A tool is reversible when no call to it destroys anything: whatever existed before the call
+still exists after it, and whatever the call added can be taken away again.
 
-A doer or a thinker may be marked read-only only when everything it can reach is read-only
-too. For a doer that means every job it submits. For a thinker it means its whole palette,
-through any agents in it, and a palette that cannot grow: a thinker that can widen its own
-palette while it runs, through `request_tools` or through a `sub_thinker` inheriting a tool
-that changes things, cannot be marked. Orchestrators whose effect is whatever the caller
-names - `request_tools`, `sub_thinker`, and any fan-out doer running a worker the caller
-chose - can never be marked, so they keep the default.
+- Adding a comment, a note, a tag or a draft is reversible
+- Changing a value is reversible when the earlier value is kept and can be restored, and
+  irreversible when it is overwritten
+- Deleting is irreversible, unless the record is only marked as deleted and can be restored
+- Anything that leaves the application is irreversible: mail, a message, a payment, an order
+  placed with another system. It destroys nothing, and it cannot be recalled
+
+A doer or a thinker may declare `READ_ONLY` or `REVERSIBLE` only when everything it can reach
+is at or below that impact. For a doer that means every job it submits. For a thinker it
+means its whole palette, through any agents in it, and a palette that cannot grow: a thinker
+that can widen its own palette while it runs, through `request_tools` or through a
+`sub_thinker` inheriting a tool above that impact, cannot declare it. Orchestrators whose
+effect is whatever the caller names - `sub_thinker`, and any fan-out doer running a worker
+the caller chose - can never declare either. `request_tools` is given the highest impact its
+catalog can admit.
+
+A tool that is not a class of your own states its impact through `ToolProvider.impact()`,
+which answers null when nothing declared one.
+
+`@ReadOnly`, the earlier mark of a tool that changes nothing, is deprecated and will be
+removed in 1.0. A tool that still carries it is read as `@Impact(ToolImpact.READ_ONLY)`, and
+a tool that carries it beside an `@Impact` that says otherwise is refused when it is
+registered. `ToolProvider.readOnly()` is deprecated with it: a provider that overrides it is
+read as before.
 
 ### Telling the model how heavy a tool is
 
 The model sees each tool's description with a short tag after it, such as
-`[api call, weight: 10, read-only]`. `@ToolWeight` sets it: the kind of work
+`[api call, weight: 10, read-only]`. The last word is the tool's impact: `read-only`,
+`reversible`, `irreversible`, or `impact unspecified` for a tool that declared none.
+`@ToolWeight` sets the rest: the kind of work
 (`ToolType.IN_MEMORY`, `DATABASE`, `API_CALL` or `THINKER`), a weight from 0 to 100 as `min`
 and `max`, and for an agent the `level`, how many layers of agents sit beneath it. The model
 uses it to spend effort in proportion, for example to skip a heavy agent for a trivial
@@ -466,10 +499,39 @@ when a skeptic reports it could not verify something.
 The binding is a constructor argument held in a `final` field, because what makes a
 supervisor trustworthy is that it never ran anything that changed something; a switch could
 only promise "read-only from now on". It is available on `AbstractThinker`,
-`SingleObjectiveThinker` and `ReactiveThinker`, so it combines with any shape of thinker. It
-also travels: every sub-agent of a bound thinker, every agent it calls as a tool, and their
-own descendants are bound too, and a flow bound to one case keeps both its case and its
-binding through every delegation ([Scope and the trust boundary](guardrails/PACKAGE.md)).
+`SingleObjectiveThinker`, `ReactiveThinker`, `ChatThinker` and `AbstractToollessThinker`, so
+it combines with any shape of thinker. It also travels: every sub-agent of a bound thinker,
+every agent it calls as a tool, and their own descendants are bound too, and a flow bound to
+one case keeps both its case and its binding through every delegation ([Scope and the trust
+boundary](guardrails/PACKAGE.md)).
+
+### A thinker that can work and cannot do lasting damage
+
+Between a thinker that may only look and one that may do everything stands one bound to the
+tools whose changes can be undone. The third constructor argument takes a `ToolImpact`, the
+ceiling the thinker is held to for its whole life:
+
+```java
+public class OrderDesk extends SingleObjectiveThinker<DeskInput, DeskOutput> {
+    public OrderDesk(Identifiable parent) {
+        super(parent, new ThinkerDeclaration(Grade.MEDIUM, OutputSize.STANDARD), ToolImpact.REVERSIBLE);
+        setAnswerHandler(new PojoResponseHandler<>(DeskOutput.class));
+    }
+}
+```
+
+1. The thinker is shown, granted and allowed to call only the tools whose declared impact is
+   at or below its ceiling. Under `REVERSIBLE` those are the read-only and the reversible ones
+2. A tool that declared no impact is withheld and refused, like one declared irreversible
+3. A call to a tool above the ceiling is refused as a mistake the model can correct, however
+   the tool reached the thinker
+4. The ceiling travels as the read-only binding does. Where a thinker has a ceiling of its own
+   and inherits another, the lower one holds: a flow can narrow what it was given and can
+   never widen it
+
+Passing `true` is the same as passing `ToolImpact.READ_ONLY`. A ceiling of
+`ToolImpact.IRREVERSIBLE`, like no ceiling, withholds nothing. `getImpactCeiling()` answers
+the ceiling a thinker is held to, its own or an inherited one, and null when nothing binds it.
 
 ### Other shapes of thinker
 

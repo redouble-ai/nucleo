@@ -64,7 +64,7 @@ public class ToolDefinitionSchemaTest {
 
     @ToolName("annotated_probe")
     @LLMDescription("A tool whose input carries every annotation.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class AnnotatedTool extends AbstractTool<AnnotatedToolInput, ProbeOutput> {
         public AnnotatedTool(Identifiable parent) {
             super(parent);

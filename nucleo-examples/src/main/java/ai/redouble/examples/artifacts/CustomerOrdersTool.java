@@ -23,7 +23,7 @@ import java.util.*;
  */
 @ToolName("customer_orders")
 @LLMDescription("List every order of one customer")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class CustomerOrdersTool extends AbstractTool<CustomerId, CustomerOrders> {
     public CustomerOrdersTool(Identifiable parent) {
         super(parent);

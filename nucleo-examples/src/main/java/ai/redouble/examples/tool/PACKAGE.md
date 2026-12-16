@@ -16,7 +16,7 @@ number, and calls it from code. The next page hands the same class to a model.
 ```java
 @ToolName("order_status")
 @LLMDescription("Look up one order by its number: its status, its customer, the date it was promised for")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class OrderStatusTool extends AbstractTool<OrderNumber, OrderStatus> {
     public OrderStatusTool(Identifiable parent) {
         super(parent);
@@ -50,8 +50,9 @@ Reading it from the top:
 **The label.** A model chooses a tool the way a person chooses a button: by reading its
 label. `@ToolName` is the name the model calls it by, and `@LLMDescription` tells the model
 what the tool is for, so it is worth writing as carefully as a method's documentation.
-`@ReadOnly` promises that the tool changes nothing, which lets Nucleo offer it to
-agents that are only allowed to look.
+`@Impact(ToolImpact.READ_ONLY)` promises that the tool changes nothing, which lets Nucleo
+offer it to agents that are only allowed to look. A tool that changes something declares
+`REVERSIBLE` when its change can be undone and `IRREVERSIBLE` when it cannot.
 
 **What goes in and what comes out.** `AbstractTool<OrderNumber, OrderStatus>` says the tool
 takes an `OrderNumber` and returns an `OrderStatus`, both plain Java beans. From the input

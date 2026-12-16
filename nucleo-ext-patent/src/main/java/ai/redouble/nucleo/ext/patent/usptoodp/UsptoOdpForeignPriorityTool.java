@@ -31,7 +31,7 @@ import java.util.*;
 @ToolName("uspto_odp_foreign_priority")
 @DisplayName(value = "USPTO ODP Foreign Priority", action = "Fetching US Patent Foreign Priority")
 @LLMDescription("Fetch foreign priority claims for a US patent from USPTO ODP.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 2)
 public class UsptoOdpForeignPriorityTool extends AbstractTool<UsptoOdpForeignPriorityInput, UsptoOdpForeignPriorityOutput> {
     private static final Logger log = LoggerFactory.getLogger(UsptoOdpForeignPriorityTool.class);

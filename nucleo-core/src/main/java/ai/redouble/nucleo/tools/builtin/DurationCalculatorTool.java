@@ -27,7 +27,7 @@ import java.time.temporal.*;
 @DisplayName(value = "Duration Calculator", action = "Calculating duration")
 @ToolName("calculate_duration")
 @LLMDescription("Calculates hours and minutes between two date-times. Use this to compute elapsed duration and verify minimum duration requirements.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class DurationCalculatorTool extends AbstractTool<DurationCalculatorInput, DurationCalculatorOutput> {
     private static final DateTimeFormatter DATE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");

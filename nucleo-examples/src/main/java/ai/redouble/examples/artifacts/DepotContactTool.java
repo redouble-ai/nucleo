@@ -21,7 +21,7 @@ import ai.redouble.nucleo.tools.*;
  */
 @ToolName("depot_contact")
 @LLMDescription("The phone number and hours of a depot, by its name")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class DepotContactTool extends AbstractTool<Depot, Depot> {
     public DepotContactTool(Identifiable parent) {
         super(parent);

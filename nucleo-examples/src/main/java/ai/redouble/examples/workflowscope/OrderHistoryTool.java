@@ -25,7 +25,7 @@ import java.util.*;
  */
 @ToolName("order_history")
 @LLMDescription("List every order one customer placed, by the customer's name")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class OrderHistoryTool extends AbstractTool<OrderHistory, OrderList> {
     /** The principal allowed to read every customer's orders. */
     public static final String SUPPORT = "support";

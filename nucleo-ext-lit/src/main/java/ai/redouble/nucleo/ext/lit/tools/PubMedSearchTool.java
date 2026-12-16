@@ -43,7 +43,7 @@ import java.util.*;
 @MCP
 @ToolName("search_pubmed")
 @LLMDescription("Search PubMed biomedical literature database by keywords, authors, dates, or MeSH terms. Returns article metadata including titles, authors, journals, and optionally abstracts.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class PubMedSearchTool extends AbstractTool<PubMedSearchInput, PubMedSearchOutput> {
     private static final Logger log = LoggerFactory.getLogger(PubMedSearchTool.class);

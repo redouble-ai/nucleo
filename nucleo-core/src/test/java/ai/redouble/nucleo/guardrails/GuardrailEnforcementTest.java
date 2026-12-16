@@ -937,8 +937,12 @@ public class GuardrailEnforcementTest {
         }
 
         SpawningThinker(Identifiable parent, String claimedTenant, boolean readOnly) {
+            this(parent, claimedTenant, readOnly ? ToolImpact.READ_ONLY : null);
+        }
+
+        SpawningThinker(Identifiable parent, String claimedTenant, ToolImpact ceiling) {
             // Scripted: no model is ever called, but every thinker declares
-            super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT), readOnly);
+            super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT), ceiling);
             setAnswerHandler(new PojoResponseHandler<>(VoidThinkerOutput.class));
             this.claimedTenant = claimedTenant;
         }
@@ -1005,6 +1009,7 @@ public class GuardrailEnforcementTest {
     /** An annotated tool that changes something - the sweep must withhold it. */
     @ToolName("fixture_writer")
     @LLMDescription("Test tool that changes something")
+    @Impact(ToolImpact.IRREVERSIBLE)
     public static class WriterTool extends AbstractTool<WriteInput, String> {
         public WriterTool(Identifiable parent) {
             super(parent);
@@ -1023,11 +1028,34 @@ public class GuardrailEnforcementTest {
         }
     }
 
+    /** An annotated tool whose change can be undone - a reversible ceiling must keep it. */
+    @ToolName("fixture_noter")
+    @LLMDescription("Test tool that adds a note which can be removed again")
+    @Impact(ToolImpact.REVERSIBLE)
+    public static class NoterTool extends AbstractTool<WriteInput, String> {
+        public NoterTool(Identifiable parent) {
+            super(parent);
+        }
+
+        @Override
+        public JobRequirements getRequirements() {
+            JobRequirements req = new JobRequirements();
+            req.setRequiresTransaction(false);
+            return req;
+        }
+
+        @Override
+        public String execute(JobResources resources, JobContext<String> context) {
+            return "noted";
+        }
+    }
+
     /** A real SubThinker whose loop makes one claim-carrying tool call. */
     static class ProbeSubThinker extends SubThinker {
         private final String claimedTenant;
         private final int furtherDelegations;
         final AtomicBoolean sawReadOnlyBinding = new AtomicBoolean(false);
+        final AtomicReference<ToolImpact> sawCeiling = new AtomicReference<>();
         final List<String> offeredTools = new CopyOnWriteArrayList<>();
         final AtomicReference<ProbeSubThinker> nested = new AtomicReference<>();
 
@@ -1045,6 +1073,7 @@ public class GuardrailEnforcementTest {
         protected void runThinkingLoop(ConversationContext conversation, JobContext<SubThinkerOutput> context) throws LLMReadableCheckedException {
             // read mid-execution, with the guard the door sealed
             sawReadOnlyBinding.set(isForceReadOnly());
+            sawCeiling.set(getImpactCeiling());
             try {
                 if (furtherDelegations > 0) {
                     // delegate onward BEFORE this level's sweep, so the deeper level
@@ -1115,6 +1144,28 @@ public class GuardrailEnforcementTest {
         @Override
         protected List<Class<? extends Tool>> declareDefaultTools() {
             return List.of(WriterTool.class);
+        }
+
+        @Override
+        void onDelegateDispatched(ProbeSubThinker spawned) {
+            delegate.set(spawned);
+        }
+    }
+
+    /**
+     * Bound to tools whose changes can be undone, and holding one such tool beside one that
+     * declared nothing; the delegate inherits both through the provider copy.
+     */
+    static class ReversibleSpawningThinker extends SpawningThinker {
+        final AtomicReference<ProbeSubThinker> delegate = new AtomicReference<>();
+
+        ReversibleSpawningThinker(Identifiable parent, String claimedTenant) {
+            super(parent, claimedTenant, ToolImpact.REVERSIBLE);
+        }
+
+        @Override
+        protected List<Class<? extends Tool>> declareDefaultTools() {
+            return List.of(WriterTool.class, NoterTool.class);
         }
 
         @Override
@@ -1479,7 +1530,7 @@ public class GuardrailEnforcementTest {
         JobDispatcher.getInstance().submit(readOnly).get();
         assertTrue(readOnly.delegateWasReadOnly.get(),
                 "a delegate of a read-only flow must itself be read-only - the binding travels like the scope");
-        assertTrue(readOnly.delegateGuard.get().getScopes().contains(new ReadOnlyScope()),
+        assertTrue(readOnly.delegateGuard.get().getScopes().contains(new ImpactCeiling(ToolImpact.READ_ONLY)),
                 "the binding rides the sealed guard: " + readOnly.delegateGuard.get().getScopes());
     }
 
@@ -1493,13 +1544,51 @@ public class GuardrailEnforcementTest {
         assertNotNull(delegate);
         List<Scope> inherited = parent.delegateGuard.get().getScopes();
         assertTrue(inherited.contains(new TenantScope("t1")), "the tenant axis must reach the delegate: " + inherited);
-        assertTrue(inherited.contains(new ReadOnlyScope()), "the read-only binding must reach it too: " + inherited);
+        assertTrue(inherited.contains(new ImpactCeiling(ToolImpact.READ_ONLY)), "the read-only binding must reach it too: " + inherited);
         assertTrue(delegate.sawReadOnlyBinding.get(), "the delegate must know it is read-only while running");
         // capabilities were copied AND the inherited binding applies to them: the
         // mutating tool the parent held is inherited through the provider copy and
         // then withheld from the delegate's own offer
         assertFalse(delegate.offeredTools.contains("fixture_writer"),
                 "a delegate of a read-only flow must not offer the mutating tool it inherited: " + delegate.offeredTools);
+    }
+
+    @Test
+    void delegationCarriesAReversibleCeilingAndTheDelegateAppliesIt() throws Exception {
+        ReversibleSpawningThinker parent = new ReversibleSpawningThinker(root("test-user"), "t1");
+        parent.setInput(new VoidThinkerInput());
+        JobDispatcher.getInstance().submit(parent).get();
+
+        ProbeSubThinker delegate = parent.delegate.get();
+        assertNotNull(delegate);
+        assertTrue(parent.delegateGuard.get().getScopes().contains(new ImpactCeiling(ToolImpact.REVERSIBLE)),
+                "the ceiling rides the sealed guard: " + parent.delegateGuard.get().getScopes());
+        assertEquals(ToolImpact.REVERSIBLE, delegate.sawCeiling.get(), "the delegate must be held to its parent's ceiling while running");
+        assertFalse(delegate.sawReadOnlyBinding.get(), "a reversible ceiling is not the read-only binding");
+        assertTrue(delegate.offeredTools.contains("fixture_noter"),
+                "a tool declared reversible is within the inherited ceiling: " + delegate.offeredTools);
+        assertFalse(delegate.offeredTools.contains("fixture_writer"),
+                "a tool that declared no impact is withheld under the inherited ceiling: " + delegate.offeredTools);
+    }
+
+    @Test
+    void theLowerOfAnOwnAndAnInheritedCeilingHolds() {
+        SpawningThinker narrowed = new SpawningThinker(root("test-user"), "t1", ToolImpact.REVERSIBLE);
+        assertEquals(ToolImpact.REVERSIBLE, narrowed.getImpactCeiling());
+        narrowed.setScopeGuard(narrowed.getScopeGuard().merge(new ScopeGuard(new ImpactCeiling(ToolImpact.READ_ONLY))));
+        assertEquals(ToolImpact.READ_ONLY, narrowed.getImpactCeiling(), "an inherited lower ceiling narrows the thinker's own");
+        assertTrue(narrowed.isForceReadOnly());
+
+        SpawningThinker own = new SpawningThinker(root("test-user"), "t1", ToolImpact.READ_ONLY);
+        own.setScopeGuard(own.getScopeGuard().merge(new ScopeGuard(new ImpactCeiling(ToolImpact.REVERSIBLE))));
+        assertEquals(ToolImpact.READ_ONLY, own.getImpactCeiling(), "an inherited higher ceiling cannot widen the thinker's own");
+
+        SpawningThinker replaced = new SpawningThinker(root("test-user"), "t1", ToolImpact.READ_ONLY);
+        replaced.setScopeGuard(new ScopeGuard(new TenantScope("t1")));
+        assertEquals(ToolImpact.READ_ONLY, replaced.getImpactCeiling(), "replacing the guard does not lift the ceiling construction fixed");
+
+        SpawningThinker unbound = new SpawningThinker(root("test-user"), "t1");
+        assertNull(unbound.getImpactCeiling(), "nothing binds it");
     }
 
     @Test
@@ -1547,7 +1636,7 @@ public class GuardrailEnforcementTest {
         List<Scope> inherited = grandDelegate.getScopeGuard().getScopes();
         assertTrue(inherited.contains(new TenantScope("t1")),
                 "the tenant axis must survive the second hop: " + inherited);
-        assertTrue(inherited.contains(new ReadOnlyScope()),
+        assertTrue(inherited.contains(new ImpactCeiling(ToolImpact.READ_ONLY)),
                 "so must the read-only binding: " + inherited);
         assertTrue(grandDelegate.sawReadOnlyBinding.get(), "the deeper delegate must know it is read-only");
         assertFalse(grandDelegate.offeredTools.contains("fixture_writer"),

@@ -73,6 +73,7 @@ import java.util.*;
         "When spawning multiple sub-agents over the same data, use the exclusions field " +
         "to list topics or angles that other sub-agents are already covering - " +
         "this prevents them from converging on the same findings.")
+@Impact(ToolImpact.IRREVERSIBLE)
 public class SubThinker extends SingleObjectiveThinker<SubThinkerInput, SubThinkerOutput> {
     private final String parentDisplayName;
     /** The parent's reconciled tool catalog, captured at launch; what this delegate's request_tools offers. */

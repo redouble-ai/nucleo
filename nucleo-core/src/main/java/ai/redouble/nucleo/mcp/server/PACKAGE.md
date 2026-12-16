@@ -89,6 +89,18 @@ every object other than a map closed to undeclared properties. It carries an out
 answers an object, and its cost weight in the tool's `_meta` under `ai.redouble/weight`, so a
 caller can tell a seconds-long lookup from an agent that runs for minutes.
 
+Each listed tool also carries the impact its class declares with `@Impact`
+([Tools, thinkers and doers](../../tools/PACKAGE.md)), in the protocol's standard hints, so a
+client can ask its user before a call that cannot be undone and need not ask before one that
+can:
+
+| Declared | `readOnlyHint` | `destructiveHint` |
+|---|---|---|
+| `READ_ONLY` | true | left out |
+| `REVERSIBLE` | false | false |
+| `IRREVERSIBLE` | false | true |
+| nothing | false | left out |
+
 A result is the tool's whole output object as JSON, a thinker's reasoning included, with
 artifacts carrying their references, so another Nucleo process rebuilds them as the types they
 are. A failure is an error result whose `_meta` says whether a corrected input may succeed.

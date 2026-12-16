@@ -35,7 +35,7 @@ import java.util.*;
 @DisplayName(value = "Read Artifacts", action = "Reading artifacts")
 @ToolName("read_artifacts")
 @LLMDescription("Read artifacts whole, by their references. Use for an artifact the conversation names by its reference and no longer shows, or shows only in part, such as a row of a table. Only a reference the conversation shows can be read.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class ReadArtifactsTool extends AbstractTool<ReadArtifactsInput, ReadArtifactsOutput> implements ArtifactRegistryAware {
     private ArtifactRegistry registry;

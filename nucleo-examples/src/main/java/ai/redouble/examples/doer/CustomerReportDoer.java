@@ -41,7 +41,7 @@ import java.util.*;
 // region doer
 @ToolName("customer_report")
 @LLMDescription("Look up every order of one customer and answer a question over them")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class CustomerReportDoer extends AbstractDoer<CustomerQuestion, CustomerReport> {
     public CustomerReportDoer(Identifiable parent) {
         super(parent);

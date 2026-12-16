@@ -23,7 +23,7 @@ import java.util.*;
  * <p>Two concrete implementations live in this package:
  * <ul>
  *   <li>{@link ClassToolProvider} wraps a {@code Class<? extends Tool>} and reads its
- *       {@link ToolName}, {@link ai.redouble.nucleo.harness.schema.LLMDescription}, {@link ReadOnly},
+ *       {@link ToolName}, {@link ai.redouble.nucleo.harness.schema.LLMDescription}, {@link Impact},
  *       {@link ai.redouble.nucleo.harness.DisplayName}, {@link ToolWeight} annotations. The native, framework-shipped path.</li>
  *   <li>{@code MCPToolProvider} (in {@code ai.redouble.nucleo.mcp}) wraps an MCP endpoint plus
  *       a tool descriptor, namespaces the name, and routes calls through the MCP client pool.</li>
@@ -105,17 +105,36 @@ public interface ToolProvider {
     Tool<?, ?> create(Identifiable parent) throws LLMReadableCheckedException;
 
     /**
-     * Whether invoking this tool leaves the environment unchanged. Mirrors
-     * the {@link ReadOnly} marker on the tool class for class-backed providers.
+     * The impact of invoking this tool: whether it changes nothing, changes something that
+     * can be undone, or changes something that cannot. Mirrors the {@link Impact} declaration
+     * on the tool class for class-backed providers.
      *
-     * <p>The default is {@code false} because that is the correct answer for a provider
-     * that cannot know: an MCP server describes no such property, and {@code request_tools}
-     * admits arbitrary tools by construction. Both are genuinely mutating as far as the
-     * framework can establish, so the default is the truth rather than a compatibility
-     * fallback. A provider returns {@code true} only where something asserted it.
+     * <p>Null means that nothing declared one, and it is the correct answer for a provider
+     * that cannot know: nothing vouches for the tool of an MCP server. Wherever a rule is
+     * enforced an undeclared tool is held to be {@link ToolImpact#IRREVERSIBLE}; null is
+     * kept apart from it so that the model and the log are told only what somebody
+     * asserted. A provider returns an impact only where something asserted it.
      *
-     * <p>Consumed by {@link ReadOnlyPalette} to bound a read-only thinker's palette structurally.
+     * <p>The default reads the deprecated {@link #readOnly()}, so a provider written before
+     * this method existed keeps its answer.
+     *
+     * <p>Consumed by {@link ImpactPalette} to bound a thinker's palette by its ceiling.
+     *
+     * @return the declared impact, or null when none was declared
+     * @since 0.1.7
      */
+    @SuppressWarnings("removal")
+    default ToolImpact impact() {
+        return readOnly() ? ToolImpact.READ_ONLY : null;
+    }
+
+    /**
+     * Whether invoking this tool leaves the environment unchanged.
+     *
+     * @deprecated override and call {@link #impact()}, which the framework reads. A provider
+     *     that overrides this method alone is read as before
+     */
+    @Deprecated(since = "0.1.7", forRemoval = true)
     default boolean readOnly() {
         return false;
     }

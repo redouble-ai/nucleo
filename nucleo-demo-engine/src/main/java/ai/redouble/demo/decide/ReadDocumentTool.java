@@ -28,7 +28,7 @@ import java.nio.file.*;
  */
 @ToolName("read_document")
 @LLMDescription("Reads a text file or an Office document (docx, xlsx, pptx) as text; refuses a PDF, an image, a binary or an empty file")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class ReadDocumentTool extends DecisionTool<FileEntry, Document> {
     /** Above this share of undecodable characters, a file is not text whatever its extension says. */
     static final double UNDECODABLE_SHARE = 0.05;

@@ -25,7 +25,7 @@ import ai.redouble.nucleo.tools.*;
 @ToolName("mcp_plant")
 @DisplayName(value = "Plant", action = "Planting")
 @LLMDescription("Counts the nodes of a tree.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class PlantTool extends AbstractTool<TreeInput, String> {
     public PlantTool(Identifiable parent) {
         super(parent);

@@ -85,7 +85,7 @@ class ScopeRefusalStreamTest {
     /** Code bound to one customer, looking up whichever customer's orders it was handed. */
     @ToolName("bound_reader")
     @LLMDescription("Look up orders inside one customer's case")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     static class BoundReader extends AbstractDoer<OrderHistory, String> implements CustomerScoped {
         private final String customerId;
 

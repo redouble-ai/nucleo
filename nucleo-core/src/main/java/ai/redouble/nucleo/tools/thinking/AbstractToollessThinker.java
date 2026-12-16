@@ -73,7 +73,17 @@ public abstract class AbstractToollessThinker<I extends ThinkerInput, O extends 
 
     /** The read-only variant, for a seat whose answer may not come from mutating anything. */
     protected AbstractToollessThinker(Identifiable parent, ThinkerDeclaration declaration, Class<O> outputClass, boolean forceReadOnly) {
-        super(parent, declaration, forceReadOnly);
+        this(parent, declaration, outputClass, forceReadOnly ? ToolImpact.READ_ONLY : null);
+    }
+
+    /**
+     * The variant bound to a ceiling, which travels to whatever this seat submits.
+     *
+     * @param ceiling the highest impact a tool reached from this seat may have; null binds nothing
+     * @since 0.1.7
+     */
+    protected AbstractToollessThinker(Identifiable parent, ThinkerDeclaration declaration, Class<O> outputClass, ToolImpact ceiling) {
+        super(parent, declaration, ceiling);
         if (outputClass == null) {
             throw new IllegalArgumentException("outputClass is required");
         }

@@ -12,6 +12,7 @@ import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.models.*;
+import ai.redouble.nucleo.tools.*;
 import org.slf4j.*;
 
 import java.util.*;
@@ -63,6 +64,20 @@ public abstract class ChatThinker<A extends ChatAnswer> extends ReactiveThinker<
      */
     protected ChatThinker(Identifiable parent, ThinkerDeclaration declaration, Class<A> answerClass, boolean forceReadOnly) {
         super(parent, declaration, answerClass, forceReadOnly);
+    }
+
+    /**
+     * Chat bound to a ceiling: it may call only the tools at or below it. See
+     * {@link AbstractThinker#AbstractThinker(Identifiable, ThinkerDeclaration, ToolImpact)} for what the
+     * binding guarantees and how it travels to whatever this chat delegates to.
+     *
+     * @param parent      the parent identity for lineage tracking
+     * @param answerClass the class of the answer each exchange ends with
+     * @param ceiling     the highest impact this chat's tools may have; null binds nothing
+     * @since 0.1.7
+     */
+    protected ChatThinker(Identifiable parent, ThinkerDeclaration declaration, Class<A> answerClass, ToolImpact ceiling) {
+        super(parent, declaration, answerClass, ceiling);
     }
 
     @Override

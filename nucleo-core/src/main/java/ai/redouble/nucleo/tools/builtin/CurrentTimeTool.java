@@ -30,7 +30,7 @@ import java.time.format.*;
 @DisplayName(value = "Get Current Time", action = "Retrieving Current Time")
 @ToolName("get_current_time")
 @LLMDescription("Get the current date and time. Call this FIRST and WAIT for result before making any time-dependent searches.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class CurrentTimeTool extends AbstractTool<CurrentTimeInput, CurrentTimeOutput> {
     public CurrentTimeTool(Identifiable parent) {

@@ -20,13 +20,14 @@ import org.slf4j.*;
 import java.io.*;
 import java.lang.reflect.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 /**
  * {@link ToolProvider} that wraps a {@code Class<? extends Tool>}. Reads
- * {@link ToolName}, {@link LLMDescription}, {@link ReadOnly}, {@link DisplayName} and
- * {@link ToolWeight}, and the deprecated {@code @ToolDescription} on a tool that still
- * carries it. Its name and its input and output types are the code's alone. Its
- * description, its read-only flag, its display name, its weight and its schemas are read
+ * {@link ToolName}, {@link LLMDescription}, {@link Impact}, {@link DisplayName} and
+ * {@link ToolWeight}, and the deprecated {@code @ReadOnly} and {@code @ToolDescription} on
+ * a tool that still carries them. Its name, its impact and its input and output types are
+ * the code's alone. Its description, its display name, its weight and its schemas are read
  * through {@link Annotations}, so a deployment's store can override them: they are generated
  * once via {@link PojoResponseHandler} and kept until {@link Annotations#changed()} says the
  * store changed.
@@ -39,6 +40,8 @@ import java.util.*;
  */
 public final class ClassToolProvider implements ToolProvider {
     private static final Logger log = LoggerFactory.getLogger(ClassToolProvider.class);
+    /** The tool classes already named in the log for declaring no impact, so each is named once. */
+    private static final Set<String> UNDECLARED = ConcurrentHashMap.newKeySet();
 
     private final Class<? extends Tool> toolClass;
     private final String name;
@@ -53,7 +56,7 @@ public final class ClassToolProvider implements ToolProvider {
     private static final class Described {
         private long generation;
         private String description;
-        private boolean readOnly;
+        private ToolImpact impact;
         private String displayName;
         private String actionVerb;
         private ToolWeight weight;
@@ -74,6 +77,10 @@ public final class ClassToolProvider implements ToolProvider {
         // Described here and not at the first question, so that a tool that cannot be
         // described is refused where it is registered
         this.described = describe(Annotations.generation());
+        if (this.described.impact == null && UNDECLARED.add(toolClass.getName())) {
+            log.warn("Tool {} ({}) declares no @Impact: it is held to be irreversible, withheld from every bound thinker,"
+                    + " and its model is told its impact is unspecified", name, toolClass.getName());
+        }
     }
 
     /** The tool as it reads now: described again when the deployment's store has changed. */
@@ -90,9 +97,10 @@ public final class ClassToolProvider implements ToolProvider {
     private Described describe(long generation) {
         Described fresh = new Described();
         fresh.generation = generation;
-        // A tool is described by @LLMDescription and declared read-only by @ReadOnly. The
-        // deprecated @ToolDescription is read where a tool still carries it: its text when the
-        // tool has no @LLMDescription, its flag in any case
+        // A tool is described by @LLMDescription and declares its impact with @Impact. The
+        // deprecated @ReadOnly and @ToolDescription are read where a tool still carries them:
+        // the text of the second when the tool has no @LLMDescription, the read-only mark of
+        // either in any case
         ResolvedAnnotation<LLMDescription> descAnn = Annotations.of(toolClass, LLMDescription.class);
         ResolvedAnnotation<ToolDescription> oldDescAnn = Annotations.of(toolClass, ToolDescription.class);
         if (oldDescAnn != null && oldDescAnn.stores("readOnly")) {
@@ -105,7 +113,7 @@ public final class ClassToolProvider implements ToolProvider {
         else {
             fresh.description = oldDescAnn != null ? oldDescAnn.text() : "Tool: " + name;
         }
-        fresh.readOnly = toolClass.isAnnotationPresent(ReadOnly.class) || (oldDescAnn != null && oldDescAnn.declared().readOnly());
+        fresh.impact = declaredImpact(toolClass, oldDescAnn != null && oldDescAnn.declared().readOnly());
         ResolvedAnnotation<DisplayName> displayAnn = Annotations.of(toolClass, DisplayName.class);
         fresh.displayName = displayAnn != null ? displayAnn.string("value") : toolClass.getSimpleName();
         fresh.actionVerb = displayAnn != null ? displayAnn.string("action") : "";
@@ -398,8 +406,38 @@ public final class ClassToolProvider implements ToolProvider {
     }
 
     @Override
+    public ToolImpact impact() {
+        return described().impact;
+    }
+
+    @Deprecated(since = "0.1.7", forRemoval = true)
+    @Override
     public boolean readOnly() {
-        return described().readOnly;
+        return described().impact == ToolImpact.READ_ONLY;
+    }
+
+    /**
+     * The impact a tool class declares, read from the code alone and never through the
+     * deployment's annotation store: {@link Impact} where the class carries it, and
+     * {@link ToolImpact#READ_ONLY} for a class still marked by the deprecated
+     * {@link ReadOnly} or by a {@link ToolDescription} with its flag set.
+     *
+     * @return the impact, or null when the class declares none
+     * @throws IllegalArgumentException when the class is marked read-only and its
+     *     {@code @Impact} says otherwise
+     */
+    @SuppressWarnings("removal")
+    private static ToolImpact declaredImpact(Class<? extends Tool> toolClass, boolean oldFlag) {
+        Impact declared = toolClass.getAnnotation(Impact.class);
+        boolean markedReadOnly = toolClass.isAnnotationPresent(ReadOnly.class) || oldFlag;
+        if (declared == null) {
+            return markedReadOnly ? ToolImpact.READ_ONLY : null;
+        }
+        if (markedReadOnly && declared.value() != ToolImpact.READ_ONLY) {
+            throw new IllegalArgumentException("Tool class " + toolClass.getName() + " is marked read-only and declares @Impact("
+                    + declared.value() + "): remove the deprecated mark, @Impact is the declaration");
+        }
+        return declared.value();
     }
 
     @Override

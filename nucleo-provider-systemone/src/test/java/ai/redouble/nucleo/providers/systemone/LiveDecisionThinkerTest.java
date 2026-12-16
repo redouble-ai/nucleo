@@ -80,7 +80,7 @@ class LiveDecisionThinkerTest {
 
     @ToolName("split_minutes")
     @LLMDescription("Splits the minutes into their statements, one per sentence")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class SplitMinutes extends DecisionTool<Minutes, ListArtifact<Statement>> {
         public SplitMinutes(Identifiable parent) {
             super(parent);
@@ -102,7 +102,7 @@ class LiveDecisionThinkerTest {
     /** The key tool: the notices drafted from one statement, a list of one. */
     @ToolName("draft_notice")
     @LLMDescription("Drafts a customer price notice from one statement of the minutes")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class DraftNotice extends DecisionTool<Statement, ListArtifact<Notice>> {
         public DraftNotice(Identifiable parent) {
             super(parent);

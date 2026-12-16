@@ -30,7 +30,7 @@ import java.time.*;
 @ToolName("uspto_odp_fetch")
 @DisplayName(value = "USPTO ODP Fetch", action = "Fetching US Patent Details")
 @LLMDescription("Fetch detailed US patent bibliographic data by patent number from USPTO ODP. Returns title, inventors, applicants, dates, classifications, and abstract.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 2)
 public class UsptoOdpFetchTool extends AbstractTool<UsptoOdpFetchInput, UsptoOdpFetchOutput> {
     private static final Logger log = LoggerFactory.getLogger(UsptoOdpFetchTool.class);

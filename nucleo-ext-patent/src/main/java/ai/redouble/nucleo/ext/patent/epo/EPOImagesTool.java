@@ -26,7 +26,7 @@ import java.time.*;
 @ToolName("epo_images")
 @DisplayName(value = "EPO Images", action = "Fetching Patent Images")
 @LLMDescription("Fetch patent document images from EPO OPS. Returns the PDF download URL, for content extraction with a document-parsing tool.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class EPOImagesTool extends AbstractEPOTool<EPOImagesInput, EPOImagesOutput> {
     private static final Logger log = LoggerFactory.getLogger(EPOImagesTool.class);

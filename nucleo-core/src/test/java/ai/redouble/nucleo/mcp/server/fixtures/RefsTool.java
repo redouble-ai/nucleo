@@ -25,7 +25,7 @@ import ai.redouble.nucleo.tools.thinking.*;
 @ToolName("mcp_refs")
 @DisplayName(value = "Refs", action = "Asking")
 @LLMDescription("Answers with the query it was given.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class RefsTool extends AbstractTool<ThinkerInput, String> {
     public RefsTool(Identifiable parent) {
         super(parent);

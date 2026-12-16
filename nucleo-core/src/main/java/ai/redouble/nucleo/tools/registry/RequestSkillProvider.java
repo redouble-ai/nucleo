@@ -107,6 +107,12 @@ public final class RequestSkillProvider implements ToolProvider {
     }
 
     @Override
+    public ToolImpact impact() {
+        return ToolImpact.READ_ONLY;
+    }
+
+    @Deprecated(since = "0.1.7", forRemoval = true)
+    @Override
     public boolean readOnly() {
         return true;
     }

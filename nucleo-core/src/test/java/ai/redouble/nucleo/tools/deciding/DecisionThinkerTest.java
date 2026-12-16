@@ -90,7 +90,7 @@ class DecisionThinkerTest {
     /** Splits a note on its semicolons into a list of notes. */
     @ToolName("split_note")
     @LLMDescription("Splits a note into its parts")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class SplitNote extends DecisionTool<Note, ListArtifact<Note>> {
         public SplitNote(Identifiable parent) {
             super(parent);
@@ -112,7 +112,7 @@ class DecisionThinkerTest {
     /** Judges a note: kept when it mentions alpha. The verdicts on a note, a list of one; the key tool of the triage. */
     @ToolName("judge_note")
     @LLMDescription("Judges whether a note is worth keeping")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class JudgeNote extends DecisionTool<Note, ListArtifact<Verdict>> {
         public JudgeNote(Identifiable parent) {
             super(parent);
@@ -130,7 +130,7 @@ class DecisionThinkerTest {
     /** Refuses every note with a failure the model can read. */
     @ToolName("picky_judge")
     @LLMDescription("Judges a note when it is short enough")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class PickyJudge extends DecisionTool<Note, ListArtifact<Verdict>> {
         public PickyJudge(Identifiable parent) {
             super(parent);
@@ -145,7 +145,7 @@ class DecisionThinkerTest {
     /** Fails on every note with a failure no model can read: a bug, never a verdict. */
     @ToolName("broken_judge")
     @LLMDescription("Judges a note, when its database is up")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class BrokenJudge extends DecisionTool<Note, ListArtifact<Verdict>> {
         public BrokenJudge(Identifiable parent) {
             super(parent);

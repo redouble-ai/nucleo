@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.*;
  */
 @ToolName("mcp_slow_child")
 @LLMDescription("Runs until cancelled.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class SlowChildTool extends AbstractTool<NoFieldsInput, String> {
     public final AtomicBoolean observedCancellation = new AtomicBoolean(false);
 

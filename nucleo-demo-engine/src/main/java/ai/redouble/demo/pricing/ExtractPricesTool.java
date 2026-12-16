@@ -28,7 +28,7 @@ import java.time.*;
 @DisplayName(value = "Extract Prices", action = "Reading the prices a document states")
 @ToolName("extract_prices")
 @LLMDescription("Lists every price one document states, with audience, kind, currency and the dates the document attaches.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 3, max = 3)
 public class ExtractPricesTool extends AbstractModelDependentTool<DocumentText, PriceMentions> {
     private static final String INSTRUCTIONS = "List every price this document states for a product or service, one entry"

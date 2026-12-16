@@ -17,6 +17,7 @@ import ai.redouble.nucleo.tools.*;
  */
 @MCP
 @ToolName("mcp_twin")
+@Impact(ToolImpact.READ_ONLY)
 public class AlphaTool extends AbstractTool<NoFieldsInput, String> {
     public AlphaTool(Identifiable parent) {
         super(parent);

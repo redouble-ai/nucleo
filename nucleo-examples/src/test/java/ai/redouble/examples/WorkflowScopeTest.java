@@ -73,7 +73,7 @@ class WorkflowScopeTest {
     /** The first step, where the example's reply agent stands: it hands the email to the search step. */
     @ToolName("reply_step")
     @LLMDescription("Hand the email to the search step")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     static class ReplyStep extends AbstractDoer<CustomerEmail, String> {
         ReplyStep(Identifiable parent) {
             super(parent);
@@ -113,7 +113,7 @@ class WorkflowScopeTest {
      */
     @ToolName("search_step")
     @LLMDescription("Find the latest order of the customers the email names")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     static class SearchStep extends AbstractDoer<CustomerEmail, String> {
         SearchStep(Identifiable parent) {
             super(parent);

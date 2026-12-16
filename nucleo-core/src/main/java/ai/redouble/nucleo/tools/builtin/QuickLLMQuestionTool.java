@@ -35,7 +35,7 @@ import java.time.*;
 @DisplayName(value = "Quick Question", action = "Answering Quick Question with AI")
 @ToolName("quick_llm_question")
 @LLMDescription("Ask a focused question about specific text at the grade the question deserves. Returns structured answer with confidence and reasoning.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 5, max = 5)
 public class QuickLLMQuestionTool extends AbstractModelDependentTool<QuickLLMQuestionInput, QuickLLMQuestionOutput> {
     public QuickLLMQuestionTool(Identifiable parent) {

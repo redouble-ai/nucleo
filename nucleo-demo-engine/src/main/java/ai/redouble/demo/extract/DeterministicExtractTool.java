@@ -33,7 +33,7 @@ import java.util.zip.*;
 @DisplayName(value = "Extract Text", action = "Reading a file")
 @ToolName("extract_text")
 @LLMDescription("Reads the text of a file by its format, without a model.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class DeterministicExtractTool extends AbstractTool<FileRef, Extraction> {
     /** Extensions read as text without asking anyone. */

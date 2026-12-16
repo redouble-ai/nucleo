@@ -78,7 +78,7 @@ class ClassToolProviderTypeResolutionTest {
 
     @ToolName("order_lookup")
     @LLMDescription("Finds orders.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class OrderLookupTool extends AbstractLookupTool<Order, OrderLookupInput> {
         public OrderLookupTool(Identifiable parent) {
             super(parent);
@@ -94,7 +94,7 @@ class ClassToolProviderTypeResolutionTest {
 
     @ToolName("order_triple")
     @LLMDescription("Finds orders, the long way.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class OrderTripleTool extends AbstractTriple<Order, String, OrderLookupInput> {
         public OrderTripleTool(Identifiable parent) {
             super(parent);
@@ -115,7 +115,7 @@ class ClassToolProviderTypeResolutionTest {
 
     @ToolName("order_first")
     @LLMDescription("Finds one order.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class FirstOrderTool extends AbstractOrderTool<Order> {
         public FirstOrderTool(Identifiable parent) {
             super(parent);
@@ -125,7 +125,7 @@ class ClassToolProviderTypeResolutionTest {
     /** Extends a tool that fixed both types, declaring nothing itself. */
     @ToolName("order_lookup_again")
     @LLMDescription("Finds orders, again.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class DerivedOrderLookupTool extends OrderLookupTool {
         public DerivedOrderLookupTool(Identifiable parent) {
             super(parent);
@@ -136,7 +136,7 @@ class ClassToolProviderTypeResolutionTest {
     @SuppressWarnings({"rawtypes", "unchecked"})
     @ToolName("order_raw")
     @LLMDescription("Finds nothing in particular.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class RawLookupTool extends AbstractLookupTool {
         public RawLookupTool(Identifiable parent) {
             super(parent);

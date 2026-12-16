@@ -38,7 +38,7 @@ import java.time.*;
 @DisplayName(value = "Get Artifact Field", action = "Retrieving artifact field content")
 @ToolName("get_artifact_field")
 @LLMDescription("Get the full content of a specific field from an artifact. Use when you need the complete value of a field that is shown as a [SUMMARY: N chars] summary. A value that is not text is returned as JSON.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class GetArtifactFieldTool extends AbstractTool<GetArtifactFieldInput, GetArtifactFieldOutput> implements ArtifactRegistryAware {
     private ArtifactRegistry registry;

@@ -27,7 +27,7 @@ import java.time.*;
 @DisplayName(value = "Canonicalize Products", action = "Grouping product names")
 @ToolName("canonicalize_products")
 @LLMDescription("Groups the product names documents used by the product each one means.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 2, max = 2)
 public class CanonicalizeProductsTool extends AbstractModelDependentTool<ProductNames, ProductGroups> {
     private static final String INSTRUCTIONS = "Group these names by the product or service each one means. Names that"

@@ -31,7 +31,7 @@ import java.util.*;
  */
 @ToolName("demo_agent")
 @LLMDescription("Answers a query with the demo's tools and whichever skills it admits")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.THINKER, min = 1, max = 8)
 public class DemoAgent extends SingleObjectiveThinker<DemoQuery, DemoAnswer> {
 

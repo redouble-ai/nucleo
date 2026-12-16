@@ -27,7 +27,7 @@ import java.util.*;
  */
 @ToolName("delay_notice")
 @LLMDescription("Hand orders to an agent that writes the customer a delay notice for them; pass the orders by their artifact references")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class DelayNoticeAgent extends SingleObjectiveThinker<NoticeRequest, DelayNotice> {
     public DelayNoticeAgent(Identifiable parent) {
         super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.STANDARD));

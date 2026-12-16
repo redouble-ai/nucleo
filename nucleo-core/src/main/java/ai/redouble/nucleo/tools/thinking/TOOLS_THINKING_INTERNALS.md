@@ -38,9 +38,9 @@ doers](../TOOLS_INTERNALS.md).
   caller holding the thinker after its job completed reads what the run did without the
   conversation store; `Benchmark` hands it to the judge (`TranscriptTest`, `BenchmarkTest`).
 - **The palette is per-turn state.** `reconcileToolRegistry()` runs before every turn's
-  definitions are built and is idempotent; the read-only sweep runs after it, and the
-  per-call read-only check runs beside `validateToolCall` at submission
-  (`ThinkerPaletteContractTest`, `ReadOnlyPaletteTest`).
+  definitions are built and is idempotent; the sweep of a bound thinker's ceiling runs
+  after it, and the per-call check of that ceiling runs beside `validateToolCall` at
+  submission (`ThinkerPaletteContractTest`, `ImpactPaletteTest`).
 - **Results always pair.** A turn with N tool_use blocks produces a results turn with N
   tool_result blocks, however the tools fail; unanswered ids are backfilled at
   reconciliation (`ToolResultReconciliationTest`,

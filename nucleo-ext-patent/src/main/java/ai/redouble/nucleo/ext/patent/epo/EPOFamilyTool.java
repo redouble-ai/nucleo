@@ -26,7 +26,7 @@ import java.util.*;
 @ToolName("epo_family")
 @DisplayName(value = "EPO Family", action = "Fetching Patent Family")
 @LLMDescription("Fetch the INPADOC patent family members for a given patent from EPO OPS. Returns all related patent numbers across jurisdictions.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class EPOFamilyTool extends AbstractEPOTool<EPOFamilyInput, EPOFamilyOutput> {
     private static final Logger log = LoggerFactory.getLogger(EPOFamilyTool.class);

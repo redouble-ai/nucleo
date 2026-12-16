@@ -8,6 +8,7 @@ package ai.redouble.nucleo.tools.registry;
 
 import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.prompt.skill.*;
+import ai.redouble.nucleo.tools.*;
 import com.fasterxml.jackson.databind.*;
 import org.junit.jupiter.api.*;
 import java.io.*;
@@ -54,7 +55,7 @@ public class RequestSkillSchemaTest {
     void theProviderIsReadOnly_andOneInstancePerRegistry() {
         RequestSkillProvider a = new RequestSkillProvider(Set.of(SkillFixtures.skill("a", "A.", "b")));
         RequestSkillProvider b = new RequestSkillProvider(Set.of(SkillFixtures.skill("b", "B.", "b")));
-        assertTrue(a.readOnly(), "admitting a skill changes the conversation's own preamble and nothing else");
+        assertEquals(ToolImpact.READ_ONLY, a.impact(), "admitting a skill changes the conversation's own preamble and nothing else");
         assertEquals(a, b, "two instances are the same registry entry, so re-registering per turn replaces rather than duplicates");
         assertEquals(RequestSkillProvider.NAME, a.name());
         assertEquals(RequestSkillTool.class, a.toolClass());

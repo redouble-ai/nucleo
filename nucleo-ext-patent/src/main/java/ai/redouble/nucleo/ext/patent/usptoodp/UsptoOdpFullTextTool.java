@@ -33,7 +33,7 @@ import java.time.*;
 @ToolName("uspto_odp_fulltext")
 @DisplayName(value = "USPTO ODP Full Text", action = "Fetching US Patent Full Text")
 @LLMDescription("Fetch full patent text (abstract, claims, description) for a US patent. Expensive - use only when body text is explicitly needed.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 2, max = 3)
 public class UsptoOdpFullTextTool extends AbstractTool<UsptoOdpFullTextInput, UsptoOdpFullTextOutput> {
     private static final Logger log = LoggerFactory.getLogger(UsptoOdpFullTextTool.class);

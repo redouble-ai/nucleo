@@ -24,8 +24,8 @@ import com.fasterxml.jackson.databind.node.*;
  * the generic path quietly start seeing a different tool, while here the parse fails
  * loudly, in one place, with a typed seam to fix. Scopes and guardrails can judge typed
  * fields, where a claim inside a generic JSON blob is invisible to them. The
- * {@code readOnly} declaration is yours to assert, so a read-only agent may keep the tool -
- * a generic MCP tool is never read-only, because nothing can vouch for it. And a test hands
+ * {@code @Impact} declaration is yours to assert, so a read-only agent may keep the tool -
+ * a generic MCP tool declares no impact, because nothing can vouch for it. And a test hands
  * {@link OrdersServer} a fake and runs this without a network.
  *
  * @author Andrey Santrosyan
@@ -34,7 +34,7 @@ import com.fasterxml.jackson.databind.node.*;
 // region wrapper
 @ToolName("order_status")
 @LLMDescription("Look up one order by its number: its status, its customer, the date it was promised for")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class RemoteOrderStatusTool extends AbstractTool<OrderNumber, OrderStatus> {
     public RemoteOrderStatusTool(Identifiable parent) {
         super(parent);

@@ -48,7 +48,7 @@ import java.util.*;
 @MCP
 @ToolName("literature_aggregator_agent")
 @LLMDescription("Autonomously search, analyze, and synthesize biomedical literature (published papers and preprints) on a research topic. Searches both PubMed and bioRxiv/medRxiv. Returns comprehensive summary with key article references and identified themes.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.THINKER, min = 5, max = 15)
 public class LiteratureAggregator extends SingleObjectiveThinker<PaperAggregatorInput, LiteratureAggregationOutput> {
 

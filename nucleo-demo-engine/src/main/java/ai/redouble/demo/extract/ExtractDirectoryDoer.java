@@ -41,7 +41,7 @@ import java.util.stream.*;
  */
 @ToolName("extract_directory")
 @LLMDescription("Extracts the text of every file under a directory through the cheapest tier that reads it, in parallel, and indexes the result.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class ExtractDirectoryDoer extends AbstractDoer<ExtractRequest, ExtractReport> {
     private static final Logger log = LoggerFactory.getLogger(ExtractDirectoryDoer.class);

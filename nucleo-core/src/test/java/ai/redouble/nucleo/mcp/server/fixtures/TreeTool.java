@@ -24,7 +24,7 @@ import java.util.*;
 @ToolName("mcp_tree")
 @DisplayName(value = "Tree", action = "Growing")
 @LLMDescription("Answers with a small tree of nodes.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class TreeTool extends AbstractTool<NoFieldsInput, TreeOutput> {
     public TreeTool(Identifiable parent) {
         super(parent);

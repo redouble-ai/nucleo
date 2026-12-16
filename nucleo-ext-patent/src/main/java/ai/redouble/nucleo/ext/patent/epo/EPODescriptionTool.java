@@ -24,7 +24,7 @@ import java.time.*;
 @ToolName("epo_description")
 @DisplayName(value = "EPO Description", action = "Fetching Patent Description")
 @LLMDescription("Fetch the full description/specification text of a patent from EPO OPS by patent number.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class EPODescriptionTool extends AbstractEPOTool<EPODescriptionInput, EPODescriptionOutput> {
     private static final Logger log = LoggerFactory.getLogger(EPODescriptionTool.class);

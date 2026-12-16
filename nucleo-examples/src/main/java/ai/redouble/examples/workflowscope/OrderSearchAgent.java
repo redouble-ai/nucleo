@@ -28,7 +28,7 @@ import java.util.*;
  */
 @ToolName("order_search")
 @LLMDescription("Hand a customer's email to an agent that finds THE LATEST order and reports it")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class OrderSearchAgent extends SingleObjectiveThinker<CustomerEmail, LatestOrder> {
     public OrderSearchAgent(Identifiable parent) {
         super(parent, new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT));

@@ -61,7 +61,7 @@ public class ToolHubToolAdmissionTest {
     /** A tool that carries its own admission verdict, consulted through a throwaway probe instance. */
     @ToolName("self_guarded")
     @LLMDescription("Admits nobody, by its own declaration.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     public static class SelfGuardedTool extends AbstractTool<ProbeInput, String> {
         static int denials;
 

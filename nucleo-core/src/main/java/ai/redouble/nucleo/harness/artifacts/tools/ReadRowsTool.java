@@ -37,7 +37,7 @@ import java.util.*;
 @DisplayName(value = "Read Rows", action = "Reading rows of a list")
 @ToolName("read_rows")
 @LLMDescription("Read rows of a list in full. A list is shown with only its first few rows; use this to read any others, by the list's reference, the first row and how many.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class ReadRowsTool extends AbstractTool<ReadRowsInput, ReadRowsOutput> implements ArtifactRegistryAware {
     /** Rows returned when the model names no count. */

@@ -169,8 +169,11 @@ bus](../events/PACKAGE.md)).
 ## The scope vocabulary
 
 The values the scope is made of live here too: `Scope` and `Scoped` for an axis and its
-marker, `CompositeScope` for several unrelated axes at once, `ReadOnlyScope` for the
-read-only binding, and `ScopeGuard`, the set of scopes sealed onto an agent. `TenantScope`
+marker, `CompositeScope` for several unrelated axes at once, and `ScopeGuard`, the set of
+scopes sealed onto an agent. The binding of a flow to a ceiling, read-only included, travels
+as a scope too: `ImpactCeiling`, which lives with the tools in `ai.redouble.nucleo.tools`.
+`ReadOnlyScope`, the earlier read-only binding, is deprecated and will be removed in 1.0; a
+guard that still carries it binds its flow read-only as before. `TenantScope`
 and `TenantScoped` are a complete axis in two files, a record and its marker, ready to use
 for a tenant id. How to declare and use a scope is in [Scope and the trust
 boundary](../tools/guardrails/PACKAGE.md#scope-the-agent-is-its-case).

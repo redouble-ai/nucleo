@@ -22,6 +22,7 @@ import ai.redouble.nucleo.tools.*;
  */
 @ToolName("post_entry")
 @LLMDescription("Post one entry to the ledger")
+@Impact(ToolImpact.REVERSIBLE)
 public class PostEntryTool extends AbstractTool<LedgerEntry, LedgerEntry> {
     /**
      * How long one posting holds what it was granted. The work is a pause, since the drill is

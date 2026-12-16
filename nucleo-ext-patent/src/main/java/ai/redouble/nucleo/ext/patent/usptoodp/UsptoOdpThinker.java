@@ -29,7 +29,7 @@ import java.util.*;
 @ToolName("uspto_odp")
 @DisplayName(value = "USPTO ODP", action = "Querying USPTO ODP")
 @LLMDescription("Query USPTO Open Data Portal for US patent data. Searches patents, fetches bibliographic data with abstracts, and retrieves full patent text (claims, description) on demand.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.THINKER, min = 5, max = 15)
 public class UsptoOdpThinker extends SingleObjectiveThinker<UsptoOdpThinkerInput, UsptoOdpThinkerOutput> {
     public UsptoOdpThinker(Identifiable parent) {

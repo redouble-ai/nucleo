@@ -30,7 +30,11 @@ import java.lang.annotation.*;
  *
  * @author Andrey Santrosyan
  * @since 0.1.5 (2026-11-22)
+ * @deprecated declare {@code @Impact(ToolImpact.READ_ONLY)}; see {@link Impact}. A tool that
+ *     still carries this mark is read as declaring it, and one whose {@code @Impact} says
+ *     otherwise is refused when it is registered. It will be removed in 1.0
  */
+@Deprecated(since = "0.1.7", forRemoval = true)
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
 @Documented

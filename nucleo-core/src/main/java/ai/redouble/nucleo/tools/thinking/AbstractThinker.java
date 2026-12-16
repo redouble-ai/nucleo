@@ -135,7 +135,9 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      * arrives separately, through the guard. See
      * {@link #AbstractThinker(Identifiable, ThinkerDeclaration, boolean)}.
      */
-    private final boolean forceReadOnly;
+    private final ToolImpact impactCeiling;
+    /** What the model reads, in the tag after a tool's description, about a tool that declared no {@link Impact}. */
+    static final String IMPACT_UNSPECIFIED = "impact unspecified";
 
     /**
      * Seed registry conveyed before execution (e.g. a fan-out doer seeding a
@@ -256,8 +258,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      *
      * <p>Mutating tools are withheld from the definitions the LLM sees, and any call to one
      * is refused at admission. Read-only is a property of a tool's declaration
-     * (the {@link ReadOnly} marker on its class), which nothing assumes, so an unmarked tool is
-     * withheld: a tool nobody vouched for is not one a bound thinker should run.
+     * ({@link Impact} with {@link ToolImpact#READ_ONLY} on its class), which nothing assumes, so a
+     * tool that declares no impact is withheld: a tool nobody vouched for is not one a bound thinker should run.
      *
      * <p>This is what lets a caller hand over a superset. The whole toolbox of the thinkers
      * a doer supervises can be passed in wholesale, and what survives is exactly their
@@ -271,7 +273,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      * property anyone wants: what makes a supervisor trustworthy is that it never ran
      * anything that changed something, not that it stopped.
      *
-     * <p>The binding travels: it is carried as a {@link ReadOnlyScope} in this
+     * <p>The binding travels: it is carried as an {@link ImpactCeiling} in this
      * orchestrator's scope guard, so the submission door composes it into everything
      * this thinker submits and seals it there. A delegate, an agent-as-tool, and their
      * own descendants are read-only too, transitively, without any of them arranging it.
@@ -280,6 +282,29 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      * @param forceReadOnly true to bind this thinker to tools that change nothing
      */
     protected AbstractThinker(Identifiable parent, ThinkerDeclaration declaration, boolean forceReadOnly) {
+        this(parent, declaration, forceReadOnly ? ToolImpact.READ_ONLY : null);
+    }
+
+    /**
+     * Constructs a thinker that is bound, for its whole life, to a ceiling: it is offered and
+     * may call only the tools whose declared {@link ToolImpact} is at or below it. A ceiling
+     * of {@link ToolImpact#READ_ONLY} is the read-only binding of
+     * {@link #AbstractThinker(Identifiable, ThinkerDeclaration, boolean)}; a ceiling of
+     * {@link ToolImpact#REVERSIBLE} leaves the thinker the tools whose changes can be undone
+     * and withholds the rest, so it can work and cannot do lasting damage.
+     *
+     * <p>A tool that declared no impact is withheld under either: a tool nobody vouched for
+     * is not one a bound thinker should run. Everything the read-only constructor says about
+     * the binding holds for any ceiling: it is fixed at construction, it lets a caller hand
+     * over a superset, and it travels, carried as an {@link ImpactCeiling} in this
+     * orchestrator's scope guard. Where a thinker inherits a ceiling and has one of its own,
+     * the lower holds.
+     *
+     * @param parent  the parent identity for lineage tracking
+     * @param ceiling the highest impact this thinker's tools may have; null binds nothing
+     * @since 0.1.7
+     */
+    protected AbstractThinker(Identifiable parent, ThinkerDeclaration declaration, ToolImpact ceiling) {
         super(parent);
         if (declaration == null) {
             throw new IllegalArgumentException(getClass().getSimpleName() + " must declare itself: a grade and an answer size,"
@@ -290,11 +315,11 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         this.outputDeclaration = declaration.getOutput();
         this.comfortContextTokens = declaration.getComfortContextTokens();
         this.compactionTrigger = declaration.getCompactionTrigger();
-        this.forceReadOnly = forceReadOnly;
-        if (forceReadOnly) {
+        this.impactCeiling = ceiling;
+        if (ceiling != null) {
             ScopeGuard authored = getScopeGuard();
-            setScopeGuard(authored == null ? new ScopeGuard(new ReadOnlyScope())
-                    : authored.merge(new ScopeGuard(new ReadOnlyScope())));
+            setScopeGuard(authored == null ? new ScopeGuard(new ImpactCeiling(ceiling))
+                    : authored.merge(new ScopeGuard(new ImpactCeiling(ceiling))));
         }
         this.toolRegistry = new ToolRegistry();
         List<Class<? extends Tool>> defaultTools = declareDefaultTools();
@@ -322,11 +347,27 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      * which the door sealed into the guard. Either alone is enough to bind it.
      */
     public final boolean isForceReadOnly() {
-        if (forceReadOnly) {
-            return true;
+        return getImpactCeiling() == ToolImpact.READ_ONLY;
+    }
+
+    /**
+     * The ceiling this thinker is held to: its own, which construction fixed, or one
+     * inherited from the flow that submitted it, which the door sealed into the guard,
+     * whichever is lower. It is offered and may call only the tools whose declared impact
+     * is at or below it.
+     *
+     * @return the ceiling, or null when nothing binds this thinker
+     * @since 0.1.7
+     */
+    public final ToolImpact getImpactCeiling() {
+        ToolImpact inherited = ImpactCeiling.lowest(getScopeGuard());
+        if (impactCeiling == null) {
+            return inherited;
         }
-        ScopeGuard guard = getScopeGuard();
-        return guard != null && guard.getScopes().contains(new ReadOnlyScope());
+        if (inherited == null) {
+            return impactCeiling;
+        }
+        return impactCeiling.within(inherited) ? impactCeiling : inherited;
     }
 
     /**
@@ -650,8 +691,9 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // After reconciliation, never inside it: whatever the hook or any override added to
         // the registry this turn, the sweep sees it, so no ordering between overrides can
         // leave a mutating tool in the offer.
-        if (isForceReadOnly()) {
-            ReadOnlyPalette.sweep(toolRegistry, getClass().getSimpleName());
+        ToolImpact ceiling = getImpactCeiling();
+        if (ImpactPalette.binds(ceiling)) {
+            ImpactPalette.sweep(toolRegistry, ceiling, getClass().getSimpleName());
         }
         List<ToolDefinitionBlock> blocks = new ArrayList<>();
         for (ToolProvider provider : toolRegistry.getAllProviders()) {
@@ -663,10 +705,12 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
                 typeLabel = typeLabel + " L" + tw.level();
             }
             String weightLabel = tw.min() == tw.max() ? String.valueOf(tw.min()) : tw.min() + "-" + tw.max();
-            // Read-only is rendered here, from the same provider the dispatcher resolves calls
+            // The impact is rendered here, from the same provider the dispatcher resolves calls
             // against, so what the model is told and what admission enforces cannot diverge.
-            String readOnlyLabel = provider.readOnly() ? ", read-only" : "";
-            desc = desc + " [" + typeLabel + ", weight: " + weightLabel + readOnlyLabel + "]";
+            // A tool that declared none is said to have none declared: nobody asserted more.
+            ToolImpact impact = provider.impact();
+            String impactLabel = impact == null ? IMPACT_UNSPECIFIED : impact.name().toLowerCase().replace('_', '-');
+            desc = desc + " [" + typeLabel + ", weight: " + weightLabel + ", " + impactLabel + "]";
             blocks.add(new ToolDefinitionBlock(name, desc, modelFacingSchema(provider)));
         }
         return blocks;
@@ -1010,9 +1054,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // enforcement; the palette sweep only shapes what the model was offered, and the
         // registry can be widened after those definitions were built.
         admitFromCatalog(toolCall);
-        if (isForceReadOnly()) {
-            ReadOnlyPalette.requireReadOnly(toolRegistry, toolCall.getToolName(), getClass().getSimpleName());
-        }
+        ImpactPalette.require(toolRegistry, toolCall.getToolName(), getImpactCeiling(), getClass().getSimpleName());
         // Validate before creating tool
         validateToolCall(toolCall);
 

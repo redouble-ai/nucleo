@@ -45,6 +45,7 @@ public class ThinkingResponseHandlerToolUseTest {
 
     @ToolName("known_tool")
     @LLMDescription("A registered stub tool used only for parse resolution")
+    @Impact(ToolImpact.READ_ONLY)
     public static class KnownTool extends AbstractTool<StubInput, StubOutput> {
         public KnownTool(Identifiable parent) {
             super(parent);
@@ -200,6 +201,7 @@ public class ThinkingResponseHandlerToolUseTest {
 
     @ToolName("citing_tool")
     @LLMDescription("A registered stub tool whose input takes an artifact")
+    @Impact(ToolImpact.READ_ONLY)
     public static class CitingTool extends AbstractTool<CitingInput, StubOutput> {
         public CitingTool(Identifiable parent) {
             super(parent);

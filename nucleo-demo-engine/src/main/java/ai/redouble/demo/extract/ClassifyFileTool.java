@@ -27,7 +27,7 @@ import java.time.*;
 @DisplayName(value = "Classify File", action = "Judging an unknown file")
 @ToolName("classify_file")
 @LLMDescription("Decides from a file's first bytes whether it is text, a binary, or a person's problem.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 2, max = 2)
 public class ClassifyFileTool extends AbstractModelDependentTool<FileHead, Classification> {
     private static final String INSTRUCTIONS = "Decide what this file is from its name, size and first bytes. Text in any"

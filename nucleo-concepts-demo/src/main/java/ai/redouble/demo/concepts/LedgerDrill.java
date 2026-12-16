@@ -25,6 +25,7 @@ import java.util.concurrent.*;
  */
 @ToolName("ledger_drill")
 @LLMDescription("Post a batch of ledger entries, all submitted at once")
+@Impact(ToolImpact.REVERSIBLE)
 public class LedgerDrill extends AbstractDoer<LedgerBatch, LedgerBatch> {
     public LedgerDrill(Identifiable parent) {
         super(parent);

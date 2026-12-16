@@ -30,7 +30,7 @@ import java.time.*;
 @DisplayName(value = "Sommelier", action = "Finding the tools that serve a need")
 @ToolName("pair_need_with_tools")
 @LLMDescription("Names the tools of a catalog that serve a stated need.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class SommelierCall extends AbstractModelDependentTool<SommelierQuestion, SommelierAnswer> {
 

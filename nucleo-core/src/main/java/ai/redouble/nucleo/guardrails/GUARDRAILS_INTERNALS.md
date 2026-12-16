@@ -103,11 +103,14 @@ workflow root. `GuardedExecution` declares no guardrails of any kind by default.
   is judged axis by axis, as a guard member it judges each component. Two composites
   are equal when their component lists are equal in order, so a guard dedups them by
   value; it prints as `CompositeScope` followed by its components.
-- `ReadOnlyScope` - the read-only binding, carried as a scope so it inherits and seals
-  like any other. It judges no candidate; a bound thinker's palette is what enforces it
-  (`ReadOnlyPalette`). Riding the guard is what makes the binding unforgeable and
-  transitive across delegates and agents-as-tools. Value-equal by type, so two
-  read-only bindings merge into one member.
+- `ReadOnlyScope` - the earlier read-only binding, deprecated and removed in 1.0. The
+  binding is now `ImpactCeiling` in `ai.redouble.nucleo.tools`: a scope that holds a
+  `ToolImpact` ceiling, so it inherits and seals like any other. It judges no candidate; a
+  bound thinker's palette is what enforces it (`ImpactPalette`). Riding the guard is what
+  makes the binding unforgeable and transitive across delegates and agents-as-tools.
+  Value-equal by ceiling, so two bindings to one ceiling merge into one member, and of
+  several ceilings in a guard the lowest holds. A `ReadOnlyScope` still in a guard counts
+  as a ceiling of `READ_ONLY`.
 - `ScopeGuard` - an immutable, equality-deduped bag of scopes, built from varargs or a
   list; `passAll(Scope)` is AND over members; `merge` returns a new guard. A field on every orchestrator
   (`AbstractOrchestrator`), sealed at dispatch: the door composes the caller's guard

@@ -15,7 +15,7 @@ A thinker's palette starts with what it declares:
 - **`declareDefaultProviders()`** returns tools that are not classes of your own, such as the
   tools of an MCP server ([Calling MCP servers](../../mcp/PACKAGE.md)). A tool that is not a
   class reaches a palette as a `ToolProvider`, the description Nucleo keeps of every tool: its
-  name, its description, the schema of its input, whether it is read-only, and how to build
+  name, its description, the schema of its input, its impact, and how to build
   it for a call. `addTool(provider)` adds one to a running thinker.
 
 To these every thinker adds the tools registered for all thinkers
@@ -122,15 +122,30 @@ every later call. `reconcileSkillCatalog` narrows the catalog per turn.
 ## Read-only palettes
 
 A thinker bound to tools that change nothing ([Tools, thinkers and doers](../PACKAGE.md)) has
-every tool not marked read-only removed from what its model is shown, each removal logged, and
-any call to such a tool refused. The check at the call is the one that holds, since a palette
-can grow after the model was shown it: through `request_tools`, a system-wide tool, or a direct
-`addTool`.
+every tool not declared read-only removed from what its model is shown, each removal logged,
+and any call to such a tool refused. The check at the call is the one that holds, since a
+palette can grow after the model was shown it: through `request_tools`, a system-wide tool, or
+a direct `addTool`.
 
-The catalog of a read-only thinker holds only its tools marked read-only. Its `request_tools`
+The catalog of a read-only thinker holds only its tools declared read-only. Its `request_tools`
 and `find_tools` therefore list, find and grant those and no other, a request by name for a
 tool that changes something is refused, and so is a call to one. `request_skill` stays as it
 is, because admitting a skill changes the conversation's instructions and nothing outside it.
+
+## Palettes under a ceiling
+
+Read-only is the lowest of the ceilings a thinker can be bound to. A thinker bound to
+`ToolImpact.REVERSIBLE` is held by the same rules one step up:
+
+1. Its model is shown the tools declared `READ_ONLY` or `REVERSIBLE` and no other, each
+   removal logged
+2. Its catalog holds those alone, so `request_tools` and `find_tools` list, find and grant
+   those and no other
+3. A call to a tool declared `IRREVERSIBLE` is refused, and so is a call to a tool that
+   declared no impact
+
+`request_tools` itself has the highest impact its catalog can admit, and stays in a bound
+palette for that reason alone: the catalog of a bound thinker holds nothing above its ceiling.
 
 ## How it works inside
 

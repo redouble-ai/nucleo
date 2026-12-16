@@ -166,22 +166,32 @@ itself) stay outside the wrap, and the outer
 else the body can throw. `EPOClaimsTool`, `PubMedFetchTool` and `WebFetchTool` are the shape;
 `ErrorsHierarchyContractTest` pins the three outcomes.
 
-## The read-only flag at runtime
+## A tool's impact at runtime
 
-`ToolProvider.readOnly()` carries the flag at runtime. It defaults to `false`, which is the
-correct answer rather than a fallback: an MCP server describes no such property, and
-`request_tools` admits arbitrary tools, so neither can be established as read-only. A
-provider that wraps a class-backed one must forward the flag, or the description the model
-reads and the contract admission enforces drift apart.
+`ToolProvider.impact()` carries the declared `ToolImpact` at runtime. It answers null when
+nothing declared one, which is the correct answer rather than a fallback: nothing vouches
+for the tool of an MCP server. Null is kept apart from `IRREVERSIBLE` on purpose. Enforcement
+treats the two alike (`ImpactPalette.admits`), while the tag the model reads and the MCP
+hints say only what somebody asserted: `impact unspecified`, and no `destructiveHint`. A
+provider that wraps a class-backed one must forward the impact, or the description the model
+reads and the contract admission enforces drift apart. The default `impact()` reads the
+deprecated `readOnly()`, so a provider written before it existed keeps its answer.
 
-## Enforcing the read-only binding
+`ClassToolProvider` reads `@Impact` from the class itself, never through the annotation
+store, and reads the deprecated `@ReadOnly` (and the `readOnly` flag of `@ToolDescription`)
+as `READ_ONLY`. It refuses a class marked read-only whose `@Impact` says otherwise, and
+names a class that declares nothing in a warning, once per class for the life of the
+process, since a registry is rebuilt every turn.
 
-Enforcement is two points, and only the second is a guarantee:
+## Enforcing the ceiling
+
+A thinker is held to a ceiling, `AbstractThinker.getImpactCeiling()`: the read-only binding
+is the ceiling `READ_ONLY`. Enforcement is two points, and only the second is a guarantee:
 
 | Point | Does | Why not sufficient alone |
 |---|---|---|
-| `buildToolDefinitionBlocks` -> `ReadOnlyPalette.sweep` | Withholds mutating tools from the definitions the LLM sees | The registry is rebuilt every turn and can be widened after the definitions were built |
-| `submitToolCall` -> `ReadOnlyPalette.requireReadOnly` | Refuses a call to any tool that is not read-only, as a correctable `GuardrailException` | - |
+| `buildToolDefinitionBlocks` -> `ImpactPalette.sweep` | Withholds the tools above the ceiling from the definitions the LLM sees | The registry is rebuilt every turn and can be widened after the definitions were built |
+| `submitToolCall` -> `ImpactPalette.require` | Refuses a call to any tool above the ceiling, as a correctable `GuardrailException` | - |
 
 Both sit in `AbstractThinker`'s own call path, deliberately outside the overridable hooks.
 The sweep runs after `reconcileToolRegistry()` returns, so no ordering between overrides
@@ -193,16 +203,20 @@ indistinguishable from one that was never populated, which matters when a skepti
 it could not verify something. Filtering applies even to tools the class itself declared,
 since the binding can be applied by a subclass constructor over an inherited declaration.
 
-`sub_thinker` and `request_tools` need no special case: neither is marked read-only, so the
-sweep withholds them like anything else.
+`sub_thinker` and `request_tools` need no special case: `sub_thinker` declares no impact,
+and `request_tools` has the highest impact its catalog can admit, so the sweep withholds
+them like anything else above the ceiling.
 
 Both constraints travel across a delegation, by the same mechanism: the submission door
 seals the spawning orchestrator's `ScopeGuard` onto every child it submits, and the guard
-carries both the flow's identity axes and its `ReadOnlyScope` binding. A sub-agent of a
+carries both the flow's identity axes and its `ImpactCeiling` binding. A sub-agent of a
 ticket-bound read-only thinker is bound to the same ticket AND read-only itself, and so are
 its own descendants - no class arranges it. That is what makes the binding hold at the
-agent-as-tool edge too, where a thinker marked `readOnly = true` in its annotation would
-otherwise run unbound and be free to widen its own palette.
+agent-as-tool edge too, where a thinker that declares `READ_ONLY` would otherwise run
+unbound and be free to widen its own palette. A guard can come to hold several ceilings,
+the flow's own and those above it; `ImpactCeiling.lowest` is the one that holds, so a flow
+narrows what it inherited and never widens it. The deprecated `ReadOnlyScope` in a guard
+counts as a ceiling of `READ_ONLY`.
 
 ## Step ordinals: recording call order
 

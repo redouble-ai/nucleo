@@ -20,7 +20,7 @@ import ai.redouble.nucleo.tools.*;
 @MCP
 @ToolName("mcp_ping")
 @LLMDescription("Answers pong.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class PingTool extends AbstractTool<NoFieldsInput, String> {
     public PingTool(Identifiable parent) {
         super(parent);

@@ -31,7 +31,7 @@ import java.util.*;
 @DisplayName(value = "Read With a Model", action = "Reading a file with a model")
 @ToolName("transcribe_images")
 @LLMDescription("Reads the text of an image or a PDF by sending the file to a document-capable model.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 5, max = 5)
 public class VisionExtractTool extends AbstractModelDependentTool<FileRef, Extraction> {
     public static final Set<String> IMAGES = Set.of("png", "jpg", "jpeg", "gif", "webp");

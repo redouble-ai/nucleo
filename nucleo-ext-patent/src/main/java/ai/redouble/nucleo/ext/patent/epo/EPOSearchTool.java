@@ -29,7 +29,7 @@ import java.util.*;
 @ToolName("epo_search")
 @DisplayName(value = "EPO Search", action = "Searching EPO")
 @LLMDescription("Search EPO Open Patent Services for patents by title, applicant, inventor, classification, date, or raw CQL query. Returns matching patent numbers.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class EPOSearchTool extends AbstractEPOTool<EPOSearchInput, EPOSearchOutput> {
     private static final Logger log = LoggerFactory.getLogger(EPOSearchTool.class);

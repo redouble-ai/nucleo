@@ -90,7 +90,7 @@ public class AbstractToolCorrectionTest {
     /** The shape every one-call tool has: wire in getRequirements, converse in execute, unwrap around it. */
     @ToolName("strict_question")
     @LLMDescription("Answers strictly.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     static final class StrictTool extends AbstractModelDependentTool<Question, StrictAnswer> {
         private final CannedClient client;
 
@@ -138,7 +138,7 @@ public class AbstractToolCorrectionTest {
      */
     @ToolName("picture_question")
     @LLMDescription("Answers strictly about a picture.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     static final class PictureTool extends AbstractModelDependentTool<Question, StrictAnswer> {
         private final CannedClient client;
         int built;

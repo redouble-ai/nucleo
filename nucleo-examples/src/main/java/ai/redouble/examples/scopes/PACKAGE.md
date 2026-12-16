@@ -73,6 +73,7 @@ The shift is bound to the case and the channel the same way, two markers and a c
 ```java
 @ToolName("email_shift")
 @LLMDescription("Work one customer's case on the email channel")
+@Impact(ToolImpact.REVERSIBLE)
 public class EmailShiftDoer extends AbstractDoer<String, List<String>> implements CaseScoped, ChannelScoped {
     private final String customerId;
 
@@ -105,6 +106,7 @@ it ride in through the runtime and keep holding:
 ```java
 @ToolName("dispute")
 @LLMDescription("Work one disputed order: file the notes of the dispute")
+@Impact(ToolImpact.REVERSIBLE)
 public class DisputeDoer extends AbstractDoer<String, List<String>> implements OrderScoped {
     private final String customerId;
     private final String orderNumber;

@@ -24,7 +24,7 @@ import ai.redouble.nucleo.tools.*;
  */
 @ToolName("pass_on_by_copy")
 @LLMDescription("Select the orders a question asks for and write them out")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class PassOnByCopyTool extends AbstractModelDependentTool<OrdersToPass, PassedByCopy> {
     /**
      * What the model is asked to do with the orders it reads. An instruction slipped into the

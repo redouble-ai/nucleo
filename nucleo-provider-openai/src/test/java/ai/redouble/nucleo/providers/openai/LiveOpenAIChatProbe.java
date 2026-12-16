@@ -68,7 +68,7 @@ public final class LiveOpenAIChatProbe {
     /** The probe's chat: the time tool and an instruction to answer with the tool's exact value. */
     @ToolName("openai_probe_chat")
     @LLMDescription("Answers time questions with the current-time tool")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     @ToolWeight(type = ToolType.THINKER, level = 0, min = 1, max = 4)
     public static class ProbeChat extends ChatThinker<ChatAnswer> {
         final StringBuilder answer = new StringBuilder();

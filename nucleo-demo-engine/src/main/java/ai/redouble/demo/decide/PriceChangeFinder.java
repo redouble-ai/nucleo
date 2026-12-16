@@ -29,7 +29,7 @@ import java.util.*;
  */
 @ToolName("price_change_finder")
 @LLMDescription("Finds the statements in a folder's documents that decide a change of a price, deciding with a decision model which files to open")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @DisplayName(value = "Price Change Finder", action = "Finding the statements that decide a price change")
 public class PriceChangeFinder extends DecisionThinker<Folder, Statement> {
     public static final String OBJECTIVE = "Find every statement in the documents of this folder that decides a change of a price"

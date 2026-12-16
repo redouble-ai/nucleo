@@ -30,7 +30,7 @@ import java.util.*;
 @ToolName("uspto_odp_continuity")
 @DisplayName(value = "USPTO ODP Continuity", action = "Fetching US Patent Continuity Chain")
 @LLMDescription("Fetch continuity chain (parent/child applications) for a US patent from USPTO ODP.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 2)
 public class UsptoOdpContinuityTool extends AbstractTool<UsptoOdpContinuityInput, UsptoOdpContinuityOutput> {
     private static final Logger log = LoggerFactory.getLogger(UsptoOdpContinuityTool.class);

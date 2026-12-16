@@ -22,7 +22,7 @@ import ai.redouble.nucleo.tools.*;
  */
 @ToolName("carrier_tracking")
 @LLMDescription("Ask the carrier when a shipped or delayed order will arrive")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class CarrierTrackingTool extends AbstractTool<TrackingRequest, String> {
     public CarrierTrackingTool(Identifiable parent) {
         super(parent);

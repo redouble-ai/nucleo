@@ -32,7 +32,7 @@ import java.util.*;
 @DisplayName(value = "Search Artifacts", action = "Searching artifact content")
 @ToolName("search_artifact_content")
 @LLMDescription("Search artifact content by exact case-insensitive string matching across all fields. Returns matching snippets with surrounding context.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class SearchArtifactContentTool extends AbstractDoer<SearchArtifactContentInput, SearchArtifactContentOutput> implements ArtifactRegistryAware {
     private static final int DEFAULT_CONTEXT_CHARS = 200;

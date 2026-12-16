@@ -24,7 +24,7 @@ import java.util.concurrent.*;
  */
 @ToolName("pass_by_copy")
 @LLMDescription("List a customer's orders and have a model write the selected ones out")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class PassByCopyDoer extends AbstractDoer<CustomerQuestion, PassedByCopy> {
     public PassByCopyDoer(Identifiable parent) {
         super(parent);

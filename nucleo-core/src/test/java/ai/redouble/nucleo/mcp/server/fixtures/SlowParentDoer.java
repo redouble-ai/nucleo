@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.*;
 @MCP
 @ToolName("mcp_slow_parent")
 @LLMDescription("Spawns a slow child and waits for it.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class SlowParentDoer extends AbstractDoer<NoFieldsInput, String> {
     public static final AtomicReference<SlowChildTool> LAST_CHILD = new AtomicReference<>();
 

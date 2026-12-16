@@ -126,11 +126,13 @@ Work the agent hands on stays inside the case. A sub-agent it delegates to, the 
 fan-out, an agent it calls as a tool: each is submitted by the agent, so each inherits the agent's sealed scope, merged with any scope of its own. An inner agent can
 add a scope to the ones it inherits and can never shed one.
 
-The read-only binding of a thinker ([Read-only thinkers](../PACKAGE.md#read-only-thinkers))
-travels the same way, because it is carried as a scope, `ReadOnlyScope`. A delegate or an
+The read-only binding of a thinker ([A thinker that can only look](../PACKAGE.md#a-thinker-that-can-only-look))
+travels the same way, because it is carried as a scope, `ImpactCeiling`. A delegate or an
 agent-as-tool of a read-only flow is read-only itself, all the way down, and withholds the
-mutating tools it inherited. What read-only means is enforced where the tools are offered
-(`ReadOnlyPalette`); riding the scope is what makes it travel.
+mutating tools it inherited. So does every other ceiling: a delegate of a thinker bound to
+reversible tools is bound to them too, and where two ceilings meet the lower one holds. What
+a ceiling means is enforced where the tools are offered (`ImpactPalette`); riding the scope
+is what makes it travel.
 
 This holds because Nucleo accepts work submitted from inside a job only from an
 orchestrator, a thinker or a doer (every orchestrator implements `ScopeAuthority`). A plain

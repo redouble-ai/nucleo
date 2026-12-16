@@ -151,6 +151,7 @@ public class ParallelToolExecutionTest {
 
     @ToolName("barrier_tool")
     @LLMDescription("Test tool that waits for its sibling at a barrier")
+    @Impact(ToolImpact.READ_ONLY)
     public static class BarrierTool extends AbstractTool<StubInput, StubOutput> {
         public BarrierTool(Identifiable parent) {
             super(parent);
@@ -175,6 +176,7 @@ public class ParallelToolExecutionTest {
 
     @ToolName("aware_tool")
     @LLMDescription("Test tool that acts on the turn's conversation")
+    @Impact(ToolImpact.READ_ONLY)
     public static class AwareTool extends AbstractTool<StubInput, StubOutput> implements ConversationAware {
         private ConversationContext conversation;
 
@@ -213,6 +215,7 @@ public class ParallelToolExecutionTest {
 
     @ToolName("started_at_tool")
     @LLMDescription("Test tool that records when it started")
+    @Impact(ToolImpact.READ_ONLY)
     public static class StartedAtTool extends AbstractTool<StubInput, StubOutput> {
         public StartedAtTool(Identifiable parent) {
             super(parent);

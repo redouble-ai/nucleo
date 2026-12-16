@@ -37,7 +37,7 @@ import java.time.*;
 @MCP
 @ToolName("fetch_pmc_fulltext")
 @LLMDescription("Fetch full-text article from PubMed Central by PMCID. Returns the complete article text. Only works for open-access articles in PMC.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class PMCFullTextTool extends AbstractTool<PMCFullTextInput, PMCFullTextOutput> {
     private static final Logger log = LoggerFactory.getLogger(PMCFullTextTool.class);

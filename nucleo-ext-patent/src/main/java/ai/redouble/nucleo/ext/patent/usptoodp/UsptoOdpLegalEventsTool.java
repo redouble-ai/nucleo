@@ -30,7 +30,7 @@ import java.util.*;
 @ToolName("uspto_odp_legal_events")
 @DisplayName(value = "USPTO ODP Legal Events", action = "Fetching US Patent Legal Events")
 @LLMDescription("Fetch legal status and event history for a US patent from USPTO ODP.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 2)
 public class UsptoOdpLegalEventsTool extends AbstractTool<UsptoOdpLegalEventsInput, UsptoOdpLegalEventsOutput> {
     private static final Logger log = LoggerFactory.getLogger(UsptoOdpLegalEventsTool.class);

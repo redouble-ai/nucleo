@@ -22,7 +22,7 @@ import ai.redouble.nucleo.tools.*;
  */
 @ToolName("customer_order")
 @LLMDescription("Look up one order of one customer: its status and the date it was promised for")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class CustomerOrderTool extends AbstractTool<CustomerOrder, OrderStatus> {
     public CustomerOrderTool(Identifiable parent) {
         super(parent);

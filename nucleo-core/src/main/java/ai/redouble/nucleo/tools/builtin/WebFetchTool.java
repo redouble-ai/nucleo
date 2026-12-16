@@ -48,7 +48,7 @@ import java.util.*;
 @DisplayName(value = "Fetch Web Page", action = "Fetching Web Page")
 @ToolName("web_fetch")
 @LLMDescription("Fetch the text content of a web page. Use this after search to get full page content for analysis.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class WebFetchTool extends AbstractTool<WebFetchInput, WebFetchOutput> {
     private static final Logger log = LoggerFactory.getLogger(WebFetchTool.class);

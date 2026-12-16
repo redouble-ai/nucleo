@@ -29,7 +29,7 @@ import org.slf4j.*;
  */
 @ToolName("request_skill")
 @LLMDescription("Admit skills from the catalog. Pass skill names; each admitted skill's instructions ride every subsequent call in this conversation.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY, min = 1, max = 1)
 public class RequestSkillTool extends AbstractDoer<RequestSkillInput, RequestSkillResult> implements ToolRegistryAware, ConversationAware {
     private static final Logger log = LoggerFactory.getLogger(RequestSkillTool.class);

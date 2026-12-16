@@ -6,6 +6,7 @@
 
 package ai.redouble.nucleo.guardrails;
 
+import ai.redouble.nucleo.tools.*;
 import org.junit.jupiter.api.*;
 
 import java.util.*;
@@ -300,6 +301,36 @@ public class ScopeValueTest {
         assertEquals(new TenantScope("acme"), carrier.scope(), "implementing the marker is the whole declaration");
     }
 
+    @Test
+    void aCeilingIsOneBindingByValueAndJudgesNobody() throws Exception {
+        ImpactCeiling reversible = new ImpactCeiling(ToolImpact.REVERSIBLE);
+        assertEquals(reversible, new ImpactCeiling(ToolImpact.REVERSIBLE));
+        assertEquals(reversible.hashCode(), new ImpactCeiling(ToolImpact.REVERSIBLE).hashCode());
+        assertNotEquals(reversible, new ImpactCeiling(ToolImpact.READ_ONLY), "two ceilings are two bindings");
+        assertEquals("ImpactCeiling(REVERSIBLE)", reversible.toString());
+        assertEquals(ToolImpact.REVERSIBLE, reversible.getCeiling());
+        assertEquals(1, new ScopeGuard(reversible, new ImpactCeiling(ToolImpact.REVERSIBLE)).getScopes().size(), "two bindings to one ceiling are the same binding");
+        reversible.pass(new ImpactCeiling(ToolImpact.READ_ONLY));
+        reversible.pass(new TenantScope("t1"));
+        new ScopeGuard(reversible, new ImpactCeiling(ToolImpact.READ_ONLY)).passAll(new TenantScope("t9"));
+        assertThrows(NullPointerException.class, () -> new ImpactCeiling(null), "a ceiling names an impact");
+    }
+
+    @SuppressWarnings("removal")
+    @Test
+    void theLowestCeilingOfAGuardHolds() {
+        assertNull(ImpactCeiling.lowest(null), "no guard holds no ceiling");
+        assertNull(ImpactCeiling.lowest(new ScopeGuard(new TenantScope("t1"))), "a guard of other scopes holds no ceiling");
+        assertEquals(ToolImpact.REVERSIBLE, ImpactCeiling.lowest(new ScopeGuard(new TenantScope("t1"), new ImpactCeiling(ToolImpact.REVERSIBLE))));
+        assertEquals(ToolImpact.READ_ONLY, ImpactCeiling.lowest(new ScopeGuard(new ImpactCeiling(ToolImpact.REVERSIBLE), new ImpactCeiling(ToolImpact.READ_ONLY))),
+                "where two ceilings meet the lower holds");
+        assertEquals(ToolImpact.READ_ONLY, ImpactCeiling.lowest(new ScopeGuard(new ImpactCeiling(ToolImpact.READ_ONLY), new ImpactCeiling(ToolImpact.IRREVERSIBLE))),
+                "in either order");
+        assertEquals(ToolImpact.READ_ONLY, ImpactCeiling.lowest(new ScopeGuard(new ImpactCeiling(ToolImpact.REVERSIBLE), new ReadOnlyScope())),
+                "the deprecated read-only scope still binds read-only");
+    }
+
+    @SuppressWarnings("removal")
     @Test
     void readOnlyIsOneBindingByTypeAndJudgesNobody() throws Exception {
         assertEquals(new ReadOnlyScope(), new ReadOnlyScope());

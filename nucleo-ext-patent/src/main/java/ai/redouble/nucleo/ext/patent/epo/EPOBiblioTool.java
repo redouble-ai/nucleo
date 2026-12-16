@@ -28,7 +28,7 @@ import java.util.*;
 @ToolName("epo_biblio")
 @DisplayName(value = "EPO Biblio", action = "Fetching Patent Bibliographic Data")
 @LLMDescription("Fetch detailed bibliographic data for a patent from EPO OPS. Returns title, abstract, applicants, inventors, dates, and classification codes.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class EPOBiblioTool extends AbstractEPOTool<EPOBiblioInput, EPOBiblioOutput> {
     private static final Logger log = LoggerFactory.getLogger(EPOBiblioTool.class);

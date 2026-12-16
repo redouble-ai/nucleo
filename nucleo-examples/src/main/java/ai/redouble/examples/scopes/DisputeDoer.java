@@ -29,6 +29,7 @@ import java.util.concurrent.*;
 // region dispute
 @ToolName("dispute")
 @LLMDescription("Work one disputed order: file the notes of the dispute")
+@Impact(ToolImpact.REVERSIBLE)
 public class DisputeDoer extends AbstractDoer<String, List<String>> implements OrderScoped {
     private final String customerId;
     private final String orderNumber;

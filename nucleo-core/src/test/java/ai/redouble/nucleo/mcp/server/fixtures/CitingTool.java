@@ -22,7 +22,7 @@ import ai.redouble.nucleo.tools.*;
 @ToolName("mcp_citing")
 @DisplayName(value = "Citing", action = "Citing")
 @LLMDescription("Answers with a citation artifact.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class CitingTool extends AbstractTool<NoFieldsInput, ServedCitation> {
     public static final String DOI = "10.1038/s41586-024-07386-0";
 

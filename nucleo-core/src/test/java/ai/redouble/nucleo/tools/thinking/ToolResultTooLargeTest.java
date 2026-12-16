@@ -161,6 +161,7 @@ public class ToolResultTooLargeTest {
 
     @ToolName("large_tool")
     @LLMDescription("Test tool that returns a long text")
+    @Impact(ToolImpact.READ_ONLY)
     public static class LargeTool extends AbstractTool<StubInput, LargeOutput> {
         public LargeTool(Identifiable parent) {
             super(parent);
@@ -181,6 +182,7 @@ public class ToolResultTooLargeTest {
 
     @ToolName("small_tool")
     @LLMDescription("Test tool that returns a short text")
+    @Impact(ToolImpact.READ_ONLY)
     public static class SmallTool extends AbstractTool<StubInput, SmallOutput> {
         public SmallTool(Identifiable parent) {
             super(parent);

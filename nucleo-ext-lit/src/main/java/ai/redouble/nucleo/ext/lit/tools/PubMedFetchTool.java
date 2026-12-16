@@ -37,7 +37,7 @@ import java.util.*;
 @DisplayName(value = "PubMed Fetch", action = "Fetching Complete PubMed Articles")
 @ToolName("fetch_pubmed_articles")
 @LLMDescription("Fetch complete details for specific PubMed articles by PMID. Returns full metadata including abstracts, authors with affiliations, MeSH terms, keywords, and grant information.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class PubMedFetchTool extends AbstractTool<PubMedFetchInput, PubMedFetchOutput> {
     private static final Logger log = LoggerFactory.getLogger(PubMedFetchTool.class);

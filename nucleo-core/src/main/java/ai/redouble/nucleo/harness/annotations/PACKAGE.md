@@ -19,7 +19,7 @@ A tool as it is written today:
 ```java
 @ToolName("search_cases")
 @LLMDescription("Search the support cases")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class CaseSearchTool extends AbstractTool<CaseSearchInput, CaseSearchResult> { ... }
 
 public class CaseSearchInput {
@@ -99,9 +99,10 @@ offer.
 sends back and a stored record refers to. `@LLMRequired`, `@LLMSummarizable`,
 `@LLMContextIgnore`, `@SchemaRefinedBy` and `@MCP` stay in the code as well.
 
-Whether a tool is read-only is never stored. `@ReadOnly` is a marker with no attributes, and
-the `readOnly` attribute of a stored `@ToolDescription` override is refused: what a read-only
-thinker may call is a fact about the code.
+A tool's impact is never stored. `@Impact` is not read through here, so whatever a store
+holds under its key changes nothing, and the `readOnly` attribute of a stored
+`@ToolDescription` override is refused: what a bound thinker may call is a fact about the
+code.
 
 A tool served over MCP is described from the same provider and the same schema as a tool
 offered to a thinker, so a client of the server receives the stored text too.

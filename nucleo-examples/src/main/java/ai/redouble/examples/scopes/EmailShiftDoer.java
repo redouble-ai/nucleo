@@ -32,6 +32,7 @@ import java.util.concurrent.*;
 // region shift
 @ToolName("email_shift")
 @LLMDescription("Work one customer's case on the email channel")
+@Impact(ToolImpact.REVERSIBLE)
 public class EmailShiftDoer extends AbstractDoer<String, List<String>> implements CaseScoped, ChannelScoped {
     private final String customerId;
 

@@ -71,7 +71,7 @@ class BenchmarkTest {
     /** Answers with the model its seat resolved to, and books one priced call on it so the ledger has a row. */
     @ToolName("echo_model")
     @LLMDescription("Answers with the model it was served.")
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     static final class EchoTool extends AbstractModelDependentTool<Question, Answer> {
         private ModelBinding binding;
 

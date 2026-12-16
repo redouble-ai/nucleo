@@ -32,7 +32,7 @@ import java.util.*;
 @ToolName("epo")
 @DisplayName(value = "EPO", action = "Querying EPO OPS")
 @LLMDescription("Query EPO Open Patent Services for patent data. Searches patents, fetches bibliographic data, claims, descriptions, family members, and legal status.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.THINKER, min = 5, max = 15)
 public class EPOThinker extends SingleObjectiveThinker<EPOThinkerInput, EPOThinkerOutput> {
     public EPOThinker(Identifiable parent) {

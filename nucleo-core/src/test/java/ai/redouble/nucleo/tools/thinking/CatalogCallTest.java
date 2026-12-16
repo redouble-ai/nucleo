@@ -255,7 +255,7 @@ class CatalogCallTest {
         public String result = "ok";
     }
 
-    @ReadOnly
+    @Impact(ToolImpact.READ_ONLY)
     @ToolName("catalog_reader")
     @LLMDescription("Test tool that reads")
     public static class ReaderTool extends AbstractTool<Input, Output> {
@@ -279,6 +279,7 @@ class CatalogCallTest {
 
     @ToolName("catalog_writer")
     @LLMDescription("Test tool that writes")
+    @Impact(ToolImpact.IRREVERSIBLE)
     public static class WriterTool extends AbstractTool<Input, Output> {
         public WriterTool(Identifiable parent) {
             super(parent);

@@ -22,6 +22,7 @@ import ai.redouble.nucleo.tools.*;
  */
 @ToolName("file_note")
 @LLMDescription("File a note on one order of one customer, naming the channel it came from")
+@Impact(ToolImpact.REVERSIBLE)
 public class FileNoteTool extends AbstractTool<FileNote, String> {
     public FileNoteTool(Identifiable parent) {
         super(parent);

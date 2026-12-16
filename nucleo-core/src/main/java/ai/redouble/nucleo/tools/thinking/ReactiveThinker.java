@@ -103,7 +103,22 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
      * @param forceReadOnly true to bind this thinker to tools that change nothing
      */
     protected ReactiveThinker(Identifiable parent, ThinkerDeclaration declaration, Class<A> answerClass, boolean forceReadOnly) {
-        super(parent, declaration, forceReadOnly);
+        this(parent, declaration, answerClass, forceReadOnly ? ToolImpact.READ_ONLY : null);
+    }
+
+    /**
+     * Chat-shaped thinker bound to a ceiling: a conversational surface that may call only
+     * the tools at or below it. See
+     * {@link AbstractThinker#AbstractThinker(Identifiable, ThinkerDeclaration, ToolImpact)} for what the binding
+     * guarantees and how it travels to whatever this thinker delegates to.
+     *
+     * @param parent      the parent identity for lineage tracking
+     * @param answerClass the class of the answer each exchange ends with
+     * @param ceiling     the highest impact this thinker's tools may have; null binds nothing
+     * @since 0.1.7
+     */
+    protected ReactiveThinker(Identifiable parent, ThinkerDeclaration declaration, Class<A> answerClass, ToolImpact ceiling) {
+        super(parent, declaration, ceiling);
         this.answerClass = answerClass;
         // Interactive seat: a human is waiting.
         this.interactive = true;

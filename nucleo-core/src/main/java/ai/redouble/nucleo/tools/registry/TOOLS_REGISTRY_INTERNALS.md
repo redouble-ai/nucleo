@@ -7,7 +7,7 @@ described for authors in [Tools, thinkers and doers](../PACKAGE.md).
 
 The registry catalogs every tool the process ships (`ToolProvider`, `ToolRegistry`); a
 thinker draws its palette from it by declared compatibility (`ToolSelector`,
-`SkillSelector`); a palette bound read-only stays read-only (`ReadOnlyPalette`). A model may
+`SkillSelector`); a palette bound to a ceiling stays within it (`ImpactPalette`). A model may
 ask for more mid-run through two meta-tools (`request_tools`, `request_skill`), and the ask is
 judged like everything else: the same declarations and admission rules decide it, so a model
 can request what you offered and nothing else, and every grant is on the record.
@@ -15,14 +15,14 @@ can request what you offered and nothing else, and every grant is on the record.
 ## ToolProvider: the single abstraction
 
 `ToolProvider` carries everything the thinker pipeline needs to present and invoke a tool:
-name, description, JSON schema, weight, display metadata, input parsing, `readOnly()`, and
+name, description, JSON schema, weight, display metadata, input parsing, `impact()`, and
 a factory that builds the concrete `Tool` for a parent. `metadata()` is the open extension
 slot beside them - a host-defined provider carries tool information the framework's own
 surface does not name (icons, categories, cost hints); the framework reads nothing from it.
 Registries store providers, never classes.
 
 - `ClassToolProvider` wraps a `Class<? extends Tool>` and reads its `@ToolName`,
-  `@LLMDescription`, `@ReadOnly`, `@DisplayName`, `@ToolWeight` annotations. Equality is by wrapped
+  `@LLMDescription`, `@Impact`, `@DisplayName`, `@ToolWeight` annotations. Equality is by wrapped
   class, so registering the same class twice produces the same registry entry. The input
   and the output are the types bound to `I` and `O` of `Tool<I, O>`, traced through the
   tool's hierarchy, so a base class between the tool and `Tool` may declare its own type
@@ -43,8 +43,9 @@ Registries store providers, never classes.
   text. Two instances are the same registry entry (equality by type), so per-turn
   re-registration replaces rather than duplicates.
 
-`readOnly()` defaults to false because that is the correct answer for a provider that
-cannot know: a tool is treated as mutating unless something asserted otherwise.
+`impact()` answers null unless something asserted an impact, because that is the correct
+answer for a provider that cannot know. Wherever a ceiling is enforced, a tool with no
+declared impact is held to be irreversible.
 
 Parse refusals are correctable: `parseInput` throws `InvalidInputException`, whose message
 names the field (from the mapping failure's own reference chain) and the declared type,
@@ -70,18 +71,22 @@ resolves a provider (`getProviderByName`, `createTool`, `getInputTypeByToolName`
 Class-taking conveniences (`register(Class)`, `registerAll`, `unregister(Class)`) wrap the
 class in a `ClassToolProvider`; a class without `@ToolName` is skipped with a warning.
 
-## ReadOnlyPalette: the read-only binding, enforced twice
+## ImpactPalette: the ceiling, enforced twice
 
-`sweep` removes every mutating provider from a registry and names each removal - it decides
-what the model is OFFERED. `requireReadOnly` asserts a tool may RUN, and is the guarantee:
-the registry is rebuilt every turn and can be widened after the definitions were built (by
-`request_tools`, by system-wide tools, by a direct `addTool`), so only the per-call check
-holds. Both are called from `AbstractThinker`'s own call path, outside any overridable
-hook. `RequestToolsProvider` is read-only exactly when every tool of its catalog is, so the
-sweep needs no special case for it: `ToolHub.catalogOf` gives a read-only thinker the
-read-only tools of its catalog alone, and its `request_tools` survives, while one that
-could admit a mutating tool is swept like any mutating tool. `request_skill` survives (admitting a skill changes the conversation's own preamble and
-nothing outside it).
+A bound thinker is held to a ceiling, a `ToolImpact`; the read-only binding is the ceiling
+`READ_ONLY`. `admits` is the one rule: a tool is within a ceiling when its declared impact
+is at or below it, and a tool that declared none is within no ceiling that withholds
+anything. `sweep` removes every provider above the ceiling from a registry and names each
+removal - it decides what the model is OFFERED. `require` asserts a tool may RUN, and is the
+guarantee: the registry is rebuilt every turn and can be widened after the definitions were
+built (by `request_tools`, by system-wide tools, by a direct `addTool`), so only the
+per-call check holds. Both are called from `AbstractThinker`'s own call path, outside any
+overridable hook. `RequestToolsProvider` has the highest impact its catalog can admit, and
+none when a tool of the catalog declared none, so the sweep needs no special case for it:
+`ToolHub.catalogOf` gives a bound thinker the tools of its catalog within its ceiling alone,
+and its `request_tools` survives, while one that could admit a tool above the ceiling is
+swept like any such tool. `request_skill` survives (admitting a skill changes the
+conversation's own preamble and nothing outside it).
 
 ## The meta-tools
 
@@ -105,7 +110,9 @@ palette must not go down with a missing bundle.
 
 ## Tests
 
-`ReadOnlyPaletteTest` (sweep, admission, defaults, the construction-time latch),
+`ImpactPaletteTest` (what a class declares, the deprecated mark, the warning for an
+undeclared tool, sweep and admission under each ceiling, the tag, the MCP hints, the
+construction-time latch),
 `RequestToolsSchemaTest` / `RequestSkillSchemaTest` (the catalog-as-enum schema and its
 snake_case spelling), `RequestSkillPaletteTest` (the per-turn offer and the conversation
 landing), `ToolHubSkillAdmissionTest` (the admission door), `SkillSelectorTest`

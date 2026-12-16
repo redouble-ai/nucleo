@@ -29,7 +29,7 @@ import java.time.*;
 @ToolName("epo_fulltext")
 @DisplayName(value = "EPO Full Text", action = "Fetching Patent Full Text")
 @LLMDescription("Fetch full patent text (biblio + claims + description) from EPO OPS. Expensive - use only when body text is explicitly needed.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 3, max = 3)
 public class EPOFullTextTool extends AbstractEPOTool<EPOFullTextInput, EPOFullTextOutput> {
     private static final Logger log = LoggerFactory.getLogger(EPOFullTextTool.class);

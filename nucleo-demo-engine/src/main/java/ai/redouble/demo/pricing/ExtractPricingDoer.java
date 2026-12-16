@@ -37,7 +37,7 @@ import java.util.function.*;
  */
 @ToolName("extract_pricing")
 @LLMDescription("Reads every indexed document for the prices it states and reconciles them into current and superseded prices per product.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.IN_MEMORY)
 public class ExtractPricingDoer extends AbstractDoer<PricingRequest, PricingReport> {
     private static final Logger log = LoggerFactory.getLogger(ExtractPricingDoer.class);

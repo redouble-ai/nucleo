@@ -159,7 +159,7 @@ public class RequestSkillPaletteTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new RequestSkillProvider(Set.of(CITE)));
         registry.register(new RequestToolsProvider(Set.of(ClassToolProvider.of(ai.redouble.nucleo.tools.builtin.CurrentTimeTool.class))));
-        ReadOnlyPalette.sweep(registry, "probe");
+        ImpactPalette.sweep(registry, ToolImpact.READ_ONLY, "probe");
         assertTrue(registry.hasTool(RequestSkillProvider.NAME));
         assertTrue(registry.hasTool(RequestToolsProvider.NAME), "a request_tools that can admit only read-only tools stays");
     }

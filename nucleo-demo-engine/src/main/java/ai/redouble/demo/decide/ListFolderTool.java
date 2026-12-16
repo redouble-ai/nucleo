@@ -32,7 +32,7 @@ import java.util.stream.*;
  */
 @ToolName("list_folder")
 @LLMDescription("Lists the files of a folder: name, kind (text, office, pdf, image, binary or empty), size and the first words of a text file")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class ListFolderTool extends DecisionTool<Folder, ListArtifact<FileEntry>> {
     /** How many bytes of a file decide whether it is text and give its first words. */
     static final int HEAD_BYTES = 512;

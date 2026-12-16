@@ -20,8 +20,8 @@ import ai.redouble.nucleo.tools.*;
  *
  * <p>A model chooses a tool the way a person chooses a button: by reading its label.
  * {@code @ToolName} is the name it calls the tool by and {@code @LLMDescription} says what
- * the tool is for; {@code @ReadOnly} promises the tool changes nothing, which lets it
- * be offered to agents that are only allowed to look. The input and output are plain beans:
+ * the tool is for; {@code @Impact(ToolImpact.READ_ONLY)} promises the tool changes nothing,
+ * which lets it be offered to agents that are only allowed to look. The input and output are plain beans:
  * from {@link OrderNumber} Nucleo builds the form a model fills in, and an
  * {@link OrderStatus} goes back to code as the object and to a model as text.
  *
@@ -43,7 +43,7 @@ import ai.redouble.nucleo.tools.*;
 // region tool
 @ToolName("order_status")
 @LLMDescription("Look up one order by its number: its status, its customer, the date it was promised for")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 public class OrderStatusTool extends AbstractTool<OrderNumber, OrderStatus> {
     public OrderStatusTool(Identifiable parent) {
         super(parent);

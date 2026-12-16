@@ -24,7 +24,7 @@ import java.time.*;
 @ToolName("epo_number_convert")
 @DisplayName(value = "EPO Number Convert", action = "Converting Patent Number")
 @LLMDescription("Convert patent numbers between DOCDB and EPODOC formats using EPO OPS number service.")
-@ReadOnly
+@Impact(ToolImpact.READ_ONLY)
 @ToolWeight(type = ToolType.API_CALL, min = 1, max = 1)
 public class EPONumberConversionTool extends AbstractEPOTool<EPONumberConversionInput, EPONumberConversionOutput> {
     private static final Logger log = LoggerFactory.getLogger(EPONumberConversionTool.class);

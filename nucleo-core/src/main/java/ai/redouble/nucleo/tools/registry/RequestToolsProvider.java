@@ -136,18 +136,30 @@ public final class RequestToolsProvider implements ToolProvider {
     }
 
     /**
-     * Read-only when it can admit nothing that changes anything: every tool of its catalog
-     * is read-only. The catalog of a read-only thinker is made of such tools alone, so its
-     * {@code request_tools} stays in a read-only palette.
+     * The highest impact it can admit: that of the tool of its catalog with the most, and
+     * none when a tool of the catalog declared none. The catalog of a bound thinker is made
+     * of tools at or below its ceiling alone, so its {@code request_tools} stays in its
+     * palette.
      */
     @Override
-    public boolean readOnly() {
+    public ToolImpact impact() {
+        ToolImpact highest = ToolImpact.READ_ONLY;
         for (ToolProvider provider : catalog) {
-            if (!provider.readOnly()) {
-                return false;
+            ToolImpact impact = provider.impact();
+            if (impact == null) {
+                return null;
+            }
+            if (!impact.within(highest)) {
+                highest = impact;
             }
         }
-        return true;
+        return highest;
+    }
+
+    @Deprecated(since = "0.1.7", forRemoval = true)
+    @Override
+    public boolean readOnly() {
+        return impact() == ToolImpact.READ_ONLY;
     }
 
     @Override

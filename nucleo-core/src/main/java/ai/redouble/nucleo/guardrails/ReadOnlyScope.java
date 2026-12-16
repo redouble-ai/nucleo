@@ -24,7 +24,12 @@ package ai.redouble.nucleo.guardrails;
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-08-24)
+ * @deprecated a binding now holds a ceiling: use
+ *     {@code new ImpactCeiling(ToolImpact.READ_ONLY)} from {@code ai.redouble.nucleo.tools}.
+ *     A guard that still carries this scope binds its flow read-only as before. It will be
+ *     removed in 1.0
  */
+@Deprecated(since = "0.1.7", forRemoval = true)
 public final class ReadOnlyScope implements Scope {
 
     @Override
