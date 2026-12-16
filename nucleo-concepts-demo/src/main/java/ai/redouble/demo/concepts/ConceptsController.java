@@ -130,18 +130,31 @@ public class ConceptsController {
         return stream(workflow, agent, "exceptions", false, true);
     }
 
-    /** Admission: a batch of postings submitted at once against a small pool and a small rate; no model. */
+    /** The batch both sides of the admission section run, so the page draws it before it starts. */
+    @GetMapping("/admission/batch")
+    public CallBatch admissionBatch() {
+        return CallBatch.demo();
+    }
+
+    /** Admission: the batch submitted at once against a fake model's tokens per minute, each call reserved before it is sent. */
     @PostMapping(value = "/admission", produces = MediaType.APPLICATION_NDJSON_VALUE)
-    public ResponseBodyEmitter admission(@RequestBody DrillRun input, Principal principal) {
-        if (input.entries() == null || input.entries() < 1) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "entries: how many postings to submit at once, at least 1");
-        }
+    public ResponseBodyEmitter admission(Principal principal) {
         Identifiable workflow = Job.workflow(user(principal), "admission");
-        LedgerDrill drill = new LedgerDrill(workflow);
-        LedgerBatch batch = new LedgerBatch();
-        batch.setEntries(input.entries());
-        drill.setInput(batch);
+        AdmissionDrill drill = new AdmissionDrill(workflow);
+        drill.setInput(CallBatch.demo());
         return stream(workflow, drill, "admission");
+    }
+
+    /** The same batch the usual way: sent at once from a pool of threads, or from virtual threads, and retried on a 429. */
+    @PostMapping(value = "/admission/retry", produces = MediaType.APPLICATION_NDJSON_VALUE)
+    public ResponseBodyEmitter admissionByRetry(@RequestBody RetryInput input) {
+        if (input.workers() != null && input.workers() < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "workers: the size of the thread pool, at least 1, or null for virtual threads");
+        }
+        ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
+        Consumer<String> sink = sink(emitter);
+        new RetryRun(CallBatch.demo(), input.workers(), line -> sink.accept(json.writeValueAsString(line) + "\n"), emitter::complete).start();
+        return emitter;
     }
 
     /**
@@ -242,7 +255,7 @@ public class ConceptsController {
 
     public record CustomerQuestionRun(String customerId, String question) {}
 
-    public record DrillRun(Long entries) {}
+    public record RetryInput(Integer workers) {}
 
     public record BenchmarkRun(String query, Integer runs) {}
 }

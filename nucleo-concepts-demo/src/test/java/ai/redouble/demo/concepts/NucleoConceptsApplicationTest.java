@@ -22,10 +22,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * The concepts demo as a process with no credential: the page is where {@code /} sends a
- * browser, and the admission drill, which calls no model, runs whole. Its stream shows what the
- * admission section promises: postings that waited holding nothing, each granted its ledger
- * connection and its posting slot together, the pool never past its capacity, and every entry
- * posted. The sections that call a model are refused with the runtime's own message.
+ * browser, and the admission drill, whose model is a fake one, runs whole. Its stream shows what
+ * the admission section promises: every call sent once and none refused, while the work that
+ * needs no model goes ahead. The sections that call a real model are refused with the runtime's
+ * own message. {@link RetryRunTest} holds the section's other side.
  *
  * @author Andrey Santrosyan
  * @since 0.1.6 (2026-11-30)
@@ -44,29 +44,37 @@ class NucleoConceptsApplicationTest {
     }
 
     @Test
-    void theDrillAdmitsEveryPostingWholeAndPostsThemAll() throws Exception {
-        List<JsonNode> lines = run("/admission", "{\"entries\":12}");
+    void admissionSendsEveryCallOnceAndTheModelRefusesNone() throws Exception {
+        List<BatchItem> items = CallBatch.demo().getItems();
+        List<JsonNode> lines = run("/admission", "{}");
         JsonNode last = lines.get(lines.size() - 1);
         assertEquals("workflow_complete", last.get("type").asText(), "the drill ends in its answer: " + last);
-        assertEquals(12, last.get("answer").get("posted").asLong(), "every entry is posted");
-        List<JsonNode> admission = lines.stream().filter(line -> "admission".equals(text(line, "kind"))).toList();
-        assertTrue(admission.stream().anyMatch(line -> "held".equals(text(line, "state"))),
-                "with twelve postings and four connections, some postings wait");
-        assertTrue(admission.stream().anyMatch(line -> "granted_from_hold".equals(text(line, "state"))),
-                "and a posting that waited is granted later");
-        assertTrue(admission.stream().filter(line -> "ledger-db".equals(text(line, "limiter")))
-                        .allMatch(line -> line.get("inUse").asLong() <= line.get("capacity").asLong()),
-                "the ledger pool is never past its capacity");
-        Map<String, Set<String>> grantedPerJob = new HashMap<>();
-        for (JsonNode line : admission) {
-            String state = text(line, "state");
-            if ("granted_immediate".equals(state) || "granted_from_hold".equals(state)) {
-                grantedPerJob.computeIfAbsent(line.get("job").get("id").asText(), id -> new HashSet<>()).add(text(line, "limiter"));
-            }
+        assertEquals(items.stream().filter(item -> item.getTokens() > 0).count(), last.get("answer").get("requests").asLong(), "each call is sent once");
+        assertEquals(0, last.get("answer").get("refused").asLong(), "and the model refuses none");
+        assertTrue(lines.stream().anyMatch(line -> "admission".equals(text(line, "kind")) && "held".equals(text(line, "state"))),
+                "the limit starts empty, so calls wait at admission");
+        // the page numbers the jobs by their first line, so the batch must appear in the order it was submitted
+        List<String> appeared = lines.stream().filter(line -> "queued".equals(text(line, "kind")) && "batch_item".equals(text(line.get("job"), "tool")))
+                .map(line -> line.get("job").get("id").asText()).toList();
+        List<JsonNode> completed = lines.stream().filter(line -> "completed".equals(text(line, "kind")) && "batch_item".equals(text(line.get("job"), "tool"))).toList();
+        assertEquals(items.size(), completed.size(), "every item is done");
+        for (JsonNode line : completed) {
+            assertEquals(line.get("result").get("number").asLong(), appeared.indexOf(line.get("job").get("id").asText()) + 1, "the n-th job is the n-th item");
         }
-        assertEquals(12, grantedPerJob.size(), "every posting is granted");
-        assertTrue(grantedPerJob.values().stream().allMatch(limits -> limits.containsAll(Set.of("ledger-db", "posting-rate"))),
-                "every posting is granted both its connection and its posting slot: " + grantedPerJob);
+        long withoutModel = items.stream().filter(item -> item.getTokens() == 0).count();
+        assertTrue(completed.stream().limit(withoutModel).filter(line -> line.get("result").get("tokens").asLong() == 0).count() >= withoutModel - 1,
+                "work that needs no model does not wait behind the calls that do");
+    }
+
+    @Test
+    void thePageIsToldTheBatchBeforeItRuns() throws Exception {
+        String body = mvc.perform(get("/admission/batch")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals(45, JSON.readTree(body).get("items").size());
+    }
+
+    @Test
+    void aThreadPoolOfNoThreadsIsRefused() throws Exception {
+        mvc.perform(post("/admission/retry").contentType(MediaType.APPLICATION_JSON).content("{\"workers\":0}")).andExpect(status().isBadRequest());
     }
 
     @Test

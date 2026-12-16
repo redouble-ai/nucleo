@@ -390,44 +390,98 @@ section('exceptions-form', async data => {
 // ---- 4. admission -------------------------------------------------------------------------
 
 section('admission-form', async data => {
-  const out = $('admission-out');
-  const cells = new Map();
-  const limits = new Map();
-  const waited = new Set();
-  let retries = 0;
-  let longestWaitMs = 0;
-  let summary = '';
-  const draw = () => {
-    const waiting = [...cells.values()].filter(c => c.state === 'waiting').length;
-    const running = [...cells.values()].filter(c => c.state === 'running').length;
-    const done = [...cells.values()].filter(c => c.state === 'done').length;
-    out.innerHTML = `<div class="meters">${[...limits.entries()].map(([name, l]) =>
-        `<code>${esc(name)}</code><div class="meter"><span style="width:${Math.min(100, 100 * l.inUse / l.capacity)}%"></span></div><span>${l.inUse}/${l.capacity} in use, ${l.waiters} waiting</span>`).join('')}</div>
-      <div class="board">${[...cells.values()].map(c => `<div class="cell ${c.state}" title="${esc(c.why || '')}">${c.number}</div>`).join('')}</div>
-      <p>${badge('b-warn', `${waiting} waiting`)} ${badge('b-run', `${running} working`)} ${badge('b-ok', `${done} posted`)}</p>${summary}`;
-  };
-  out.innerHTML = '<span class="spinner"></span>';
-  await stream('admission', {entries: Number(data.get('entries'))}, l => {
-    if (l.type === 'job' && l.job.tool === 'post_entry') {
-      const cell = cells.get(l.job.id) || {number: cells.size + 1, state: 'queued'};
-      cells.set(l.job.id, cell);
-      if (l.kind === 'admission') {
-        limits.set(l.limiter, {inUse: l.inUse, capacity: l.capacity, waiters: l.waiters});
-        if (l.state === 'held') { cell.state = 'waiting'; cell.why = `waiting for ${l.limiter}`; waited.add(l.job.id); }
-        if (l.state === 'granted_from_hold') longestWaitMs = Math.max(longestWaitMs, l.waitMs);
-      }
-      if (l.kind === 'retry') retries++;
-      if (l.kind === 'started') { cell.state = 'running'; cell.why = 'granted a connection and a posting slot together'; }
-      if (l.kind === 'completed') { cell.state = 'done'; cell.why = 'posted, connection given back'; }
-    }
-    if (l.type === 'workflow_complete') {
-      summary = `<div class="answer">${l.answer.posted} posted in ${(l.answer.elapsedMs / 1000).toFixed(1)} s. `
-          + `${waited.size} waited, up to ${(longestWaitMs / 1000).toFixed(1)} s, holding nothing. ${retries} retried.</div>`;
-    }
-    if (l.type === 'workflow_failed') summary = `<div class="callout bad">${esc(l.message)}</div>`;
-    draw();
-  });
+  const items = (await (await fetch('admission/batch')).json()).items;
+  const workers = data.get('workers') ? Number(data.get('workers')) : null;
+  const retry = batchSide(items, $('admission-retry'), side => workers === null
+      ? `${side.count('running')} working, ${side.count('asleep')} asleep`
+      : `<span class="threads">${[...Array(workers).keys()].map(i =>
+          `<i class="${i < side.count('asleep') ? 'asleep' : i < side.count('asleep') + side.count('running') ? 'running' : ''}"></i>`).join('')}</span>
+         ${workers} threads, ${side.count('asleep')} asleep`);
+  const nucleo = batchSide(items, $('admission-nucleo'), side => `${side.count('running')} working, ${side.count('waiting')} waiting, holding no thread`);
+  $('admission-score').innerHTML = '';
+  const clock = setInterval(() => { retry.draw(); nucleo.draw(); }, 100);
+  try {
+    await Promise.all([runRetry(workers, retry), runAdmission(nucleo)]);
+  }
+  finally {
+    clearInterval(clock);
+    retry.draw();
+    nucleo.draw();
+  }
+  if (retry.outcome && nucleo.outcome) {
+    const rows = [
+      ['Total time', side => seconds(side.outcome.elapsedMs)],
+      ['Requests sent', side => side.outcome.requests],
+      ['429s', side => side.outcome.refused],
+      ['Work that needs no model, all done after', side => seconds(side.noModelDoneMs)],
+      ['Thread time spent asleep', side => side.asleepMs ? `${Math.round(100 * side.asleepMs / (side.asleepMs + side.runningMs))}%` : 'none'],
+    ];
+    $('admission-score').innerHTML = `<table class="score"><tr><th></th><th>Retry on 429</th><th>Admission</th></tr>${rows.map(([name, of]) =>
+        `<tr><td>${esc(name)}</td><td>${esc(of(retry))}</td><td>${esc(of(nucleo))}</td></tr>`).join('')}</table>`;
+  }
 });
+
+const seconds = ms => `${(ms / 1000).toFixed(1)} s`;
+
+/**
+ * One side of the admission section: the state of every item of the batch, the clock, and how
+ * long threads slept and worked, summed as the states change. The line under the board is the
+ * side's own, since only one of the two has threads to show.
+ */
+function batchSide(items, target, status) {
+  const started = performance.now();
+  const cells = new Map(items.map(item => [item.number, {item, state: 'queued', refusals: 0}]));
+  let at = started;
+  const side = {
+    outcome: null, failure: null, noModelDoneMs: 0, asleepMs: 0, runningMs: 0,
+    count: state => [...cells.values()].filter(cell => cell.state === state).length,
+    set(number, state, refusals) {
+      const now = performance.now();
+      side.asleepMs += side.count('asleep') * (now - at);
+      side.runningMs += side.count('running') * (now - at);
+      at = now;
+      const cell = cells.get(number);
+      cell.state = state;
+      if (refusals !== undefined) cell.refusals = refusals;
+      if (state === 'done' && cell.item.tokens === 0) side.noModelDoneMs = now - started;
+    },
+    draw() {
+      const elapsed = side.outcome ? side.outcome.elapsedMs : performance.now() - started;
+      const refused = side.outcome ? side.outcome.refused : [...cells.values()].reduce((sum, cell) => sum + cell.refusals, 0);
+      target.innerHTML = `<p><b class="clock">${seconds(elapsed)}</b> ${badge(refused ? 'b-bad' : 'b-ok', `${refused} × 429`)} ${badge('b-ok', `${side.count('done')} of ${items.length} done`)}</p>
+        <div class="board">${[...cells.values()].map(({item, state, refusals}) =>
+          `<div class="cell ${state}${item.tokens >= 5000 ? ' large' : ''}" title="${item.tokens ? `${item.tokens} tokens` : 'needs no model'}">${item.tokens ? `${item.tokens / 1000}K` : 'DB'}${refusals ? `<sup>${refusals}</sup>` : ''}</div>`).join('')}</div>
+        <p>${status(side)}</p>${side.failure ? `<div class="callout bad">${esc(side.failure)}</div>` : ''}`;
+    },
+    end(l) {
+      if (l.type === 'workflow_complete') side.outcome = l.answer;
+      if (l.type === 'workflow_failed') side.failure = l.message;
+    },
+  };
+  return side;
+}
+
+function runRetry(workers, side) {
+  return stream('admission/retry', {workers}, l => {
+    if (l.type === 'item') side.set(l.number, l.state, l.refusals);
+    side.end(l);
+  });
+}
+
+function runAdmission(side) {
+  // the drill submits the batch in order, so the n-th job to appear is the n-th item
+  const numbers = new Map();
+  return stream('admission', {}, l => {
+    if (l.type === 'job' && l.job.tool === 'batch_item') {
+      if (!numbers.has(l.job.id)) numbers.set(l.job.id, numbers.size + 1);
+      const number = numbers.get(l.job.id);
+      if (l.kind === 'admission' && l.state === 'held') side.set(number, 'waiting');
+      if (l.kind === 'started') side.set(number, 'running');
+      if (l.kind === 'completed') side.set(number, 'done');
+    }
+    side.end(l);
+  });
+}
 
 // ---- 5. benchmark -------------------------------------------------------------------------
 

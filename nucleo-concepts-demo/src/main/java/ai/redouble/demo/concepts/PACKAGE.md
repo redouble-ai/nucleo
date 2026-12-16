@@ -68,13 +68,19 @@ learns it from the refusal and can correct the call. For each failed call the pa
 top of the stack trace, the exception's class and the two frames it came from, beside the
 text the model read and whether it was told it may fix the call.
 
-**Admission.** `LedgerDrill` submits a batch of `PostEntryTool` jobs at once. Each declares a
-connection of `LedgerConnections`, a pool of four, and a slot of `PostingRate`, five postings a
-second, and holds both for 700 ms; no model is called. Admission grants each posting both
-together or neither, so a posting waiting for the rate holds no connection. The page draws
-every posting as a cell, waiting, working or posted, with each limit's use and its waiters,
-and ends with how many waited, the longest wait and how many retried. The numbers are chosen
-so the two limits bind in turn; the classes' own documentation says why each is what it is.
+**Admission.** One batch of 45 pieces of work (`CallBatch`), thirty calls to a model and
+fifteen that need none, run twice side by side. The model is a fake one, `FakeModel`: it counts
+tokens against a limit per minute and refuses a call that does not fit with a 429, and each side
+has its own. On the left, `RetryRun`, with no part of the runtime: the work goes to an executor,
+and a refused call sleeps for the random exponential backoff that providers recommend and tries
+again, keeping its thread while it sleeps. On a pool of threads the sleepers soon hold all of
+them, and the work that needs no model waits behind them; on virtual threads, the form's other
+choice, it goes ahead, and many more calls are refused. On the right, `AdmissionDrill` submits
+every item as a `BatchItemTool` job that declares its tokens, so admission sends a call only
+when the model has room for it: none is refused, a waiting call holds nothing, and the work that
+needs no model runs at once. The page draws every piece of work as a cell with the tokens it
+costs, and ends with both sides' time, requests, refusals and the share of thread time spent
+asleep.
 
 **Benchmark.** The order agent raced on every model of every grade the deployment can call,
 judged blind by the strongest against a reference run, as
@@ -96,9 +102,11 @@ documents for the agent run and the benchmark.
 - `POST /artifacts/copy` - `{customerId, question}`: the orders passed on by copy
 - `POST /artifacts/handoff` - `{query}`: the orders passed on by handoff, every model turn carrying its request as sent
 - `POST /exceptions` - `{query}`: the shipment agent
-- `POST /admission` - `{entries}`: the ledger drill, at least one posting
+- `GET /admission/batch` - the batch both sides of the admission section run
+- `POST /admission` - the batch through admission
+- `POST /admission/retry` - `{workers}`: the batch retried on 429, on a pool of that many threads, or on virtual threads when `workers` is null; its lines are documented on `RetryRun`
 - `GET /benchmark/models` - the catalog ids of the models a race runs now
 - `POST /benchmark` - `{query, runs}`: the race, at least one run per model
 
-`NucleoConceptsApplicationTest` runs the page's door, the whole drill and a model section's
-refusal with no credential.
+`NucleoConceptsApplicationTest` runs the page's door, the whole admission drill and a model
+section's refusal with no credential; `RetryRunTest` runs the retrying side.

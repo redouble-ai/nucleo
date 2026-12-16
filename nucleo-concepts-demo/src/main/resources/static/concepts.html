@@ -71,15 +71,19 @@
 
 <section id="admission">
   <h2><span class="n">4</span> Admission</h2>
-  <p class="lead">Each posting needs a connection and a rate slot. 4 connections, 5 a second.</p>
+  <p class="lead">45 pieces of work, one model, 120K tokens a minute.</p>
   <details class="explain"><summary>What this shows</summary>
-    <p>Each posting needs a database connection and a slot of a rate limit, the way a model call needs a connection and the model's tokens per minute. Admission grants both at once or neither, so a posting that waits for the rate holds no connection. Watch the waiting cells: none of them holds a connection, nothing is retried, and the pool keeps working.</p>
+    <p>The same batch runs twice, each time against its own fake model, which counts tokens and answers 429 when a call does not fit. A cell is one piece of work with the tokens it costs; DB is work that needs no model. On the left, a refused call sleeps for a random time that grows with every refusal, and tries again. It keeps its thread while it sleeps, so soon every thread is asleep and the DB work behind them cannot start. On the right, each call reserves its tokens before it is sent: nothing is refused, a waiting call holds no thread, and the DB work runs at once. Virtual threads free the DB work on the left too, and then far more calls are refused.</p>
   </details>
   <form id="admission-form">
-    <label>Postings<input name="entries" type="number" min="1" value="40" required></label>
-    <button>Submit all</button>
+    <label>Retry runs on<select name="workers"><option value="8">8 threads</option><option value="">virtual threads</option></select></label>
+    <button>Run both</button>
   </form>
-  <div id="admission-out" class="result"></div>
+  <div class="columns">
+    <div><h3>Retry on 429</h3><div id="admission-retry" class="result"></div></div>
+    <div><h3>Admission</h3><div id="admission-nucleo" class="result"></div></div>
+  </div>
+  <div id="admission-score" class="result"></div>
 </section>
 
 <section id="benchmark">

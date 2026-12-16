@@ -31,7 +31,14 @@ pre.json mark.changed { background: rgba(220, 60, 60, .35); color: inherit; bord
 .cell.queued { opacity: .5; }
 .cell.waiting { background: rgba(230, 160, 30, .35); }
 .cell.running { background: rgba(60, 120, 230, .4); }
+.cell.asleep { background: rgba(220, 60, 60, .45); }
 .cell.done { background: rgba(40, 160, 80, .35); }
-.meters { display: grid; grid-template-columns: max-content 1fr max-content; gap: .3rem .75rem; align-items: center; }
-.meter { height: .7rem; border-radius: .35rem; background: rgba(128, 128, 128, .2); overflow: hidden; }
-.meter > span { display: block; height: 100%; background: rgba(60, 120, 230, .7); }
+.cell.large { grid-column: span 2; font-weight: 600; }
+.cell sup { font-size: .8em; line-height: 0; margin-left: .15rem; }
+.clock { font-size: 1.6rem; font-variant-numeric: tabular-nums; margin-right: .5rem; }
+.threads i { display: inline-block; width: 1.1rem; height: 1.1rem; margin-right: .2rem; vertical-align: -.2rem; border-radius: .2rem; background: rgba(128, 128, 128, .2); }
+.threads i.asleep { background: rgba(220, 60, 60, .75); }
+.threads i.running { background: rgba(60, 120, 230, .75); }
+table.score { margin-top: 1rem; font-size: 1.1rem; }
+table.score th, table.score td { padding: .4rem 1.5rem .4rem 0; text-align: left; font-variant-numeric: tabular-nums; }
+table.score td + td { font-weight: 600; }
