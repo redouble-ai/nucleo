@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- A module inherits the project's url and its scm as they stand here: without these
+     attributes Maven appends the module's name to each, and the links on Maven Central lead
+     to pages that do not exist -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         child.project.url.inherit.append.path="false">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>ai.redouble</groupId>
@@ -16,7 +20,7 @@
         the runtime's own build; nothing here inherits from the platform's build.
     </description>
 
-    <url>https://github.com/redouble-ai/nucleo</url>
+    <url>https://redouble.ai</url>
     <inceptionYear>2024</inceptionYear>
 
     <organization>
@@ -44,7 +48,9 @@
         </developer>
     </developers>
 
-    <scm>
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
         <connection>scm:git:https://github.com/redouble-ai/nucleo.git</connection>
         <developerConnection>scm:git:git@github.com:redouble-ai/nucleo.git</developerConnection>
         <url>https://github.com/redouble-ai/nucleo</url>

@@ -36,7 +36,7 @@ application adds `nucleo-spring-boot-starter`, a Quarkus application `nucleo-qua
         <dependency>
             <groupId>ai.redouble</groupId>
             <artifactId>nucleo-bom</artifactId>
-            <version>0.1</version>
+            <version>0.1.6</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -58,7 +58,7 @@ The same with Gradle:
 
 ```kotlin
 dependencies {
-    implementation(platform("ai.redouble:nucleo-bom:0.1"))
+    implementation(platform("ai.redouble:nucleo-bom:0.1.6"))
     implementation("ai.redouble:nucleo-core")
     implementation("ai.redouble:nucleo-provider-anthropic")
 }

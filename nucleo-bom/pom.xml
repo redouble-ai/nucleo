@@ -16,7 +16,7 @@
         and declares Nucleo artifacts and their libraries without versions. Nothing here is a
         transitive guess: each entry is imported directly by runtime code.
     </description>
-    <url>https://github.com/redouble-ai/nucleo</url>
+    <url>https://redouble.ai</url>
 
     <!-- What Maven Central requires of every published pom, repeated here because this pom
          inherits from nothing -->

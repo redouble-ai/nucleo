@@ -22,6 +22,9 @@ group `ai.redouble`; a published version is never changed in place.
 - **Every thinker can ask what time it is.** `get_current_time` is on every thinker's palette
   with the artifact tools, and no longer has to be declared; a thinker that should not have it
   takes it off with `toolRegistry.unregister(CurrentTimeTool.class)`.
+- **The links of every artifact on Maven Central lead somewhere.** Each module's source link
+  is this repository and its project link is `https://redouble.ai`; before, both ended in the
+  module's name, which is no page.
 
 ## 0.1.6 (2026-12-15)
 
