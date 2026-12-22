@@ -22,9 +22,18 @@ group `ai.redouble`; a published version is never changed in place.
 - **Every thinker can ask what time it is.** `get_current_time` is on every thinker's palette
   with the artifact tools, and no longer has to be declared; a thinker that should not have it
   takes it off with `toolRegistry.unregister(CurrentTimeTool.class)`.
+- **The demo has a concepts page**, on both of its hosts and on the models set up in its first
+  step: scope, artifacts, exceptions, admission and the benchmark, each running. Admission is
+  now a race: the same calls retried on a 429, and with their tokens reserved before they are
+  sent. `nucleo-concepts-demo` still serves the page alone, on port 8081.
 - **The links of every artifact on Maven Central lead somewhere.** Each module's source link
   is this repository and its project link is `https://redouble.ai`; before, both ended in the
   module's name, which is no page.
+- Security: the BOM pins `org.apache.httpcomponents.client5:httpclient5` 5.7 past a published
+  advisory (GHSA-72q8-9rgw-5g6j), with `httpcore5` and `httpcore5-h2` at 5.5.1, the version it
+  is built on. Nucleo's own calls go through the classic client, which the advisory does not
+  touch; an application that imports the BOM and uses the async client takes the fix with
+  this release.
 
 ## 0.1.6 (2026-12-15)
 
