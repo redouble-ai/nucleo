@@ -76,6 +76,14 @@ class CatalogLinkingTest {
     }
 
     @Test
+    void anEntrySaysWhetherItsModelTakesASystemMessageBetweenTheTurns_andAnEntryWithoutTheFieldTakesNone() {
+        JsonModelsBackend catalog = catalog("{ \"models\": [" + llm("takes", "fake-llm", ", \"supports_conversation_system_messages\": true") + ","
+                + llm("silent", "fake-llm", "") + "] }");
+        assertTrue(catalog.spec("takes").supportsConversationSystemMessages(), "the entry's supports_conversation_system_messages is the record's");
+        assertFalse(catalog.spec("silent").supportsConversationSystemMessages(), "an entry that does not state it is a model that takes none");
+    }
+
+    @Test
     void anEntryWhosePlatformHasNoProviderHereIsLeftOutWithItsPins() {
         JsonModelsBackend catalog = catalog("{ \"models\": [" + llm("kept", "fake-llm", "") + ","
                 + llm("stranded", "gone-llm", ", \"platform\": \"elsewhere\"")

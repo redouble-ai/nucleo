@@ -17,3 +17,5 @@ the parent
 | `AnthropicThinkingBlockEncoder` / `AnthropicRedactedThinkingBlockEncoder` | Replay thinking verbatim (signature / opaque payload round-trip). |
 
 Each native encoder subclasses its logical base (`AnthropicImageBlockEncoder extends ImageBlockEncoder`) and builds `ContentBlockParam` directly without the text wrapper.
+
+A `ToolDefinitionBlock` is encoded to nothing inline: `AnthropicSDKClient.buildMessageCreateParams` sends the definitions in the `tools` parameter. For a model whose entry says `supports_conversation_system_messages`, a definition that stands in a turn is sent with `defer_loading`, after the definitions of the objective, and a `role: system` message directly after that turn carries one `tool_addition` naming it; the request then names the beta `AnthropicSDKClient.TOOL_ADDITION_BETA`, and so does the token count. The same name defined twice in such a conversation is refused with `UncorrectableRuntimeLLMException`. For every other model all definitions go into `tools` as they stand.

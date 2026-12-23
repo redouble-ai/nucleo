@@ -141,7 +141,12 @@ way before its one level. Whatever changed a message the model has read, that re
 level, ends with `ConversationContext.dropThinking`: every turn of the model is replaced by
 `IncomingMessage.withoutThinking`, because a thinking block is valid only after the content
 it was produced after. A level that returned every message as the instance it was given
-changed nothing, and the thinking stays. Every summary prompt carries
+changed nothing, and the thinking stays. A prompt that shows a summary model a turn of the
+model renders it through `LLMContextCompactor.withReasoning`: the turn's
+`IncomingMessage.thinkingText` under `LLMContextCompactor.REASONING_HEADER`, read from the
+turn itself, or from the turn of the same message id in the copy the compactor was given
+(`LLMContextCompactor.setUncompacted`, which `ContextWindowManager` and the forced
+compaction both set) when an earlier step already dropped it. Every summary prompt carries
 `LLMContextCompactor.KEEP_REFERENCES`: keep the reference of each artifact the summary
 relies on. After each level
 `ContextWindowManager` calls `ConversationContext.releaseUnnamedArtifacts`, which rebuilds

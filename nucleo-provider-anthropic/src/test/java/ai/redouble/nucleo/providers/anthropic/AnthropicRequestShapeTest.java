@@ -364,6 +364,75 @@ public class AnthropicRequestShapeTest {
         assertEquals(List.of(), breakpointTurns(none));
     }
 
+    private static final String LATE_TOOL = "LATE-MARKER-shelf_tool";
+
+    /** An entry like the shipped ones that says whether its model takes a system message between the turns. */
+    private static ModelSpec entryThatTakesConversationSystemMessages(boolean takes) {
+        StandardModelSpec spec = (StandardModelSpec)entryWithCacheBreakpoints(4);
+        spec.setId("claude-test-system-messages-" + takes);
+        spec.setSupportsConversationSystemMessages(takes);
+        return spec;
+    }
+
+    /** The request of the call after a tool is declared in a conversation that was already sent once. */
+    private MessageCreateParams buildAfterALateTool(ModelSpec model, String lateToolName) {
+        ConversationContext conversation = TestModels.conversation(model);
+        conversation.setDepth(Depth.IMMEDIATE);
+        conversation.setOutputDeclaration(OutputDeclaration.of(TEST_DEFAULT));
+        conversation.putMainObjective("task", OBJECTIVE);
+        conversation.addTool(new ai.redouble.nucleo.harness.conversation.ContentBlocks.ToolDefinitionBlock(
+                TOOL_NAME, "finds things", "{\"type\":\"object\",\"properties\":{},\"required\":[]}"));
+        conversation.getMessages().add(message("user", USER_TURN));
+        BuilderOnlyClient client = new BuilderOnlyClient();
+        client.setModel(model);
+        MessageCreateParams first = client.buildMessageCreateParams(conversation, LlmTestDoors.prepare(client, conversation));
+        assertEquals(1, first.tools().orElseThrow().size(), "the first call carries the one tool declared before it");
+        conversation.getMessages().add(message("assistant", ASSISTANT_TURN));
+        conversation.addTool(new ai.redouble.nucleo.harness.conversation.ContentBlocks.ToolDefinitionBlock(
+                lateToolName, "finds shelves", "{\"type\":\"object\",\"properties\":{},\"required\":[]}"));
+        conversation.getMessages().add(message("user", INJECTED_TURN));
+        MessageCreateParams second = client.buildMessageCreateParams(conversation, LlmTestDoors.prepare(client, conversation));
+        assertEquals(first.tools().orElseThrow().getFirst(), second.tools().orElseThrow().getFirst(), "the tool the first call carried is sent as it was");
+        assertEquals(first.system(), second.system(), "and so is the system content");
+        return second;
+    }
+
+    @Test
+    void aToolDeclaredAfterTheFirstCallIsAddedInsideTheConversation_forAModelThatTakesASystemMessageThere() {
+        MessageCreateParams params = buildAfterALateTool(entryThatTakesConversationSystemMessages(true), LATE_TOOL);
+        List<ToolUnion> tools = params.tools().orElseThrow();
+        assertEquals(2, tools.size(), "the tools parameter holds the declared tool and the added one");
+        assertTrue(tools.get(0).asTool().deferLoading().isEmpty(), "the tool the model was offered from the start is offered as before");
+        assertEquals(LATE_TOOL, tools.get(1).asTool().name());
+        assertEquals(Optional.of(true), tools.get(1).asTool().deferLoading(), "the added tool stands withheld, outside what the model's thinking is checked against");
+        List<MessageParam> turns = params.messages();
+        int announced = indexOfTurnContaining(turns, INJECTED_TURN);
+        assertEquals(turns.size() - 2, announced, "the turn the tool was declared in is followed by one message");
+        MessageParam addition = turns.getLast();
+        assertEquals(MessageParam.Role.SYSTEM, addition.role(), "a system message");
+        String content = addition._content().toString();
+        assertTrue(content.contains("tool_addition") && content.contains("tool_reference") && content.contains(LATE_TOOL), "that offers the tool by its name: " + content);
+        assertEquals(List.of(AnthropicSDKClient.TOOL_ADDITION_BETA), params._additionalHeaders().values("anthropic-beta"), "and the request names the beta a tool addition needs");
+    }
+
+    @Test
+    void aToolDeclaredAfterTheFirstCallGoesIntoTheToolsParameter_forAModelThatTakesNoSystemMessageThere() {
+        MessageCreateParams params = buildAfterALateTool(entryThatTakesConversationSystemMessages(false), LATE_TOOL);
+        List<ToolUnion> tools = params.tools().orElseThrow();
+        assertEquals(List.of(TOOL_NAME, LATE_TOOL), tools.stream().map(tool -> tool.asTool().name()).toList());
+        assertTrue(tools.stream().allMatch(tool -> tool.asTool().deferLoading().isEmpty()), "no tool is withheld");
+        assertTrue(params.messages().stream().noneMatch(turn -> turn.role().equals(MessageParam.Role.SYSTEM)), "no system message stands between the turns");
+        assertTrue(params._additionalHeaders().values("anthropic-beta").isEmpty(), "and no beta is named");
+    }
+
+    @Test
+    void aRequestWithNoLateToolNamesNoBeta_whateverTheModelTakes() {
+        MessageCreateParams params = build(entryThatTakesConversationSystemMessages(true), true, conversation -> {});
+        assertTrue(params.tools().orElseThrow().stream().allMatch(tool -> tool.asTool().deferLoading().isEmpty()));
+        assertTrue(params.messages().stream().noneMatch(turn -> turn.role().equals(MessageParam.Role.SYSTEM)));
+        assertTrue(params._additionalHeaders().values("anthropic-beta").isEmpty());
+    }
+
     private MessageCreateParams build(ModelSpec model, boolean cacheObjective, java.util.function.Consumer<ConversationContext> extraTurns) {
         ConversationContext conversation = TestModels.conversation(model);
         conversation.setDepth(Depth.IMMEDIATE);

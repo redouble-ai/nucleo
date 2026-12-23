@@ -77,6 +77,11 @@ limits, and the same identity. An entry from the Anthropic library's shipped cat
   [price rule of your own](#a-price-rule-of-your-own) reads it.
 - `supports_vision` and `supports_documents` say whether the model reads pictures and whole
   files such as PDFs.
+- `supports_conversation_system_messages` says whether the model's API takes a system
+  message between the turns of a conversation (`ModelSpec.supportsConversationSystemMessages`).
+  An entry without it is a model that takes none. The Anthropic clients read it: for a model
+  that says so, a tool declared after the first call is added inside the conversation, as
+  the [Conversations](../conversation/PACKAGE.md) page describes.
 - `cache_breakpoints` is how many prompt-cache breakpoints one request to the model may
   carry. An entry without it is a model that takes none: it caches by itself or not at all.
   What a client does with them is on the

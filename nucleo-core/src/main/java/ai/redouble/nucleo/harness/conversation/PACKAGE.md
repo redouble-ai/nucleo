@@ -122,7 +122,12 @@ record shows the tool appearing when it appeared.
 
 How a definition reaches the model depends on the provider. Anthropic and OpenAI have a
 tools parameter of their own, and their clients send every definition there; the model
-answers with a `ToolUseBlock` under an id the provider assigns. The Bedrock Converse client
+answers with a `ToolUseBlock` under an id the provider assigns. For a Claude model whose
+catalog entry says `supports_conversation_system_messages`, the Anthropic clients send a
+tool declared later as a tool addition: a system message directly after the turn the tool
+was declared in, which offers a definition that stands withheld in the tools parameter. The
+tools the model was offered before are sent as they were, which the Claude models that check
+their thinking against the tools require. The Bedrock Converse client
 writes the definitions into the text instead, the model writes its tool calls into its
 answer, and Nucleo gives each call an id so its result can be matched to it. When the
 thinker runs those calls it records each on the assistant turn as a `ToolUseBlock` under

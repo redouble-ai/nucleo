@@ -91,9 +91,21 @@ everything it contains, and the model reads it whole with `read_artifacts`.
   `ThinkingBlock` and `RedactedThinkingBlock` from the turns it keeps
   (`ConversationContext.dropThinking`), a turn marked
   `setCompactable(false)` and the newest turn included: what such a turn says and the tools
-  it called stay word for word. The model continues from the summaries and from what its
-  turns say, and the thinking it returns afterwards is kept as before. A compaction that
-  changed nothing keeps the thinking.
+  it called stay word for word. The thinking it returns afterwards is kept as before. A
+  compaction that changed nothing keeps the thinking.
+- **What the model reasoned is carried into the summaries.** A summary that replaces a turn
+  is shown the readable text of that turn's thinking and asked to keep what it concluded and
+  ruled out (`LLMContextCompactor.KEEP_REASONING`); a turn whose thinking an earlier step of
+  the compaction dropped is read from the copy taken before the compaction began. The
+  conversation's own model, when it writes the summary of the whole history, is asked for
+  what was concluded and ruled out with the evidence, and for the step planned next
+  (`LLMContextCompactor.KEEP_REASONING_OF_YOUR_OWN`). Redacted thinking has no readable text
+  and is carried nowhere.
+- **A turn that is kept keeps none of its thinking, as blocks or as text.** Claude Sonnet 5.6
+  refuses, with the category `reasoning_extraction`, a request that carries the text of the
+  model's own thinking as text of a turn, and a request that asks the model to state its
+  reasoning. So the text is never written back into the conversation, and the request to the
+  conversation's own model names neither thinking nor reasoning.
 - **A conversation marked `setCompactable(false)`** on its `ConversationContext` is never
   compacted, at any level and on any path. When such a conversation does not fit the model,
   the call fails with `NonCompactableContextException`, which says that compaction was not

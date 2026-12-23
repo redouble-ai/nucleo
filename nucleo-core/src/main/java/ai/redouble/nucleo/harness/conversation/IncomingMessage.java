@@ -105,6 +105,26 @@ public class IncomingMessage<T> implements Message, Serializable {
     }
 
     /**
+     * The readable text of this turn's thinking: the text of each {@link ThinkingBlock} that
+     * has any, in the turn's order, one to a line. A {@link RedactedThinkingBlock} has no
+     * readable text and adds nothing.
+     *
+     * @return the text, or null when this turn holds no thinking that can be read
+     */
+    public String thinkingText() {
+        if (contentBlocks == null) {
+            return null;
+        }
+        StringBuilder text = new StringBuilder();
+        for (ContentBlock block : contentBlocks) {
+            if (block instanceof ThinkingBlock thinking && !thinking.text().isEmpty()) {
+                text.append(text.isEmpty() ? "" : "\n").append(thinking.text());
+            }
+        }
+        return text.isEmpty() ? null : text.toString();
+    }
+
+    /**
      * This turn without the model's thinking: a new message that holds every other block and
      * everything else this one holds, or this message itself when it holds no thinking. A
      * thinking block is valid only after the content the model produced it after, so whatever

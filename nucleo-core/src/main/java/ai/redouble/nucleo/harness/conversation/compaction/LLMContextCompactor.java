@@ -64,13 +64,32 @@ public class LLMContextCompactor implements ContextCompactor {
             + "The artifacts themselves are kept apart from this text and stay available by their references: "
             + "keep, exactly as written, the reference of every artifact the summary relies on. Leave out the references it does not rely on.";
     /**
+     * What the conversation's own model is told about its thinking when it writes the summary
+     * of the whole history. The turns the summary replaces go with their thinking, and the
+     * model that wrote that thinking is the only reader of all of it, so the summary is where
+     * that reasoning continues to exist. The words ask for
+     * conclusions and their evidence and name neither thinking nor reasoning, and that is
+     * deliberate: Claude Sonnet 5.6 refuses a request, with the category
+     * {@code reasoning_extraction}, that asks the model to state its reasoning.
+     */
+    static final String KEEP_REASONING_OF_YOUR_OWN = "Include what was concluded and the evidence for it, what was ruled out and the evidence against it, "
+            + "and the step that was planned next.";
+    /**
+     * What a summary model is told about the assistant's reasoning, where a prompt shows it
+     * ({@link #withReasoning}).
+     */
+    static final String KEEP_REASONING = "Where the assistant's reasoning is shown, keep what it concluded and why, and what it ruled out: "
+            + "that reasoning is not kept anywhere else.";
+    /** What precedes the reasoning of a turn of the model in the text a summary model reads ({@link #withReasoning}). */
+    static final String REASONING_HEADER = "[The assistant's reasoning in this turn]: ";
+    /**
      * What the conversation's own model is asked when it writes the summary of the whole
      * history: added to the turn about to be sent, after everything the conversation holds.
      */
     static final String OWN_MODEL_SUMMARY_REQUEST = "Set the task aside for this one reply. This conversation has grown too long to continue as it is: "
             + "everything before your latest turn is about to be replaced by the summary you write now, and the work then continues from that summary. "
             + "Write it: how the work progressed, what was found, what was decided and what remains to be done, in enough detail to continue without the history. "
-            + "Your latest turn and the results that answered it are kept apart from this summary, so leave them out. " + KEEP_REFERENCES
+            + "Your latest turn and the results that answered it are kept apart from this summary, so leave them out. " + KEEP_REASONING_OF_YOUR_OWN + " " + KEEP_REFERENCES
             + " Call no tool. Reply with the summary as plain text and nothing else.";
     private final Grade compactionGrade;
     private final Identifiable parent;
@@ -528,20 +547,69 @@ public class LLMContextCompactor implements ContextCompactor {
     }
 
     /**
+     * What a summary model reads of one message: the text a model reads ({@link ModelText}),
+     * and after it, for a turn of the model that thought, the readable text of its thinking
+     * under {@link #REASONING_HEADER}. A model never reads its thinking as text of a turn, so
+     * {@link ModelText} leaves it out, and a summary that replaces the turn is where that
+     * reasoning continues. A turn whose thinking an earlier step of the compaction already
+     * dropped is read from the copy taken before the compaction began, where the turn of the
+     * same message id still holds it. Redacted thinking has no readable text and adds nothing.
+     *
+     * @param message     the message as the conversation holds it now
+     * @param uncompacted the conversation as it stood before the compaction began, or null
+     *                    when the compactor was given none ({@link #setUncompacted})
+     */
+    static String withReasoning(Message message, ConversationContext uncompacted) {
+        String text = ModelText.render(message);
+        String reasoning = reasoningOf(message, uncompacted);
+        if (reasoning == null) {
+            return text;
+        }
+        return (text.isEmpty() ? "" : text + "\n\n") + REASONING_HEADER + reasoning;
+    }
+
+    private static String reasoningOf(Message message, ConversationContext uncompacted) {
+        if (!(message instanceof IncomingMessage<?> incoming)) {
+            return null;
+        }
+        String own = incoming.thinkingText();
+        if (own != null || uncompacted == null || incoming.getMessageId() == null) {
+            return own;
+        }
+        for (Message before : uncompacted.getMessages()) {
+            if (before instanceof IncomingMessage<?> whole && incoming.getMessageId().equals(whole.getMessageId())) {
+                return whole.thinkingText();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Gives this compactor the conversation as it stood before the compaction began, a copy
+     * it keeps and never rewrites ({@link ConversationContext#copy}). A summary prompt reads
+     * from it the reasoning of a turn whose thinking an earlier step dropped
+     * ({@link #withReasoning}).
+     */
+    public void setUncompacted(ConversationContext uncompacted) {
+        this.uncompacted = uncompacted;
+    }
+
+    /**
      * Builds the prompt for the one summary of the whole compactable history, each message as the
-     * model read it ({@link ModelText}), the longest clipped. Package-private so tests can pin the
-     * prompt contract without an LLM.
+     * model read it with the assistant's reasoning ({@link #withReasoning}), the longest clipped.
+     * Package-private so tests can pin the prompt contract without an LLM.
      */
     String buildAggressiveSummaryPrompt(List<Message> messages) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("Create a comprehensive summary of this conversation history.\n");
         prompt.append("Capture the key progression, important findings, and decisions made.\n");
+        prompt.append(KEEP_REASONING).append("\n");
         prompt.append(KEEP_REFERENCES).append("\n\n");
         prompt.append("Conversation:\n");
         prompt.repeat("=", 50).append("\n");
         for (Message msg : messages) {
             prompt.append("[").append(msg.getRole()).append("]: ");
-            String content = ModelText.render(msg);
+            String content = withReasoning(msg, uncompacted);
             if (content.length() > 500) {
                 content = content.substring(0, 500) + "...";
             }
@@ -560,9 +628,10 @@ public class LLMContextCompactor implements ContextCompactor {
     String buildRecentExchangePrompt(Exchange anchor) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("Summarize this latest exchange concisely, preserving key findings.\n");
+        prompt.append(KEEP_REASONING).append("\n");
         prompt.append(KEEP_REFERENCES).append("\n\n");
         for (Message msg : anchor.all()) {
-            prompt.append("[").append(msg.getRole()).append("]: ").append(ModelText.render(msg)).append("\n\n");
+            prompt.append("[").append(msg.getRole()).append("]: ").append(withReasoning(msg, uncompacted)).append("\n\n");
         }
         prompt.append("Provide a brief summary:");
         return prompt.toString();
@@ -585,6 +654,7 @@ public class LLMContextCompactor implements ContextCompactor {
     CompactionJob newJob(CompactionTask task, List<Message> contextWindow, List<Message> messages) {
         CompactionJob job = new CompactionJob(this.parent, task, contextWindow, messages, compactionGrade);
         job.setDeclaredWindow(declaredWindow);
+        job.setUncompacted(uncompacted);
         return job;
     }
 

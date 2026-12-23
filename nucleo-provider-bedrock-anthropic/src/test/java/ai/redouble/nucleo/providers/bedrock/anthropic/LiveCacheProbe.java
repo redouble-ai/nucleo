@@ -114,6 +114,7 @@ public final class LiveCacheProbe {
         run("growing conversation with thinking", this::growingWithThinking);
         run("tool loop the model drives, with thinking", this::modelDrivenToolLoop);
         run("message rewritten after the model thought", this::rewrittenAfterThinking);
+        run("tool added after the model thought", this::toolAddedAfterThinking);
     }
 
     private interface Scenario {
@@ -121,6 +122,11 @@ public final class LiveCacheProbe {
     }
 
     private void run(String name, Scenario scenario) {
+        // -Dprobe.only=<words of a scenario's name> runs the scenarios whose name holds them and no other
+        String only = System.getProperty("probe.only");
+        if (only != null && !name.contains(only)) {
+            return;
+        }
         log.info("[CacheProbe] {} === {}", spec.getId(), name);
         try {
             scenario.run();
@@ -518,6 +524,59 @@ public final class LiveCacheProbe {
         conversation.dropThinking();
         Call after = sendForTheReply(conversation);
         check("with the thinking dropped the call after the rewritten result is answered", !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>, after);
+    }
+
+    /**
+     * A tool declared after the model thought. A model that checks its thinking refuses the
+     * call when the tools it is sent differ from those its thinking was produced under, so an
+     * entry that says the model takes a system message between the turns is sent the tool
+     * withheld and offered by a tool addition; the model then calls it as any other.
+     */
+    private void toolAddedAfterThinking() throws Exception {
+        ConversationContext conversation = conversation(true, Depth.THOROUGH, 3000);
+        conversation.addTool(new ToolDefinitionBlock(TOOL, "Looks a value up by key", "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}"));
+        OutgoingMessage<String> ask = turn("the question", 400);
+        ask.addText("Work out the number of letters in the word library, then call the tool " + TOOL + " with the key k followed by that number. Do not answer in text.");
+        conversation.getMessages().add(ask);
+        sendForTheReply(conversation);
+        String first = toolUseOf(conversation);
+        boolean thought = conversation.getMessages().getLast() instanceof IncomingMessage<?> reply
+                && reply.getContentBlocks().stream().anyMatch(block -> block instanceof ThinkingBlock || block instanceof RedactedThinkingBlock);
+        if (refused || first == null) {
+            check("the model called the tool", false, "refused=" + refused);
+            return;
+        }
+        check("the model thought before the tool is added", thought, "without thinking there the scenario shows nothing");
+        String added = "shelf_lookup";
+        conversation.addTool(new ToolDefinitionBlock(added, "Finds the shelf a book stands on", "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}},\"required\":[\"title\"]}"));
+        OutgoingMessage<String> results = client.createOutgoingMessage(StringResponseHandler.instance);
+        results.setRole("user");
+        results.setTimestamp(Instant.now());
+        results.addToolResult(first, "{\"value\":\"" + filler("result", 200) + "\"}", false);
+        results.addText("Now call the tool " + added + " with the title atlas. Do not answer in text.");
+        conversation.getMessages().add(results);
+        Call after = sendForTheReply(conversation);
+        String called = null;
+        if (conversation.getMessages().getLast() instanceof IncomingMessage<?> reply && reply.getContentBlocks() != null) {
+            for (ContentBlock block : reply.getContentBlocks()) {
+                if (block instanceof ToolUseBlock use) {
+                    called = use.toolName();
+                }
+            }
+        }
+        check("the call after a tool is added is answered, the model's thinking sent back", !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>, after);
+        check("the model calls the added tool", added.equals(called), "called " + called + ", the entry's supports_conversation_system_messages is " + spec.supportsConversationSystemMessages());
+        // one more call: the added tool stays offered, and what was sent stays as it was
+        OutgoingMessage<String> more = client.createOutgoingMessage(StringResponseHandler.instance);
+        more.setRole("user");
+        more.setTimestamp(Instant.now());
+        if (called != null) {
+            more.addToolResult(toolUseOf(conversation), "{\"shelf\":\"C4\"}", false);
+        }
+        more.addText("Please name the shelf in one short sentence.");
+        conversation.getMessages().add(more);
+        Call last = sendForTheReply(conversation);
+        check("and the call after that is answered", !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>, last);
     }
 
     /** The id of the tool call in the model's latest reply, or null when it made none. */

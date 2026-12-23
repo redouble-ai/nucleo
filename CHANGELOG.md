@@ -11,7 +11,24 @@ group `ai.redouble`; a published version is never changed in place.
   since the model produced it, and a compaction changes that content. A compaction that
   changes a conversation now drops the model's thinking from every turn it keeps, at every
   level and for every provider; what the turns say and the tools they called stay as they
-  were. `ConversationContext.dropThinking()` is the new method that does it.
+  were. `ConversationContext.dropThinking()` is the new method that does it. What the model
+  reasoned is carried into the summaries: every summary that replaces a turn is now shown
+  the text of that turn's thinking (the new `IncomingMessage.thinkingText()`) and asked to
+  keep what it concluded, and the conversation's own model is asked for the conclusions and
+  their evidence when it writes the summary of the whole history. A turn that is kept keeps
+  none of its thinking as text: Claude Sonnet 5.6 refuses, with `reasoning_extraction`, a
+  request that carries it. `LLMContextCompactor.setUncompacted(ConversationContext)` is new.
+- **A catalog entry now says whether its model takes a system message between the turns of
+  a conversation**, with `supports_conversation_system_messages`
+  (`ModelSpec.supportsConversationSystemMessages()`). For a model that says so, the two
+  Anthropic providers now add a tool declared after the first call inside the conversation:
+  the definition stands withheld in the `tools` parameter and a system message after the
+  turn of its declaration offers it, so the tools sent before stay as they were. Claude
+  Sonnet 5.6, Opus 5.6 and Fable 5.2 refuse a call whose `tools` differ from those their
+  thinking was produced under, and an entry with the field is no longer refused there. An
+  entry without the field is sent the tool as before. Breaking: a class that implements
+  `ModelSpec` itself, instead of extending `AbstractModelSpec`, has the new method to
+  implement.
 
 ## 0.1.7 (2026-12-22)
 

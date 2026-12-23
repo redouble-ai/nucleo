@@ -159,8 +159,43 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
     /** The schema keys the SDK's InputSchema builder models as typed slots; every other key travels as an additional property. */
     private static final Set<String> SDK_TYPED_SCHEMA_KEYS = Set.of("type", "properties", "required");
 
+    /**
+     * The beta a request names when it adds a tool inside the conversation: the one every
+     * platform that has tool additions accepts, in which the tool stands in {@code tools}
+     * withheld and a system message offers it by name.
+     */
+    static final String TOOL_ADDITION_BETA = "mid-conversation-tool-changes-2026-07-01";
+
+    /**
+     * The tools a turn adds to a conversation whose model takes a system message between the
+     * turns ({@link ModelSpec#supportsConversationSystemMessages}): the definitions the turn
+     * carries, which {@link ConversationContext} wrote into it when the tool was declared
+     * after the first call. Empty for a model that takes none, whose added tools go into
+     * {@code tools} as they always did.
+     */
+    private List<ToolDefinitionBlock> toolsAddedIn(ProcessedMessageData turn) {
+        if (!getModel().supportsConversationSystemMessages()) {
+            return List.of();
+        }
+        return turn.contentBlocks().stream().filter(ToolDefinitionBlock.class::isInstance).map(ToolDefinitionBlock.class::cast).toList();
+    }
+
+    /**
+     * The system message that offers the given tools from its place in the conversation on:
+     * one {@code tool_addition} for each, naming the tool that stands withheld in
+     * {@code tools}. The tools the model's earlier thinking was produced under stay as they
+     * were, which a model that checks its thinking requires.
+     */
+    private static MessageParam toolAdditions(List<ToolDefinitionBlock> added) {
+        List<Map<String, Object>> content = new ArrayList<>();
+        for (ToolDefinitionBlock tool : added) {
+            content.add(Map.of("type", "tool_addition", "tool", Map.of("type", "tool_reference", "name", tool.name())));
+        }
+        return MessageParam.builder().role(MessageParam.Role.SYSTEM).content(JsonValue.from(content)).build();
+    }
+
     @SuppressWarnings("unchecked")
-    private List<ToolUnion> convertToAnthropicTools(List<ToolDefinitionBlock> toolDefs) {
+    private List<ToolUnion> convertToAnthropicTools(List<ToolDefinitionBlock> toolDefs, boolean withheld) {
         return toolDefs.stream().map(def -> {
             try {
                 Map<String, Object> schema = NucleoJsonSerializer.parse(def.schemaJson(), Map.class);
@@ -178,9 +213,12 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
                     }
                 }
                 Tool.InputSchema inputSchema = inputSchemaBuilder.build();
-                Tool tool = Tool.builder().name(def.name()).description(def.description()).inputSchema(inputSchema)
-                        .build();
-                return ToolUnion.ofTool(tool);
+                Tool.Builder tool = Tool.builder().name(def.name()).description(def.description()).inputSchema(inputSchema);
+                if (withheld) {
+                    // outside what the model is offered, and outside what its thinking is checked against, until a tool addition names it
+                    tool.deferLoading(true);
+                }
+                return ToolUnion.ofTool(tool.build());
             }
             catch (Exception e) {
                 // Our own tool definition, so a failure here is a defect in this process rather
@@ -277,11 +315,28 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
 
         // Every definition the request carries - palette and mid-conversation announcements -
         // goes through the native tools parameter; this client's own encoder suppresses the
-        // inline form, so the two halves of that decision live in one class
-        List<ToolDefinitionBlock> toolDefs = prepared.allToolDefinitions();
-        if (!toolDefs.isEmpty()) {
-            List<ToolUnion> tools = convertToAnthropicTools(toolDefs);
+        // inline form, so the two halves of that decision live in one class. For a model that
+        // takes a system message between the turns, a tool announced in a turn stands in the
+        // parameter withheld, after the palette, and a tool addition after that turn offers it:
+        // the palette the model's thinking was produced under is sent as it was.
+        List<ProcessedMessageData> turns = prepared.turns();
+        Map<String, ToolDefinitionBlock> added = new LinkedHashMap<>();
+        for (ProcessedMessageData turn : turns) {
+            for (ToolDefinitionBlock tool : toolsAddedIn(turn)) {
+                if (added.put(tool.name(), tool) != null || prepared.toolDefinitions().stream().anyMatch(declared -> declared.name().equals(tool.name()))) {
+                    throw new UncorrectableRuntimeLLMException("The conversation defines the tool '" + tool.name() + "' twice: a model that is sent"
+                            + " tool additions keeps the definition a tool was first sent with");
+                }
+            }
+        }
+        List<ToolDefinitionBlock> toolDefs = getModel().supportsConversationSystemMessages() ? prepared.toolDefinitions() : prepared.allToolDefinitions();
+        if (!toolDefs.isEmpty() || !added.isEmpty()) {
+            List<ToolUnion> tools = new ArrayList<>(convertToAnthropicTools(toolDefs, false));
+            tools.addAll(convertToAnthropicTools(List.copyOf(added.values()), true));
             paramsBuilder.tools(tools);
+        }
+        if (!added.isEmpty()) {
+            paramsBuilder.putAdditionalHeader("anthropic-beta", TOOL_ADDITION_BETA);
         }
 
         // The system parameter: admitted skills first (top of the system context for cache
@@ -308,7 +363,6 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
         // Render each turn, then put the cache breakpoints where cacheBreakpointTurns says:
         // on the LAST block of a chosen turn that can carry one, so the stored prefix holds
         // the whole turn and a turn of tool results can end it
-        List<ProcessedMessageData> turns = prepared.turns();
         List<List<ContentBlockParam>> rendered = new ArrayList<>();
         List<Boolean> carriers = new ArrayList<>();
         for (ProcessedMessageData msg : turns) {
@@ -343,6 +397,11 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
             case USER -> paramsBuilder.addUserMessageOfBlockParams(blocks);
             case ASSISTANT -> paramsBuilder.addAssistantMessageOfBlockParams(blocks);
             }
+            // a system message stands directly after the user turn it belongs to, where the API takes one
+            List<ToolDefinitionBlock> addedHere = toolsAddedIn(msg);
+            if (!addedHere.isEmpty()) {
+                paramsBuilder.addMessage(toolAdditions(addedHere));
+            }
         }
 
         if (!systemBlocks.isEmpty()) {
@@ -370,7 +429,9 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
             MessageCreateParams createParams = buildMessageCreateParams(request.getContext(), prepared);
             MessageCountTokensParams.Builder countBuilder = MessageCountTokensParams.builder()
                 .model(this.anthropicModel)
-                .messages(createParams.messages());
+                .messages(createParams.messages())
+                // the beta a request with a tool addition names is named to the counter too
+                .additionalHeaders(createParams._additionalHeaders());
             // Both system forms must reach the counter. The request builder emits system as
             // a block list, and system carries the skills and the main objective - the
             // largest stable chunk of the request - so a count that misses it cannot be

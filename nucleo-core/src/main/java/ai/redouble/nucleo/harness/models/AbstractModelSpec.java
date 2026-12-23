@@ -33,6 +33,7 @@ public abstract class AbstractModelSpec implements ModelSpec {
     private int maxOutputTokens;
     private boolean supportsVision;
     private boolean supportsDocuments;
+    private boolean supportsConversationSystemMessages;
     private List<String> inputModalities;
     private List<String> outputModalities;
     private ThinkingMode thinkingMode = ThinkingMode.NONE;
@@ -120,6 +121,11 @@ public abstract class AbstractModelSpec implements ModelSpec {
     public boolean supportsDocuments() {return supportsDocuments;}
 
     public void setSupportsDocuments(boolean supportsDocuments) {this.supportsDocuments = supportsDocuments;}
+
+    @Override
+    public boolean supportsConversationSystemMessages() {return supportsConversationSystemMessages;}
+
+    public void setSupportsConversationSystemMessages(boolean supportsConversationSystemMessages) {this.supportsConversationSystemMessages = supportsConversationSystemMessages;}
 
     @Override
     public List<String> getInputModalities() {return inputModalities;}

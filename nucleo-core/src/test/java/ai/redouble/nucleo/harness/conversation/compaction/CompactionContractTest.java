@@ -32,7 +32,8 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>Non-compactable messages survive every level verbatim, as the same instances.</li>
  *   <li>A compaction that changes the conversation drops the model's thinking from every turn it
  *       keeps, the anchor's included, and leaves the rest of each turn as it was; a compaction
- *       that changes nothing keeps the thinking.</li>
+ *       that changes nothing keeps the thinking. The text of dropped thinking is not written
+ *       back into the conversation; a copy taken before still reads it.</li>
  *   <li>Every level leaves no tool call without its result and no result without its call, and an
  *       orphan on either side is refused by its id.</li>
  *   <li>Failure discipline follows the level: below MAXIMUM a failed summary keeps the original
@@ -246,6 +247,25 @@ public class CompactionContractTest {
         context.getMessages().add(results(true, "D"));
         assertSame(later, context.getMessages().get(7), "a turn the model returns after the compaction is kept as it came");
         assertTrue(holdsThinking(context.getMessages().get(7)), "with its thinking, which followed the compacted conversation");
+    }
+
+    @Test
+    void theTextOfDroppedThinkingIsNotWrittenBackIntoTheConversation_andTheCopyTakenBeforeStillReadsIt() {
+        ConversationContext context = TestModels.conversation(TestModels.small());
+        context.getMessages().add(user("USER-QUESTION", false));
+        context.getMessages().add(assistantThinking("looking", "A"));
+        context.getMessages().add(results(true, "A"));
+        IncomingMessage<String> redacted = new IncomingMessage<>(StringResponseHandler.instance);
+        redacted.setContentBlocks(List.of(new RedactedThinkingBlock("redacted"), new TextBlock("ANSWER")));
+        context.getMessages().add(redacted);
+        ConversationContext uncompacted = context.copy();
+        List<Integer> blocksBefore = context.getMessages().stream().filter(OutgoingMessage.class::isInstance).map(message -> ((OutgoingMessage<?>)message).getContentBlocks().size()).toList();
+        context.dropThinking();
+        assertEquals(blocksBefore, context.getMessages().stream().filter(OutgoingMessage.class::isInstance).map(message -> ((OutgoingMessage<?>)message).getContentBlocks().size()).toList(),
+                "no turn gains a block: a model that is handed the text of its own thinking may refuse the request");
+        assertNull(((IncomingMessage<?>)context.getMessages().get(1)).thinkingText(), "the conversation holds none of the thinking text");
+        assertEquals("reasoning about A", ((IncomingMessage<?>)uncompacted.getMessages().get(1)).thinkingText(), "a copy taken before reads it, the redacted block adding nothing");
+        assertNull(((IncomingMessage<?>)uncompacted.getMessages().get(3)).thinkingText(), "and redacted thinking alone has no text to read");
     }
 
     @Test

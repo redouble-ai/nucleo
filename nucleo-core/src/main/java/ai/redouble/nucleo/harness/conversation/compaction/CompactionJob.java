@@ -36,6 +36,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
     private final LLMContextCompactor.CompactionTask task;
     private final List<Message> contextWindow;
     private final List<Message> allMessages;
+    private ConversationContext uncompacted;
     private Integer declaredWindow;
 
     /**
@@ -59,6 +60,15 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         this.task = task;
         this.contextWindow = contextWindow;
         this.allMessages = allMessages;
+    }
+
+    /**
+     * Gives this job the conversation as it stood before the compaction began, from which an
+     * exchange prompt reads the reasoning of a turn whose thinking an earlier step dropped
+     * ({@link LLMContextCompactor#withReasoning}).
+     */
+    void setUncompacted(ConversationContext uncompacted) {
+        this.uncompacted = uncompacted;
     }
 
     /** The runtime's own work, never a tool a model called. */
@@ -192,13 +202,14 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
                 }
             }
             base.append("[").append(role).append("]: ");
-            base.append(ModelText.render(msg)).append("\n\n");
+            base.append(LLMContextCompactor.withReasoning(msg, uncompacted)).append("\n\n");
         }
         base.repeat("=", 50).append("\n\n");
         appendAgeInstructions(base, exchange);
         base.append("Instructions:\n");
         base.append("- Create a single coherent summary of this entire exchange\n");
         base.append("- Keep what the tool calls found and what the assistant concluded from it\n");
+        base.append("- ").append(LLMContextCompactor.KEEP_REASONING).append("\n");
         base.append("- ").append(LLMContextCompactor.KEEP_REFERENCES).append("\n");
         base.append("- Be concise but preserve key information\n\n");
         base.append("Return your response as JSON with a 'summary' field containing the exchange summary.");

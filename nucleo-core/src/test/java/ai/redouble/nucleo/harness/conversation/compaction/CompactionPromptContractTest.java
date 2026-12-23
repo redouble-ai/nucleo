@@ -98,6 +98,53 @@ class CompactionPromptContractTest {
     }
 
     @Test
+    void aSummaryThatReplacesATurnIsShownThatTurnsReasoningAndAskedToKeepIt() {
+        List<Message> messages = List.of(
+                CompactionContractTest.user("find it", true),
+                CompactionContractTest.assistantThinking("searching", "A"),
+                resultWith("A", PAYLOAD),
+                CompactionContractTest.assistant("found", true),
+                CompactionContractTest.user("thanks", true));
+        LLMContextCompactor.Exchange exchange = toolExchange(messages, 0.9);
+        String shown = LLMContextCompactor.REASONING_HEADER + "reasoning about A";
+        String moderate = prompt(new LLMContextCompactor.ExchangeTask(exchange), messages);
+        assertTrue(moderate.contains(shown), "the MODERATE prompt shows the thinking text of the turn it collapses, under its header");
+        assertTrue(moderate.contains(LLMContextCompactor.KEEP_REASONING), "and asks for it to be kept");
+        assertFalse(moderate.contains("redacted-A") || moderate.contains("signature-A"), "redacted thinking and a signature are no text to show");
+        String aggressive = new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages);
+        assertTrue(aggressive.contains(shown) && aggressive.contains(LLMContextCompactor.KEEP_REASONING), "the one-summary prompt does the same");
+        String recent = new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange);
+        assertTrue(recent.contains(shown) && recent.contains(LLMContextCompactor.KEEP_REASONING), "and the anchor exchange prompt");
+        assertEquals("found", LLMContextCompactor.withReasoning(messages.get(3), null), "a turn that did not think reads as the model read it");
+        assertTrue(LLMContextCompactor.OWN_MODEL_SUMMARY_REQUEST.contains(LLMContextCompactor.KEEP_REASONING_OF_YOUR_OWN),
+                "the conversation's own model is asked to carry its reasoning into the summary it writes");
+    }
+
+    @Test
+    void aTurnWhoseThinkingAnEarlierStepDroppedIsShownWithTheReasoningOfTheCopyTakenBefore() {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        conversation.getMessages().add(CompactionContractTest.user("find it", true));
+        conversation.getMessages().add(CompactionContractTest.assistantThinking("searching", "A"));
+        conversation.getMessages().add(resultWith("A", PAYLOAD));
+        conversation.getMessages().add(CompactionContractTest.assistant("found", true));
+        conversation.getMessages().add(CompactionContractTest.user("thanks", true));
+        ConversationContext uncompacted = conversation.copy();
+        conversation.dropThinking();
+        List<Message> messages = conversation.getMessages();
+        LLMContextCompactor.Exchange exchange = toolExchange(messages, 0.9);
+        String shown = LLMContextCompactor.REASONING_HEADER + "reasoning about A";
+        LLMContextCompactor without = new LLMContextCompactor(ROOT);
+        assertFalse(without.newJob(new LLMContextCompactor.ExchangeTask(exchange), List.of(), messages).buildPrompt().contains(shown),
+                "a compactor that was given no copy reads only what the conversation still holds");
+        LLMContextCompactor compactor = new LLMContextCompactor(ROOT);
+        compactor.setUncompacted(uncompacted);
+        assertTrue(compactor.newJob(new LLMContextCompactor.ExchangeTask(exchange), List.of(), messages).buildPrompt().contains(shown),
+                "the MODERATE prompt reads the reasoning of the turn with the same message id in the copy taken before the compaction");
+        assertTrue(compactor.buildAggressiveSummaryPrompt(messages).contains(shown), "and so does the one-summary prompt");
+        assertTrue(compactor.buildRecentExchangePrompt(exchange).contains(shown), "and the anchor exchange prompt");
+    }
+
+    @Test
     void ageQuartileSetsTheExchangePromptsTerseness() {
         List<Message> messages = toolLoop();
         assertTrue(prompt(new LLMContextCompactor.ExchangeTask(toolExchange(messages, 0.1)), messages).contains("OLDEST 25%"),

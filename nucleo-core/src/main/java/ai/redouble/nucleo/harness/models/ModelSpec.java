@@ -55,6 +55,14 @@ public interface ModelSpec {
     /** Whether the model reads a file sent whole, a PDF as a document; the catalog's {@code supports_documents}. */
     boolean supportsDocuments();
 
+    /**
+     * Whether the model's API takes a system message between the turns of a conversation; the
+     * catalog's {@code supports_conversation_system_messages}. A provider client sends what
+     * joins a running conversation, a skill or a tool, that way for a model that says so, and
+     * leaves the system prompt and the tools it sent before as they were.
+     */
+    boolean supportsConversationSystemMessages();
+
     /** Whether the model accepts the input: images when it supports vision, documents when it supports documents. */
     default boolean accepts(Input input) {
         return switch (input) {

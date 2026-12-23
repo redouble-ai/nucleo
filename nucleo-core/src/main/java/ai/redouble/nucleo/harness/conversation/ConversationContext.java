@@ -1319,7 +1319,12 @@ public class ConversationContext implements Serializable {
      * content that has changed since. Whatever rewrites a message the model has read calls
      * this; the model continues from what its turns say, and the thinking it returns
      * afterwards is kept. A turn of the model is replaced and never changed, so a copy of this
-     * conversation taken before ({@link #copy}) still holds every turn whole.
+     * conversation taken before ({@link #copy}) still holds every turn whole, and a summary
+     * that replaces a turn reads that turn's reasoning from such a copy.
+     *
+     * <p>The text of the dropped thinking is not written back into the conversation. Claude
+     * Sonnet 5.6 answers a request that carries the text of its own thinking as text of a
+     * turn with a refusal, category {@code reasoning_extraction}, whatever words introduce it.
      */
     public void dropThinking() {
         messages.replaceAll(message -> message instanceof IncomingMessage<?> incoming ? incoming.withoutThinking() : message);
