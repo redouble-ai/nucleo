@@ -3,6 +3,16 @@
 Every release of Nucleo, newest first. Released artifacts are on Maven Central under the
 group `ai.redouble`; a published version is never changed in place.
 
+## Unreleased
+
+- **Fixed: a conversation that was compacted is no longer refused by a Claude model that
+  checks its thinking.** Claude Sonnet 5.6, Opus 5.6 and Fable 5.2 answer 400, "bound to a
+  different conversation", when a thinking block comes back after content that has changed
+  since the model produced it, and a compaction changes that content. A compaction that
+  changes a conversation now drops the model's thinking from every turn it keeps, at every
+  level and for every provider; what the turns say and the tools they called stay as they
+  were. `ConversationContext.dropThinking()` is the new method that does it.
+
 ## 0.1.7 (2026-12-22)
 
 - **A tool says whether what it changes can be undone.** `@Impact` declares one of three

@@ -113,6 +113,7 @@ public final class LiveCacheProbe {
         run("stored conversation with the old boolean on every message", this::storedBoolean);
         run("growing conversation with thinking", this::growingWithThinking);
         run("tool loop the model drives, with thinking", this::modelDrivenToolLoop);
+        run("message rewritten after the model thought", this::rewrittenAfterThinking);
     }
 
     private interface Scenario {
@@ -461,6 +462,74 @@ public final class LiveCacheProbe {
             check("iteration " + i + " bills nothing in full", call.full <= SLACK, call);
             previous = call;
         }
+    }
+
+    /**
+     * A message rewritten after the model thought, which is what a compaction does to a tool
+     * result. A model that checks its thinking against the content it followed refuses the next
+     * call while that thinking is sent back; every model accepts the call once the conversation
+     * has dropped it ({@link ConversationContext#dropThinking}), which is how a compaction ends.
+     */
+    private void rewrittenAfterThinking() throws Exception {
+        ConversationContext conversation = conversation(true, Depth.THOROUGH, 3000);
+        conversation.addTool(new ToolDefinitionBlock(TOOL, "Looks a value up by key", "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}"));
+        OutgoingMessage<String> ask = turn("the question", 400);
+        ask.addText("Call the tool " + TOOL + " with key \"k1\" now. Do not answer in text.");
+        conversation.getMessages().add(ask);
+        sendForTheReply(conversation);
+        String first = toolUseOf(conversation);
+        if (refused || first == null) {
+            check("the model called the tool", false, "refused=" + refused);
+            return;
+        }
+        OutgoingMessage<String> firstResults = client.createOutgoingMessage(StringResponseHandler.instance);
+        firstResults.setRole("user");
+        firstResults.setTimestamp(Instant.now());
+        firstResults.addToolResult(first, "{\"value\":\"The next key is the letter k followed by the number of letters in the word library. " + filler("result 1", 300) + "\"}", false);
+        firstResults.addText("Work out the key the value names, then call the tool " + TOOL + " with it. Do not answer in text.");
+        conversation.getMessages().add(firstResults);
+        sendForTheReply(conversation);
+        String second = toolUseOf(conversation);
+        if (refused || second == null) {
+            check("the model called the tool a second time", false, "refused=" + refused);
+            return;
+        }
+        boolean thought = conversation.getMessages().getLast() instanceof IncomingMessage<?> reply
+                && reply.getContentBlocks().stream().anyMatch(block -> block instanceof ThinkingBlock || block instanceof RedactedThinkingBlock);
+        check("the model thought after the result that is about to be rewritten", thought, "without thinking there the scenario shows nothing");
+        OutgoingMessage<String> secondResults = client.createOutgoingMessage(StringResponseHandler.instance);
+        secondResults.setRole("user");
+        secondResults.setTimestamp(Instant.now());
+        secondResults.addToolResult(second, "{\"value\":\"" + filler("result 2", 300) + "\"}", false);
+        secondResults.addText("Please thank the reader in one short sentence.");
+        conversation.getMessages().add(secondResults);
+        int at = conversation.getMessages().indexOf(firstResults);
+        conversation.getMessages().set(at, OutgoingMessage.copyWithBlocks(firstResults,
+                List.of(new ToolResultBlock(first, "{\"summary\":\"the value named the key k7\"}", false), new TextBlock("Work out the key the value names, then call the tool " + TOOL + " with it. Do not answer in text."))));
+        try {
+            sendForTheReply(conversation);
+            log.info("[CacheProbe]     with the thinking sent back after the rewritten result: accepted, this model does not refuse it");
+            OutgoingMessage<String> again = turn("one more passage", 100);
+            conversation.getMessages().add(again);
+        }
+        catch (Exception e) {  // noqa - probe: the refusal is the observation, on a model that checks its thinking
+            log.info("[CacheProbe]     with the thinking sent back after the rewritten result: refused, {}: {}", e.getClass().getSimpleName(), String.valueOf(e.getMessage()).replace('\n', ' '));
+        }
+        conversation.dropThinking();
+        Call after = sendForTheReply(conversation);
+        check("with the thinking dropped the call after the rewritten result is answered", !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>, after);
+    }
+
+    /** The id of the tool call in the model's latest reply, or null when it made none. */
+    private static String toolUseOf(ConversationContext conversation) {
+        if (conversation.getMessages().getLast() instanceof IncomingMessage<?> reply && reply.getContentBlocks() != null) {
+            for (ContentBlock block : reply.getContentBlocks()) {
+                if (block instanceof ToolUseBlock use) {
+                    return use.toolUseId();
+                }
+            }
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- plumbing

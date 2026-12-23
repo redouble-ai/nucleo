@@ -1291,18 +1291,38 @@ public class ConversationContext implements Serializable {
      * no rendering shows them again: a message that was sent loses the notes its
      * artifacts were written into, and a message not yet sent is sent without any. Called
      * as a compaction begins. The artifacts stay in the registry, a model reads them by
-     * their references, and what the objective shows is untouched.
+     * their references, and what the objective shows is untouched. A message that loses
+     * its notes is a message the model has read and now reads differently, so the model's
+     * thinking leaves with them ({@link #dropThinking}).
      */
     public void removeShownArtifacts() {
+        boolean changed = false;
         for (Message message : messages) {
             if (message instanceof OutgoingMessage<?> outgoing) {
                 List<ContentBlock> without = ContentProcessor.withoutShownArtifacts(outgoing.getContentBlocks());
                 if (without.size() != outgoing.getContentBlocks().size()) {
                     outgoing.replaceContentBlocks(without);
+                    changed = true;
                 }
                 outgoing.setArtifactsSettled(true);
             }
         }
+        if (changed) {
+            dropThinking();
+        }
+    }
+
+    /**
+     * Drops the model's thinking from every turn of this conversation
+     * ({@link IncomingMessage#withoutThinking}). A model that thinks ties each thinking block
+     * to everything that preceded it, and a provider may refuse a block sent back after
+     * content that has changed since. Whatever rewrites a message the model has read calls
+     * this; the model continues from what its turns say, and the thinking it returns
+     * afterwards is kept. A turn of the model is replaced and never changed, so a copy of this
+     * conversation taken before ({@link #copy}) still holds every turn whole.
+     */
+    public void dropThinking() {
+        messages.replaceAll(message -> message instanceof IncomingMessage<?> incoming ? incoming.withoutThinking() : message);
     }
 
     /** The artifacts each object of the objective showed when it was first sent, by slot; see {@link #keepShownArtifacts}. */

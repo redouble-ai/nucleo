@@ -105,6 +105,30 @@ public class IncomingMessage<T> implements Message, Serializable {
     }
 
     /**
+     * This turn without the model's thinking: a new message that holds every other block and
+     * everything else this one holds, or this message itself when it holds no thinking. A
+     * thinking block is valid only after the content the model produced it after, so whatever
+     * rewrites an earlier part of a conversation sends its later turns on without theirs. This
+     * message is never changed: a copy of the conversation taken before may still send it whole.
+     *
+     * @return this turn with no {@link ThinkingBlock} and no {@link RedactedThinkingBlock}
+     */
+    public IncomingMessage<T> withoutThinking() {
+        if (contentBlocks == null || contentBlocks.stream().noneMatch(block -> block instanceof ThinkingBlock || block instanceof RedactedThinkingBlock)) {
+            return this;
+        }
+        IncomingMessage<T> bare = new IncomingMessage<>(responseHandler);
+        bare.messageId = messageId;
+        bare.timestamp = timestamp;
+        bare.content = new StringBuilder(content);
+        bare.cacheability = cacheability;
+        bare.actualOutputTokens = actualOutputTokens;
+        bare.compactable = compactable;
+        bare.contentBlocks = contentBlocks.stream().filter(block -> !(block instanceof ThinkingBlock) && !(block instanceof RedactedThinkingBlock)).toList();
+        return bare;
+    }
+
+    /**
      * Checks if structured content blocks are available.
      */
     public boolean hasContentBlocks() {

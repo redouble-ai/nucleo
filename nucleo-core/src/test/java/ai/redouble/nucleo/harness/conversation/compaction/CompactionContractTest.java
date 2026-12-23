@@ -30,6 +30,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *       collapses an exchange into one summary; AGGRESSIVE collapses everything compactable before
  *       the anchor into one summary and summarizes an anchor that carries tool results on its own.</li>
  *   <li>Non-compactable messages survive every level verbatim, as the same instances.</li>
+ *   <li>A compaction that changes the conversation drops the model's thinking from every turn it
+ *       keeps, the anchor's included, and leaves the rest of each turn as it was; a compaction
+ *       that changes nothing keeps the thinking.</li>
  *   <li>Every level leaves no tool call without its result and no result without its call, and an
  *       orphan on either side is refused by its id.</li>
  *   <li>Failure discipline follows the level: below MAXIMUM a failed summary keeps the original
@@ -171,6 +174,91 @@ public class CompactionContractTest {
         assertSame(before.get(8), after.get(8), "the anchor is never touched below AGGRESSIVE");
         assertNotEquals(CANNED, payloadOf(after.get(8), "C"));
         LLMContextCompactor.requirePaired(after);
+    }
+
+    /** A turn of the model that thought before it called a tool: thinking, redacted thinking, text, the call. */
+    static IncomingMessage<String> assistantThinking(String text, String toolUseId) {
+        IncomingMessage<String> msg = new IncomingMessage<>(StringResponseHandler.instance);
+        msg.setContentBlocks(List.of(new ThinkingBlock("reasoning about " + toolUseId, "signature-" + toolUseId), new RedactedThinkingBlock("redacted-" + toolUseId),
+                new TextBlock(text), new ToolUseBlock(toolUseId, "search", "{\"q\":\"" + toolUseId + "\"}")));
+        msg.overwriteRawContent(text);
+        msg.setMessageId("msg-" + toolUseId);
+        msg.setTimestamp(java.time.Instant.parse("2026-12-22T10:00:00Z"));
+        msg.setCacheability(Cacheability.PREFERRED);
+        msg.setActualOutputTokens(321);
+        return msg;
+    }
+
+    private static boolean holdsThinking(Message message) {
+        return message instanceof IncomingMessage<?> incoming && incoming.getContentBlocks().stream().anyMatch(block -> block instanceof ThinkingBlock || block instanceof RedactedThinkingBlock);
+    }
+
+    @Test
+    void aCompactionThatChangesTheConversationDropsTheThinkingOfEveryTurn_theAnchorsIncluded() {
+        for (CompactionLevel level : CompactionLevel.values()) {
+            ConversationContext context = TestModels.conversation(TestModels.small());
+            context.getMessages().add(user("USER-QUESTION", false));
+            context.getMessages().add(assistantThinking("looking", "A"));
+            context.getMessages().add(results(true, "A"));
+            context.getMessages().add(assistantThinking("checking", "C"));
+            context.getMessages().add(results(true, "C"));
+            ConversationContext uncompacted = context.copy();
+            IncomingMessage<?> anchorTurn = (IncomingMessage<?>)context.getMessages().get(3);
+            new CannedCompactor().compact(context, level);
+            for (Message message : context.getMessages()) {
+                assertFalse(holdsThinking(message), level + ": a thinking block is valid only after the content it was produced after, and that content has changed");
+            }
+            IncomingMessage<?> kept = (IncomingMessage<?>)context.getMessages().stream().filter(message -> message instanceof IncomingMessage<?> incoming && "msg-C".equals(incoming.getMessageId())).findFirst().orElse(null);
+            if (kept != null) {
+                assertEquals(List.of(new TextBlock("checking"), new ToolUseBlock("C", "search", "{\"q\":\"C\"}")), kept.getContentBlocks(), level + ": what the turn says and the call it made stay, in their order");
+                assertEquals(anchorTurn.getTimestamp(), kept.getTimestamp(), level + ": the turn keeps its time");
+                assertEquals(Cacheability.PREFERRED, kept.getCacheability(), level + ": what it states about the cache");
+                assertEquals(321, kept.getActualOutputTokens(), level + ": the output tokens the provider reported");
+                assertEquals("checking", kept.getRawContent(), level + ": and its text");
+                assertSame(anchorTurn.getResponseHandler(), kept.getResponseHandler(), level + ": and its handler");
+            }
+            assertTrue(holdsThinking(anchorTurn), level + ": the message the model returned is never rewritten");
+            assertTrue(holdsThinking(uncompacted.getMessages().get(1)) && holdsThinking(uncompacted.getMessages().get(3)), level + ": so a copy taken before the compaction still holds every turn whole");
+            LLMContextCompactor.requirePaired(context.getMessages());
+        }
+    }
+
+    @Test
+    void aPreservedTurnKeepsItsWordsAndLosesItsThinking_andThinkingReturnedAfterwardsStays() {
+        ConversationContext context = TestModels.conversation(TestModels.small());
+        context.getMessages().add(user("USER-QUESTION", false));
+        context.getMessages().add(assistantThinking("looking", "A"));
+        context.getMessages().add(results(true, "A"));
+        IncomingMessage<String> answer = new IncomingMessage<>(StringResponseHandler.instance);
+        answer.setContentBlocks(List.of(new ThinkingBlock("reasoning about the answer", "signature-answer"), new TextBlock("ASSISTANT-ANSWER")));
+        answer.overwriteRawContent("ASSISTANT-ANSWER");
+        answer.setCompactable(false);
+        context.getMessages().add(answer);
+        context.getMessages().add(user("FOLLOW-UP", false));
+        context.getMessages().add(assistantThinking("checking", "C"));
+        context.getMessages().add(results(true, "C"));
+        new CannedCompactor().compact(context, CompactionLevel.LIGHT);
+        IncomingMessage<?> kept = (IncomingMessage<?>)context.getMessages().get(3);
+        assertEquals(List.of(new TextBlock("ASSISTANT-ANSWER")), kept.getContentBlocks(), "a turn marked non-compactable keeps its words and loses its thinking, which followed a result that has changed");
+        assertFalse(kept.isCompactable(), "and it stays marked");
+        IncomingMessage<String> later = assistantThinking("one more", "D");
+        context.getMessages().add(later);
+        context.getMessages().add(results(true, "D"));
+        assertSame(later, context.getMessages().get(7), "a turn the model returns after the compaction is kept as it came");
+        assertTrue(holdsThinking(context.getMessages().get(7)), "with its thinking, which followed the compacted conversation");
+    }
+
+    @Test
+    void aCompactionThatChangesNothingKeepsTheThinking() {
+        ConversationContext context = TestModels.conversation(TestModels.small());
+        context.getMessages().add(user("USER-QUESTION", false));
+        context.getMessages().add(assistantThinking("looking", "A"));
+        context.getMessages().add(results(true, "A"));
+        List<Message> before = List.copyOf(context.getMessages());
+        new CannedCompactor().compact(context, CompactionLevel.LIGHT);
+        assertEquals(before, context.getMessages(), "LIGHT never touches the anchor, and here the anchor is the only exchange with a tool result");
+        assertSame(before.get(1), context.getMessages().get(1), "the turn is the same instance");
+        assertTrue(holdsThinking(context.getMessages().get(1)), "nothing ahead of the thinking changed, so it is still valid and stays");
     }
 
     @Test

@@ -183,10 +183,24 @@ public class LLMContextCompactor implements ContextCompactor {
             throw new IllegalArgumentException("Unknown compaction level " + level);
         }
         requirePaired(compacted);
+        boolean changed = changedAnything(messages, compacted);
         messages.clear();
         messages.addAll(compacted);
+        if (changed) {
+            // thinking is compacted with the rest: it is tied to the content it followed, and that content has changed
+            context.dropThinking();
+        }
         log.info("Compaction complete. Messages: {} -> {}", exchanges.stream().mapToInt(Exchange::size).sum(), messages.size());
         return context;
+    }
+
+    /** Whether a level changed anything: it returns the very message it was given wherever it left one as it was. */
+    private static boolean changedAnything(List<Message> before, List<Message> compacted) {
+        boolean changed = before.size() != compacted.size();
+        for (int i = 0; !changed && i < before.size(); i++) {
+            changed = before.get(i) != compacted.get(i);
+        }
+        return changed;
     }
 
     /**

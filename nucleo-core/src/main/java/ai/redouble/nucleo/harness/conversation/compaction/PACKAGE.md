@@ -84,6 +84,16 @@ everything it contains, and the model reads it whole with `read_artifacts`.
   tool output around it is what shrinks. A marked message keeps its exchange with it: a
   preserved answer keeps the results of the tools it called, preserved results keep the
   answer that called for them, and a person's message keeps the answer it replies to.
+- **The model's thinking does not survive a compaction that changes the conversation.** A
+  model that thinks ties each thinking block to everything that preceded it, and a provider
+  may refuse a block sent back after content that has since changed. So a compaction that
+  changed any message, by removing the artifacts it showed or at any level, drops every
+  `ThinkingBlock` and `RedactedThinkingBlock` from the turns it keeps
+  (`ConversationContext.dropThinking`), a turn marked
+  `setCompactable(false)` and the newest turn included: what such a turn says and the tools
+  it called stay word for word. The model continues from the summaries and from what its
+  turns say, and the thinking it returns afterwards is kept as before. A compaction that
+  changed nothing keeps the thinking.
 - **A conversation marked `setCompactable(false)`** on its `ConversationContext` is never
   compacted, at any level and on any path. When such a conversation does not fit the model,
   the call fails with `NonCompactableContextException`, which says that compaction was not

@@ -212,6 +212,33 @@ class ArtifactsInConversationTest {
     }
 
     @Test
+    void removingArtifactsFromASentTurnDropsTheModelsThinking_andRemovingNoneKeepsIt() {
+        ConversationContext conversation = conversation();
+        String shown = conversation.getArtifactRegistry().register(page("shown-before-the-thinking"));
+        conversation.addMessage(calling("call-1"));
+        conversation.addMessage(result("call-1", asField(shown)));
+        conversation.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        IncomingMessage<String> thought = new IncomingMessage<>(StringResponseHandler.instance);
+        thought.setContentBlocks(List.of(new ThinkingBlock("reasoning about the page", "signature"), new RedactedThinkingBlock("redacted"), new ToolUseBlock("call-2", "fetch", "{}")));
+        thought.overwriteRawContent("");
+        conversation.addMessage(thought);
+        conversation.addMessage(result("call-2", "{}"));
+        ConversationContext untouched = conversation.copy();
+        untouched.removeShownArtifacts();
+        untouched.removeShownArtifacts();
+        assertEquals(List.of(new ToolUseBlock("call-2", "fetch", "{}")), ((IncomingMessage<?>)untouched.getMessages().get(2)).getContentBlocks(),
+                "the turn the model read before it thought has changed, so the thinking is no longer valid and leaves; the call stays");
+        assertEquals(3, thought.getContentBlocks().size(), "the message the model returned is never rewritten");
+
+        ConversationContext nothingShown = conversation();
+        nothingShown.addMessage(user("a question"));
+        nothingShown.addMessage(thought);
+        nothingShown.addMessage(result("call-2", "{}"));
+        nothingShown.removeShownArtifacts();
+        assertSame(thought, nothingShown.getMessages().get(1), "no message changed, so the thinking is still valid and stays");
+    }
+
+    @Test
     void aTurnThatWasSentKeepsWhatItShowed_whenTheSameRecordIsReadAgainChanged() {
         ConversationContext conversation = conversation();
         WebPageArtifact asFirstRead = page("as-first-read");

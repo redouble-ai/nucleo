@@ -137,7 +137,11 @@ instances. A conversation opts out entirely via
 blocks of artifacts out of every message and settles every message so that no rendering
 shows them again, estimates once, and returns without running a level when the conversation
 then fits. The forced compaction (`AbstractThinker.forceCompaction`) removes them the same
-way before its one level. Every summary prompt carries
+way before its one level. Whatever changed a message the model has read, that removal or a
+level, ends with `ConversationContext.dropThinking`: every turn of the model is replaced by
+`IncomingMessage.withoutThinking`, because a thinking block is valid only after the content
+it was produced after. A level that returned every message as the instance it was given
+changed nothing, and the thinking stays. Every summary prompt carries
 `LLMContextCompactor.KEEP_REFERENCES`: keep the reference of each artifact the summary
 relies on. After each level
 `ContextWindowManager` calls `ConversationContext.releaseUnnamedArtifacts`, which rebuilds
