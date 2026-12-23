@@ -33,23 +33,23 @@ group `ai.redouble`; a published version is never changed in place.
   step: scope, artifacts, exceptions, admission and the benchmark, each running. Admission is
   now a race: the same calls retried on a 429, and with their tokens reserved before they are
   sent. `nucleo-concepts-demo` still serves the page alone, on port 8081.
-- **The Quarkus extension builds a native image on Apache HttpClient 5.6 and later.** The
+- **The Quarkus extension now builds a native image on Apache HttpClient 5.6 and later.** The
   substitution written for HttpClient 5.5 is gone, since the class it patched links without
   it, and the build workflow now compiles the demo's native image on every change
   ([#63](https://github.com/redouble-ai/nucleo/issues/63)).
-- **A native image discovers Claude on Bedrock.** An application that carries
-  `nucleo-provider-bedrock` without the Anthropic add-on gets Claude from the discovery as
+- **A native image now discovers Claude on Bedrock.** An application that carries
+  `nucleo-provider-bedrock` without the Anthropic add-on now gets Claude from the discovery as
   entries of `bedrock-converse`, reading images and whole documents. The model that writes an
-  entry is told the application's providers, and an entry that names one the application
+  entry is now told the application's providers, and an entry that names one the application
   leaves out is written on a provider that listed the model and can call it
   ([#66](https://github.com/redouble-ai/nucleo/issues/66)).
-- **The native demo completes its first discovery.** The image now carries the query that
+- **The native demo now completes its first discovery.** The image now carries the query that
   orders the grades by a measured run
   ([#64](https://github.com/redouble-ai/nucleo/issues/64)).
 - **The links of every artifact on Maven Central lead somewhere.** Each module's source link
   is this repository and its project link is `https://redouble.ai`; before, both ended in the
   module's name, which is no page.
-- Security: the BOM pins `org.apache.httpcomponents.client5:httpclient5` 5.7 past a published
+- Security: the BOM now pins `org.apache.httpcomponents.client5:httpclient5` 5.7 past a published
   advisory (GHSA-72q8-9rgw-5g6j), with `httpcore5` and `httpcore5-h2` at 5.5.1, the version it
   is built on. Nucleo's own calls go through the classic client, which the advisory does not
   touch; an application that imports the BOM and uses the async client takes the fix with
