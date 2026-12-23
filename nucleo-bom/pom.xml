@@ -60,7 +60,7 @@
         <jtokkit.version>1.1.0</jtokkit.version>
         <!-- MCP client and server -->
         <mcp.sdk.version>2.0.1</mcp.sdk.version>
-        <reactor.version>3.8.3</reactor.version>
+        <reactor.version>3.8.7</reactor.version>
         <!-- Classpath discovery of tools, prompts, providers -->
         <reflections.version>0.10.2</reflections.version>
         <!-- WebFetchTool HTML extraction -->
