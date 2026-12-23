@@ -3,7 +3,7 @@
 Every release of Nucleo, newest first. Released artifacts are on Maven Central under the
 group `ai.redouble`; a published version is never changed in place.
 
-## Unreleased
+## 0.1.7 (2026-12-22)
 
 - **A tool says whether what it changes can be undone.** `@Impact` declares one of three
   values of `ToolImpact`, `READ_ONLY`, `REVERSIBLE` or `IRREVERSIBLE`, and a thinker
@@ -13,7 +13,10 @@ group `ai.redouble`; a published version is never changed in place.
   `readOnlyHint` and `destructiveHint`. A tool that declares nothing is held to be
   irreversible, is named once in a warning, and reads `impact unspecified` to the model.
   `@ReadOnly`, `ToolProvider.readOnly()` and `ReadOnlyScope` are deprecated and read as
-  before until 1.0; `ReadOnlyPalette` is now `ImpactPalette`.
+  before until 1.0. Breaking: `ReadOnlyPalette` is now `ImpactPalette`; its
+  `sweep(ToolRegistry, String)` is now `sweep(ToolRegistry, ToolImpact, String)` and its
+  `requireReadOnly(ToolRegistry, String, String)` is now
+  `require(ToolRegistry, String, ToolImpact, String)`.
 - **A sub-agent holds at most its parent's tools.** It starts with the tools its parent holds,
   without the clock, the artifact tools or `sub_thinker` where the parent gave them up, and
   adds from the catalog only what its parent would be granted and it is granted itself: a
