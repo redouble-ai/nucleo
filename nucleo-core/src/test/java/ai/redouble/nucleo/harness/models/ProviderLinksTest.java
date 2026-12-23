@@ -28,37 +28,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * @since 0.1 (2026-09-27)
  */
 class ProviderLinksTest {
-    /** A provider that builds nothing: a key, a platform, which wire ids it claims and serves, and the addressing its ids are spelled in. */
-    private record Stub(String key, String platform, String claimsPrefix, String servesPrefix, String addressing) implements ClientProvider<Client> {
-        /** Addressed the way its platform is, as every provider is by default. */
-        Stub(String key, String platform, String claimsPrefix, String servesPrefix) {
-            this(key, platform, claimsPrefix, servesPrefix, platform);
-        }
-
-        @Override
-        public Client createClient(ModelSpec spec) {
-            throw new UnsupportedOperationException("a stub builds no client");
-        }
-
-        @Override
-        public String credentialId() {
-            return key + "-key";
-        }
-
-        @Override
-        public boolean claims(String wireModelId) {
-            return claimsPrefix != null && wireModelId.startsWith(claimsPrefix);
-        }
-
-        @Override
-        public boolean serves(String wireModelId) {
-            return servesPrefix == null || wireModelId.startsWith(servesPrefix);
-        }
-    }
-
-    private static Map<String, ClientProvider<?>> providers(Stub... stubs) {
+    private static Map<String, ClientProvider<?>> providers(StubProvider... stubs) {
         Map<String, ClientProvider<?>> map = new HashMap<>();
-        for (Stub stub : stubs) {
+        for (StubProvider stub : stubs) {
             map.put(stub.key(), stub);
         }
         return map;
@@ -66,8 +38,8 @@ class ProviderLinksTest {
 
     @Test
     void aProviderThatClaimsTheModelWinsOverOneThatOnlyServesIt() {
-        Map<String, ClientProvider<?>> providers = providers(new Stub("a-generic", "cloud", null, null),
-                new Stub("b-vendor", "cloud", "vendor.", "vendor."));
+        Map<String, ClientProvider<?>> providers = providers(new StubProvider("a-generic", "cloud", null, null),
+                new StubProvider("b-vendor", "cloud", "vendor.", "vendor."));
         assertEquals("b-vendor", ProviderLinks.resolve(providers, "cloud", ModelKind.LLM, "vendor.model-1").key(),
                 "the claimer, although the generic provider comes first in key order");
         assertEquals("a-generic", ProviderLinks.resolve(providers, "cloud", ModelKind.LLM, "other.model-1").key(),
@@ -76,16 +48,16 @@ class ProviderLinksTest {
 
     @Test
     void theFirstClaimerInKeyOrderWins() {
-        Map<String, ClientProvider<?>> providers = providers(new Stub("z-vendor", "cloud", "vendor.", null),
-                new Stub("m-vendor", "cloud", "vendor.", null));
+        Map<String, ClientProvider<?>> providers = providers(new StubProvider("z-vendor", "cloud", "vendor.", null),
+                new StubProvider("m-vendor", "cloud", "vendor.", null));
         assertEquals("m-vendor", ProviderLinks.resolve(providers, "cloud", ModelKind.LLM, "vendor.model-1").key(),
                 "two claimers: key order settles it, so every run links the same way");
     }
 
     @Test
     void onlyProvidersOfThePlatformAndKindThatServeTheModelAreCandidates() {
-        Map<String, ClientProvider<?>> providers = providers(new Stub("elsewhere", "other-cloud", "vendor.", null),
-                new Stub("cloud-embeddings", "cloud", null, null), new Stub("narrow", "cloud", null, "narrow."));
+        Map<String, ClientProvider<?>> providers = providers(new StubProvider("elsewhere", "other-cloud", "vendor.", null),
+                new StubProvider("cloud-embeddings", "cloud", null, null), new StubProvider("narrow", "cloud", null, "narrow."));
         assertNull(ProviderLinks.resolve(providers, "cloud", ModelKind.LLM, "vendor.model-1"),
                 "another platform's claimer, an embeddings provider and an LLM provider that does not serve the id: none fits");
         assertEquals("cloud-embeddings", ProviderLinks.resolve(providers, "cloud", ModelKind.EMBEDDINGS, "vendor.embed-1").key(),
@@ -95,12 +67,12 @@ class ProviderLinksTest {
 
     @Test
     void onlyAProviderOfTheEntrysAddressingIsACandidate() {
-        Map<String, ClientProvider<?>> providers = providers(new Stub("a-own-endpoint", "cloud", "vendor.", null, "cloud-own"),
-                new Stub("b-generic", "cloud", null, null));
+        Map<String, ClientProvider<?>> providers = providers(new StubProvider("a-own-endpoint", "cloud", "vendor.", null, "cloud-own"),
+                new StubProvider("b-generic", "cloud", null, null));
         assertEquals("b-generic", ProviderLinks.resolve(providers, "cloud", ModelKind.LLM, "vendor.model-1").key(),
                 "the claimer spells its ids for another endpoint of the platform, so it cannot take an id spelled for this one");
         assertEquals("a-own-endpoint", ProviderLinks.resolve(providers, "cloud-own", ModelKind.LLM, "vendor.model-1").key());
-        assertNull(ProviderLinks.resolve(providers(new Stub("b-generic", "cloud", null, null)), "cloud-own", ModelKind.LLM, "vendor.model-1"),
+        assertNull(ProviderLinks.resolve(providers(new StubProvider("b-generic", "cloud", null, null)), "cloud-own", ModelKind.LLM, "vendor.model-1"),
                 "an id spelled for an endpoint no provider here reaches: nothing here can serve it");
     }
 
@@ -114,7 +86,7 @@ class ProviderLinksTest {
                     { "id": "recorded", "provider_key": "carried", "wire_model_id": "w3" },
                     { "id": "unknown", "provider_key": "absent-b", "wire_model_id": "w4" } ] }
                 """);
-        ProviderLinks.stamp(catalog, providers(new Stub("present", "cloud", null, null), new Stub("idle", "cloud", null, null, "cloud-own")));
+        ProviderLinks.stamp(catalog, providers(new StubProvider("present", "cloud", null, null), new StubProvider("idle", "cloud", null, null, "cloud-own")));
         ObjectNode record = (ObjectNode) catalog.get(ProviderLinks.PROVIDERS);
         assertEquals(List.of("absent-a", "carried", "idle", "present"), List.copyOf(ProviderLinks.recordedKeys(record)),
                 "every provider given, idle ones included, and every absent one whose platform is known; absent-b's is not");

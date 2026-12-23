@@ -37,6 +37,12 @@ group `ai.redouble`; a published version is never changed in place.
   substitution written for HttpClient 5.5 is gone, since the class it patched links without
   it, and the build workflow now compiles the demo's native image on every change
   ([#63](https://github.com/redouble-ai/nucleo/issues/63)).
+- **A native image discovers Claude on Bedrock.** An application that carries
+  `nucleo-provider-bedrock` without the Anthropic add-on gets Claude from the discovery as
+  entries of `bedrock-converse`, reading images and whole documents. The model that writes an
+  entry is told the application's providers, and an entry that names one the application
+  leaves out is written on a provider that listed the model and can call it
+  ([#66](https://github.com/redouble-ai/nucleo/issues/66)).
 - **The native demo completes its first discovery.** The image now carries the query that
   orders the grades by a measured run
   ([#64](https://github.com/redouble-ai/nucleo/issues/64)).

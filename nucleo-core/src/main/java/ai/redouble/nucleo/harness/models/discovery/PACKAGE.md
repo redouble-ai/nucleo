@@ -134,6 +134,12 @@ check, and the entry carries `unverified` until a person confirms it, as an entr
 from an older relative does. A model it cannot place stays in the report for a person to
 write.
 
+Such an entry lands on a provider your application has. The model writing it is told the
+application's provider keys, and when it still names one the application leaves out, the
+entry is written on a provider that listed the model and can call it. An application that
+carries `nucleo-provider-bedrock` without `nucleo-provider-bedrock-anthropic`, as a native
+image does, gets Claude this way: as entries of `bedrock-converse`.
+
 The grade such an entry gets follows one rule, in `GradeCriterion` and in the classifier's
 instructions: the vendor's own tier, then the model's generation, never its price. A tier word
 in the listed name decides by itself, and the run applies it before anything else: `nano`,

@@ -833,7 +833,7 @@ public final class CatalogDiscovery {
                 for (Map.Entry<String, DiscoveredModel> listing : platformListings) {
                     calls.put(listing, executor.submit(() -> ModelClassifier.parse(
                             classifier.call(providers.get(strongest.getProviderKey()), strongest,
-                                    ModelClassifier.prompt(referenceBlock, listing, platformListings)))));
+                                    ModelClassifier.prompt(referenceBlock, providers.keySet(), listing, platformListings)))));
                 }
             }
         }
@@ -866,6 +866,12 @@ public final class CatalogDiscovery {
         List<Accepted> accepted = new ArrayList<>();
         Set<String> claimedWires = new HashSet<>();
         for (ObjectNode proposal : proposals) {
+            String named = proposal.hasNonNull("provider_key") ? proposal.get("provider_key").asText() : null;
+            String placed = ModelClassifier.placeOnListingProvider(proposal, unknown, providers);
+            if (placed != null) {
+                log.info("The classifier put {} on {}, which this application does not have; it is placed on {}, which lists and serves it",
+                        proposal.get("wire_model_id").asText(), named, placed);
+            }
             String rejection = ModelClassifier.rejection(proposal, unknown, entries, providers);
             if (rejection == null && !claimedWires.add(proposal.get("wire_model_id").asText())) {
                 // parallel per-model calls each answer for their own model; a call that

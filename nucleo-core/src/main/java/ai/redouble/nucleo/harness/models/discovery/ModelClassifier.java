@@ -85,8 +85,13 @@ public final class ModelClassifier {
             - wire_model_id: the named model's listed id, verbatim. Never another, never invented.
             - provider_key: the key whose client actually serves that model's family, chosen the way \
             the reference entries choose between a platform's keys (on Bedrock, Claude rides the \
-            anthropic keys and every other vendor rides the converse key; embeddings ride the \
-            embeddings key) - a model listed under one key may belong on a sibling key.
+            anthropic keys where the application has them and the converse key where it has none; \
+            every other vendor rides the converse key; embeddings ride the embeddings key) - a model \
+            listed under one key may belong on a sibling key. The application's keys are listed \
+            below, and an entry names one of them, never another.
+            - A Claude model on Bedrock's converse key reads images and whole documents and has no \
+            thinking mode there: "supports_vision": true, "supports_documents": true, \
+            "thinking_mode": "NONE".
             - id: short kebab-case, unique against the reference, suffixed the way the reference \
             suffixes that provider's channel.
             - A deployment or alias of a base model you recognize (the listing's note may name it) \
@@ -154,15 +159,21 @@ public final class ModelClassifier {
     }
 
     /**
-     * The task, the shared reference, the platform's other unclassified listings as family
-     * context (the newest-only rule judges a family by seeing its versions side by side), and
-     * the ONE model this call classifies - last, so every call shares its prefix.
+     * The task, the shared reference, the provider keys the application has (an entry names
+     * one of them, and the classifier cannot know which libraries the application carries
+     * unless it is told), the platform's other unclassified listings as family context (the
+     * newest-only rule judges a family by seeing its versions side by side), and the ONE model
+     * this call classifies - last, so every call shares its prefix.
      */
-    static String prompt(String reference, Map.Entry<String, DiscoveredModel> listing,
+    static String prompt(String reference, Set<String> providerKeys, Map.Entry<String, DiscoveredModel> listing,
                          List<Map.Entry<String, DiscoveredModel>> platformListings) {
         StringBuilder sb = new StringBuilder(INSTRUCTIONS);
         sb.append("\n\nThe catalog's existing entries, the reference for field spelling, shapes, families and grading:\n");
         sb.append(reference);
+        sb.append("\n\nThe application's provider keys, one per line:\n");
+        for (String providerKey : new TreeSet<>(providerKeys)) {
+            sb.append(providerKey).append('\n');
+        }
         sb.append("\n\nThe platform's other unclassified listings, family context only, one per line as provider_key then wire_model_id:\n");
         for (Map.Entry<String, DiscoveredModel> context : platformListings) {
             if (context == listing) {
@@ -205,6 +216,42 @@ public final class ModelClassifier {
             }
         }
         return proposals;
+    }
+
+    /**
+     * Places a proposal that names a provider the application does not have on a provider it
+     * has, and returns that provider's key, or null when the proposal stays as written: its
+     * provider is here, or no provider here fits. The classifier knows which provider a family
+     * is best served by and may name one whose library this application leaves out, as a
+     * native image leaves out a library it cannot carry; the model is still callable by any
+     * provider that listed it and serves it. The choice among those is the loader's for a
+     * catalog entry of an absent provider ({@link ProviderLinks#resolve}): of the kind the
+     * proposal named, the first in key order that claims the model, else the first that
+     * serves it.
+     */
+    static String placeOnListingProvider(ObjectNode proposal, Map<String, List<DiscoveredModel>> unknown,
+                                         Map<String, ClientProvider<?>> providers) {
+        if (!proposal.hasNonNull("provider_key") || !proposal.hasNonNull("wire_model_id")
+                || providers.containsKey(proposal.get("provider_key").asText())) {
+            return null;
+        }
+        String wireId = proposal.get("wire_model_id").asText();
+        ModelKind kind = ModelKind.ofProviderKey(proposal.get("provider_key").asText());
+        Map<String, ClientProvider<?>> listers = new TreeMap<>();
+        for (Map.Entry<String, List<DiscoveredModel>> listed : unknown.entrySet()) {
+            ClientProvider<?> lister = providers.get(listed.getKey());
+            if (lister != null && listed.getValue().stream().anyMatch(model -> wireId.equals(model.wireModelId()))) {
+                listers.put(listed.getKey(), lister);
+            }
+        }
+        for (ClientProvider<?> lister : listers.values()) {
+            ClientProvider<?> fitting = ProviderLinks.resolve(listers, lister.addressing(), kind, wireId);
+            if (fitting != null) {
+                proposal.put("provider_key", fitting.key());
+                return fitting.key();
+            }
+        }
+        return null;
     }
 
     /**
