@@ -7,11 +7,10 @@
 package ai.redouble.demo.spring;
 
 import ai.redouble.demo.*;
+import ai.redouble.demo.concepts.*;
 import ai.redouble.demo.extract.*;
 import ai.redouble.nucleo.spring.*;
 import org.springframework.boot.autoconfigure.*;
-import org.springframework.boot.context.event.*;
-import org.springframework.context.*;
 import org.springframework.context.annotation.*;
 
 import java.io.*;
@@ -26,7 +25,8 @@ import java.io.*;
  * ({@link DemoDiscovery}) instead of the web server and exits: the starter's entry point
  * provides the argument and the context, the engine the command. The demo itself - the agent,
  * the workflows, the index, the corpus, the page - is {@code nucleo-demo-engine}, a module
- * with no web framework in it; the beans below are this host handing the engine to Spring.
+ * with no web framework in it; the beans below are this host handing the engine to Spring, beside
+ * those it shares with the concepts demo, which component scanning finds in {@code spring.shared}.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-11)
@@ -50,9 +50,10 @@ public class NucleoDemoApplication {
         return new FileIndex();
     }
 
+    /** The concepts page's runs; its setup is the first section of this application's own page. */
     @Bean
-    public DemoCorpus demoCorpus() {
-        return new DemoCorpus();
+    public ConceptRuns conceptRuns() {
+        return new ConceptRuns("index.html#setup");
     }
 
     @Bean
@@ -64,18 +65,5 @@ public class NucleoDemoApplication {
     @Bean
     public CatalogAdmin catalogAdmin(DemoCatalog catalog, DemoCorpus corpus, SessionCredentials session) {
         return new CatalogAdmin(catalog, corpus, session);
-    }
-
-    /**
-     * Once the application is up: the catalog it runs on, and the steps to fix it when it is
-     * not this account's. Quiet under the {@code discover} command, which is the fix running.
-     */
-    @Bean
-    public ApplicationListener<ApplicationReadyEvent> catalogReport(DemoCatalog catalog, NucleoRuntime runtime) {
-        return event -> {
-            if (runtime.isAutoStartup()) {
-                catalog.logReport();
-            }
-        };
     }
 }

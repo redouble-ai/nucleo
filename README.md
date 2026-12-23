@@ -109,6 +109,12 @@ the options code puts in front of it
 (*[deciding](nucleo-core/src/main/java/ai/redouble/nucleo/tools/deciding/PACKAGE.md)*).
 It serves its own documentation at `/docs`.
 
+Its [concepts page](nucleo-demo-engine/src/main/java/ai/redouble/demo/concepts/PACKAGE.md),
+http://localhost:8080/concepts.html, shows why an agent needs a runtime, each concept
+running: a scope the agent cannot leave, data it cannot alter, errors it can fix, model calls
+that reserve their tokens before they are sent, beside the same calls retried on a 429, and
+one job raced across your models. Set up your models in the demo's first step, then open it.
+
 Two extensions, `nucleo-ext-lit` (literature search: PubMed, PMC, bioRxiv) and
 `nucleo-ext-patent` (patent search: the EPO and the USPTO), and the `nucleo-provider-systemone`
 decision-model provider ship in this repository and on Central as optional modules: tools

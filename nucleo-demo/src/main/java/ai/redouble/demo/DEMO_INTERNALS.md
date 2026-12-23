@@ -103,7 +103,7 @@ role the process runs under: whatever the AWS default chains resolve).
 
 - `GET /` - the page, `nucleo-demo-engine`'s `META-INF/resources/index.html`, over the stylesheet
   `demo.css` and the scripts beside it: `common.js` (the formats and the streamed-line reader),
-  `race.js` (the live benchmark table, which the concepts demo draws too) and `demo.js` (the
+  `race.js` (the live benchmark table, which the concepts page draws too) and `demo.js` (the
   page itself). The credentials and the catalog sit at the top
   (stating the shipped defaults as the starting state until Discover writes the catalog), then
   one form per step below, each rendering its endpoint's result as tables. The benchmark's cost
@@ -111,7 +111,9 @@ role the process runs under: whatever the AWS default chains resolve).
   step carries one line of text and what to expect under a fold, and its body class hides the
   script's own explanatory notes (class `brief`). `detailed.html` is the same demo on
   the same script, every form and id the same, with every step explained and the notes shown.
-  The two pages link to each other from the title bar.
+  The two pages link to each other from the title bar, and both to `concepts.html`, the
+  [concepts page](../../../../../../../nucleo-demo-engine/src/main/java/ai/redouble/demo/concepts/PACKAGE.md),
+  whose page documents its endpoints, all under `/concepts/`.
 - `GET /docs` - the documentation site, generated into the engine's jar at build time
   (`META-INF/resources/docs`); the bare path forwards to its `index.html`.
 - `GET /status` - the runtime's status: dispatcher state, every provider on the classpath with

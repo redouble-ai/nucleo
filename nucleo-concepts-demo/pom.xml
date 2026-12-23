@@ -17,7 +17,8 @@
     <description>
         A Spring Boot process with one page that shows five things the runtime keeps under the
         application's control, each running: scope, artifacts, exceptions, admission and the
-        benchmark. Built on the demo engine and the examples, beside the demo on its own port.
+        benchmark. The page and its endpoints are the main demo's; this application serves them
+        alone, for a talk, on its own port.
     </description>
 
     <properties>
@@ -47,17 +48,17 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- The demo engine: the catalog, the status, the streamed runs, the stylesheet and the
+        <!-- The demo engine: the concepts page and what it runs, the catalog, the status and the
              embedded documentation -->
         <dependency>
             <groupId>ai.redouble</groupId>
             <artifactId>nucleo-demo-engine</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <!-- The examples: the agents and tools the page runs are the code the documentation shows -->
+        <!-- The page's endpoints, the same ones the main demo serves -->
         <dependency>
             <groupId>ai.redouble</groupId>
-            <artifactId>nucleo-examples</artifactId>
+            <artifactId>nucleo-demo-spring</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

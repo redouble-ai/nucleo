@@ -1,13 +1,14 @@
 // The concepts page: each section posts to its endpoint and draws the run's lines as they
 // arrive. Every run line comes from the demo engine's AgentTrace (or BenchmarkRace for the
-// benchmark); DEMO_INTERNALS.md in nucleo-demo documents their shape.
+// benchmark); DEMO_INTERNALS.md in nucleo-demo documents their shape. The endpoints are the
+// engine's ConceptRuns, under concepts/ on every host that serves the page.
 
 // $, esc, money and readLines come from the engine's common.js; the race table from its race.js.
 const badge = (cls, text) => `<span class="badge ${cls}">${esc(text)}</span>`;
 
 /** Posts the body and calls onLine with every JSON line of the streamed answer; a refused request is thrown with its message. */
 async function stream(path, body, onLine) {
-  const response = await fetch(path, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const response = await fetch(`concepts/${path}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
   if (!response.ok) {
     const failure = await response.json().catch(() => ({}));
     throw new Error(failure.message || `${response.status} ${response.statusText}`);
@@ -89,17 +90,29 @@ function callTracker() {
 
 async function loadStatus() {
   const status = await (await fetch('status')).json();
+  // the page to set models up on, in an application that has one: the rest of the demo is there too
+  const {setupPage} = await (await fetch('concepts/setup')).json();
+  $('demo-link').hidden = !setupPage;
+  $('setup-here').hidden = !setupPage;
+  $('setup-elsewhere').hidden = Boolean(setupPage);
+  if (setupPage) $('setup-here').querySelector('a').href = setupPage;
   const configured = status.providers.filter(p => p.configured).map(p => p.key);
   const small = status.serving && status.serving.SMALL ? status.serving.SMALL.text : null;
   $('status').innerHTML = configured.length
       ? `${badge('b-ok', 'connected')}${small ? ` SMALL: <code>${esc(small)}</code>` : ''}`
-      : `${badge('b-warn', 'no provider')} Export a provider's credential before starting the process (AGENTS.md names the variables). Admission runs without one.`;
+      : `${badge('b-warn', 'no provider')} Admission runs without one.`;
+  const missing = [configured.length ? null : 'a credential', status.catalog.found ? null : 'a catalog'].filter(Boolean);
+  if (missing.length) {
+    $('setup-missing').innerHTML = `<b>Missing now: ${esc(missing.join(' and '))}.</b>`
+        + (configured.length ? ' The sections run on the models the providers ship with, at their entry-tier limits.' : '');
+    $('setup').hidden = false;
+  }
   await loadRaced(status);
 }
 
 /** The models a race runs now, by grade, behind a spoiler: the server's own list, graded from the catalog. */
 async function loadRaced(status) {
-  const ids = await (await fetch('benchmark/models')).json();
+  const ids = await (await fetch('concepts/benchmark/models')).json();
   if (!ids.length) return;
   // race.js's grade map, which its table reads too
   gradeOf = Object.fromEntries(status.entries.map(e => [e.id, e.grade]));
@@ -390,7 +403,7 @@ section('exceptions-form', async data => {
 // ---- 4. admission -------------------------------------------------------------------------
 
 section('admission-form', async data => {
-  const setup = await (await fetch('admission/batch')).json();
+  const setup = await (await fetch('concepts/admission/batch')).json();
   const workers = data.get('workers') ? Number(data.get('workers')) : null;
   const retry = batchSide(setup, $('admission-retry'), false, side => workers === null
       ? {bar: '', text: `virtual, ${side.count('asleep')} asleep`}

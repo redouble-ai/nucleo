@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * browser, and the admission drill, whose model is a fake one, runs whole. Its stream shows what
  * the admission section promises: every call sent once and none refused, while the work that
  * needs no model goes ahead. The sections that call a real model are refused with the runtime's
- * own message. {@link RetryRunTest} holds the section's other side.
+ * own message. The engine's {@code RetryRunTest} holds the section's other side.
  *
  * @author Andrey Santrosyan
  * @since 0.1.6 (2026-11-30)
@@ -41,12 +41,18 @@ class NucleoConceptsApplicationTest {
     void theRootSendsTheBrowserToTheConceptsPage() throws Exception {
         mvc.perform(get("/")).andExpect(status().isFound()).andExpect(header().string("Location", "/concepts.html"));
         mvc.perform(get("/concepts.html")).andExpect(status().isOk());
+        mvc.perform(get("/docs")).andExpect(status().isFound()).andExpect(header().string("Location", "/docs/index.html"));
+    }
+
+    @Test
+    void thisApplicationHasNoPageToSetModelsUpOn() throws Exception {
+        mvc.perform(get("/concepts/setup")).andExpect(status().isOk()).andExpect(content().json("{\"setupPage\":null}"));
     }
 
     @Test
     void admissionSendsEveryCallOnceAndTheModelRefusesNone() throws Exception {
         List<BatchItem> items = CallBatch.demo().getItems();
-        List<JsonNode> lines = run("/admission", "{}");
+        List<JsonNode> lines = run("/concepts/admission", "{}");
         JsonNode last = lines.get(lines.size() - 1);
         assertEquals("workflow_complete", last.get("type").asText(), "the drill ends in its answer: " + last);
         assertEquals(items.stream().filter(item -> item.getTokens() > 0).count(), last.get("answer").get("requests").asLong(), "each call is sent once");
@@ -69,18 +75,18 @@ class NucleoConceptsApplicationTest {
 
     @Test
     void thePageIsToldTheBatchBeforeItRuns() throws Exception {
-        String body = mvc.perform(get("/admission/batch")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String body = mvc.perform(get("/concepts/admission/batch")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertEquals(90, JSON.readTree(body).get("items").size());
     }
 
     @Test
     void aThreadPoolOfNoThreadsIsRefused() throws Exception {
-        mvc.perform(post("/admission/retry").contentType(MediaType.APPLICATION_JSON).content("{\"workers\":0}")).andExpect(status().isBadRequest());
+        mvc.perform(post("/concepts/admission/retry").contentType(MediaType.APPLICATION_JSON).content("{\"workers\":0}")).andExpect(status().isBadRequest());
     }
 
     @Test
     void aSectionThatCallsAModelIsRefusedWithTheRuntimesOwnMessage() throws Exception {
-        List<JsonNode> lines = run("/exceptions", "{\"query\":\"Where is my order 1002?\"}");
+        List<JsonNode> lines = run("/concepts/exceptions", "{\"query\":\"Where is my order 1002?\"}");
         JsonNode last = lines.get(lines.size() - 1);
         assertEquals("workflow_failed", last.get("type").asText(), "with no credential the run ends in the refusal: " + last);
         assertTrue(last.get("message").asText().contains("AWS_REGION"), "the refusal names what to provide: " + last);

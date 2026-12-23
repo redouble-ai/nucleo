@@ -15,12 +15,23 @@
 <body class="lean">
 <div class="titlebar"><a class="brand" href="https://redouble.ai" aria-label="Redouble AI"><img src="redoubleAI.svg" alt="Redouble AI" height="20"></a> <span class="app">Nucleo</span> <span class="dim">concepts, running</span>
   <a class="doc-link" href="docs/index.html">documentation</a>
+  <a class="doc-link" id="demo-link" href="index.html" hidden>all of the demo</a>
 </div>
 <main>
 <header>
   <h1>Nucleo concepts</h1>
   <div id="status" class="muted">Loading…</div>
 </header>
+<div id="setup" class="callout warn" hidden>
+  <h3>Set up your models first</h3>
+  <p>Every section but Admission calls real models, so the demo needs a provider's credential and a catalog of the models your account can call. <span id="setup-missing"></span></p>
+  <p id="setup-here" hidden><a>Credentials and models</a>, the first section of the demo, takes you through both.</p>
+  <div id="setup-elsewhere" hidden>
+    <p>Not sure how? Run the main demo instead. It takes you through both, and has this page too:</p>
+    <pre>cd nucleo-demo
+java -jar target/nucleo-demo.jar</pre>
+  </div>
+</div>
 
 <section id="scope">
   <h2><span class="n">1</span> Scope</h2>

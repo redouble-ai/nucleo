@@ -7,6 +7,7 @@
 package ai.redouble.demo.quarkus;
 
 import ai.redouble.demo.*;
+import ai.redouble.demo.concepts.*;
 import ai.redouble.demo.extract.*;
 import jakarta.enterprise.context.*;
 import jakarta.enterprise.inject.*;
@@ -39,6 +40,13 @@ public class DemoProducers {
     public DemoCatalog demoCatalog() {
         // no discovery command: this host runs the discovery from its page's Discover button only
         return new DemoCatalog("nucleo-demo-quarkus", null);
+    }
+
+    /** The concepts page's runs; its setup is the first section of this host's own page. */
+    @Produces
+    @ApplicationScoped
+    public ConceptRuns conceptRuns() {
+        return new ConceptRuns("index.html#setup");
     }
 
     /** The shared write-side catalog logic, over this host's session credential store. */

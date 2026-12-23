@@ -55,6 +55,13 @@
             <artifactId>nucleo-demo-engine</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- What the demo's Spring applications share: the concepts page's endpoints and how an
+             endpoint streams a run -->
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-demo-spring</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- The POI/PDFBox reader: on the JVM the Spring host reads Office and PDF locally,
              overriding the engine's toolkit-free default -->
         <dependency>

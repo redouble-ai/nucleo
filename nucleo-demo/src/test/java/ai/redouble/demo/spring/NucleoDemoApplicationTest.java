@@ -41,6 +41,21 @@ class NucleoDemoApplicationTest {
     }
 
     @Test
+    void theConceptsPageIsServedHereAndSendsAPersonToThisDemosOwnSetup() throws Exception {
+        mvc.perform(get("/concepts.html")).andExpect(status().isOk());
+        mvc.perform(get("/concepts/setup")).andExpect(status().isOk()).andExpect(jsonPath("$.setupPage").value("index.html#setup"));
+        mvc.perform(get("/concepts/admission/batch")).andExpect(status().isOk()).andExpect(jsonPath("$.items", not(empty())));
+        // a refused request has its status before a stream is opened
+        mvc.perform(post("/concepts/scope").contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"Where is my order?\"}"))
+                .andExpect(status().isBadRequest()).andExpect(status().reason(startsWith("bound:")));
+    }
+
+    @Test
+    void theDocumentationsBarePathLeadsToItsFrontPage() throws Exception {
+        mvc.perform(get("/docs")).andExpect(status().isFound()).andExpect(header().string("Location", "/docs/index.html"));
+    }
+
+    @Test
     void statusReportsTheRuntimeEveryProviderAndTheCatalogFileItReads() throws Exception {
         mvc.perform(get("/status"))
                 .andExpect(status().isOk())

@@ -27,12 +27,11 @@ import org.springframework.web.server.*;
 import org.springframework.web.servlet.mvc.method.annotation.*;
 import tools.jackson.databind.*;
 
-import java.io.*;
-import java.net.*;
 import java.security.*;
-import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+
+import static ai.redouble.demo.spring.shared.RunResponses.*;
 
 /**
  * The doors of the demo, which the page at {@code /} ({@code static/index.html}) walks a
@@ -67,18 +66,6 @@ public class DemoController {
         this.corpus = corpus;
     }
 
-    /**
-     * The embedded documentation lives under {@code META-INF/resources/docs}, generated into
-     * the engine jar from the reactor's own markdown at build time; static serving has no
-     * directory index, so the bare path forwards to the site's front page.
-     */
-    @GetMapping("/docs")
-    public ResponseEntity<Void> docs() {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setLocation(URI.create("/docs/index.html"));
-        return new ResponseEntity<>(headers, HttpStatus.FOUND);
-    }
-
     @GetMapping("/skills")
     public List<SkillEntry> skills() {
         return DemoApi.skills();
@@ -110,25 +97,8 @@ public class DemoController {
         if (input.grade() != null) {
             agent.setGrade(input.grade());
         }
-        ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
-        AgentTrace trace = new AgentTrace(json::writeValueAsString, workflow.getWorkflowId(), agent.getId(), line -> {
-            try {
-                emitter.send(line, MediaType.APPLICATION_NDJSON);
-            }
-            catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }, emitter::complete);
-        RunStream.start(runtime.dispatcher(), agent, trace, "agent-trace");
-        return emitter;
-    }
-
-    /**
-     * The workflow's owner is the caller. This process has no login, so the container hands
-     * it no principal; a host with one puts its authenticated user here and never a constant.
-     */
-    private static String user(Principal principal) {
-        return principal != null ? principal.getName() : "anonymous";
+        return stream((line, onEnd) -> RunStream.start(runtime.dispatcher(), agent,
+                new AgentTrace(json::writeValueAsString, workflow.getWorkflowId(), agent.getId(), line, onEnd), "agent-trace"));
     }
 
     /**
@@ -141,22 +111,6 @@ public class DemoController {
     @GetMapping("/status")
     public RuntimeStatus status() {
         return admin.status();
-    }
-
-    /** Maps the shared write-side refusals to this framework's status codes. */
-    private static <T> T mapped(java.util.function.Supplier<T> op) {
-        try {
-            return op.get();
-        }
-        catch (IllegalArgumentException refused) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, refused.getMessage(), refused);
-        }
-        catch (IllegalStateException conflict) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, conflict.getMessage(), conflict);
-        }
-        catch (UncheckedIOException failed) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, failed.getMessage(), failed);
-        }
     }
 
     /**
@@ -302,17 +256,8 @@ public class DemoController {
         Identifiable workflow = Job.workflow(user(principal), "decide");
         PriceChangeFinder finder = new PriceChangeFinder(workflow);
         finder.setInput(new Folder(corpus.directory().toString()));
-        ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
-        DecisionTrace trace = new DecisionTrace(workflow.getWorkflowId(), finder.getId(), line -> {
-            try {
-                emitter.send(line, MediaType.APPLICATION_NDJSON);
-            }
-            catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }, emitter::complete);
-        RunStream.start(runtime.dispatcher(), finder, trace, "decision-trace");
-        return emitter;
+        return stream((line, onEnd) -> RunStream.start(runtime.dispatcher(), finder,
+                new DecisionTrace(workflow.getWorkflowId(), finder.getId(), line, onEnd), "decision-trace"));
     }
 
     /**
@@ -347,17 +292,8 @@ public class DemoController {
         DemoQuery query = new DemoQuery();
         query.setQuery(input.query());
         benchmark.setInput(query);
-        ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
-        BenchmarkRace race = new BenchmarkRace(json::writeValueAsString, workflow.getWorkflowId(), benchmark.getId(), line -> {
-            try {
-                emitter.send(line, MediaType.APPLICATION_NDJSON);
-            }
-            catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }, emitter::complete);
-        race.start(runtime.dispatcher(), benchmark, raced, input.runs());
-        return emitter;
+        return stream((line, onEnd) -> new BenchmarkRace(json::writeValueAsString, workflow.getWorkflowId(), benchmark.getId(), line, onEnd)
+                .start(runtime.dispatcher(), benchmark, raced, input.runs()));
     }
 
     private static <T> T await(JobHandle<T> handle) {

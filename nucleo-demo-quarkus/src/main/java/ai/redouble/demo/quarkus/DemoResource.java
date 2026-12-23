@@ -16,18 +16,15 @@ import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.quarkus.*;
 import ai.redouble.nucleo.tools.benchmark.*;
 import ai.redouble.nucleo.tools.builtin.*;
-import com.fasterxml.jackson.core.*;
 import com.fasterxml.jackson.databind.*;
-import io.quarkus.runtime.annotations.*;
 import jakarta.inject.*;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
 
-import java.io.*;
-import java.nio.charset.*;
-import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+
+import static ai.redouble.demo.quarkus.RunResponses.*;
 
 /**
  * The doors of the demo under Quarkus: the same engine the Spring host serves, behind JAX-RS
@@ -101,10 +98,8 @@ public class DemoResource {
         if (input.grade() != null) {
             agent.setGrade(input.grade());
         }
-        BlockingQueue<String> lines = new LinkedBlockingQueue<>();
-        AgentTrace trace = new AgentTrace(this::toJson, workflow.getWorkflowId(), agent.getId(), lines::add, () -> lines.add(END));
-        RunStream.start(runtime.dispatcher(), agent, trace, "agent-trace");
-        return Response.ok(stream(lines)).build();
+        return stream((line, onEnd) -> RunStream.start(runtime.dispatcher(), agent,
+                new AgentTrace(serializer(json), workflow.getWorkflowId(), agent.getId(), line, onEnd), "agent-trace"));
     }
 
     /**
@@ -135,25 +130,8 @@ public class DemoResource {
         DemoQuery query = new DemoQuery();
         query.setQuery(input.query());
         benchmark.setInput(query);
-        BlockingQueue<String> lines = new LinkedBlockingQueue<>();
-        BenchmarkRace race = new BenchmarkRace(this::toJson, workflow.getWorkflowId(), benchmark.getId(), lines::add, () -> lines.add(END));
-        race.start(runtime.dispatcher(), benchmark, raced, input.runs());
-        return Response.ok(stream(lines)).build();
-    }
-
-    /**
-     * The container's Jackson mapper as an unchecked serializer, so the traces can name a line
-     * without a checked exception. A serialization failure is thrown as a plain runtime exception,
-     * not the {@link UncheckedIOException} or {@link IllegalStateException} the trace takes for a
-     * reader that left, so a real failure propagates rather than being mistaken for a lost stream.
-     */
-    private String toJson(Object value) {
-        try {
-            return json.writeValueAsString(value);
-        }
-        catch (JsonProcessingException e) {
-            throw new RuntimeException("Could not serialize a run's line to JSON", e);
-        }
+        return stream((line, onEnd) -> new BenchmarkRace(serializer(json), workflow.getWorkflowId(), benchmark.getId(), line, onEnd)
+                .start(runtime.dispatcher(), benchmark, raced, input.runs()));
     }
 
     @GET
@@ -225,42 +203,6 @@ public class DemoResource {
         return mapped(() -> admin.order(edit));
     }
 
-    /**
-     * Maps the shared write-side refusals to this framework's status codes, carrying the rule it
-     * broke as {@code {"message": ...}} - the shape the Spring host returns and the page reads.
-     */
-    private static <T> T mapped(java.util.function.Supplier<T> op) {
-        try {
-            return op.get();
-        }
-        catch (IllegalArgumentException refused) {
-            throw refusal(Response.Status.BAD_REQUEST, refused.getMessage());
-        }
-        catch (IllegalStateException conflict) {
-            throw refusal(Response.Status.CONFLICT, conflict.getMessage());
-        }
-        catch (UncheckedIOException failed) {
-            throw refusal(Response.Status.INTERNAL_SERVER_ERROR, failed.getMessage());
-        }
-    }
-
-    private static WebApplicationException refusal(Response.Status status, String message) {
-        return refusal(status, message, null);
-    }
-
-    private static WebApplicationException refusal(Response.Status status, String message, Throwable cause) {
-        return new WebApplicationException(cause, Response.status(status).entity(new ErrorBody(message)).type(MediaType.APPLICATION_JSON).build());
-    }
-
-    /**
-     * A refusal body in the shape the page reads: the rule it broke under {@code message}. It is
-     * only ever the entity of a {@link Response} built at runtime, never a declared endpoint type,
-     * so Quarkus's build-time scan never sees it; it is registered for reflection here so the native
-     * image can serialize it.
-     */
-    @RegisterForReflection
-    public record ErrorBody(String message) {}
-
     @POST
     @Path("ask")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -330,9 +272,6 @@ public class DemoResource {
         return await(runtime.dispatcher().submit(doer));
     }
 
-    /** The line that ends a streamed run's queue. */
-    private static final String END = "\u0000";
-
     @GET
     @Path("decide")
     @Produces(MediaType.APPLICATION_JSON)
@@ -353,26 +292,8 @@ public class DemoResource {
         Identifiable workflow = Job.workflow("anonymous", "decide");
         PriceChangeFinder finder = new PriceChangeFinder(workflow);
         finder.setInput(new Folder(corpus.directory().toString()));
-        BlockingQueue<String> lines = new LinkedBlockingQueue<>();
-        DecisionTrace trace = new DecisionTrace(workflow.getWorkflowId(), finder.getId(), lines::add, () -> lines.add(END));
-        RunStream.start(runtime.dispatcher(), finder, trace, "decision-trace");
-        return Response.ok(stream(lines)).build();
-    }
-
-    /** Drains a streamed run's line queue to the response until the trace's END sentinel closes it. */
-    private static StreamingOutput stream(BlockingQueue<String> lines) {
-        return out -> {
-            try {
-                for (String line = lines.take(); !END.equals(line); line = lines.take()) {
-                    out.write(line.getBytes(StandardCharsets.UTF_8));
-                    out.flush();
-                }
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while streaming the run", e);
-            }
-        };
+        return stream((line, onEnd) -> RunStream.start(runtime.dispatcher(), finder,
+                new DecisionTrace(workflow.getWorkflowId(), finder.getId(), line, onEnd), "decision-trace"));
     }
 
     private static <T> T await(JobHandle<T> handle) {

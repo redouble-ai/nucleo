@@ -28,6 +28,12 @@ the page calls. Two host applications serve it and add only their framework's wi
 
 Because the logic is in the engine, the two hosts answer every endpoint the same way.
 
+## The concepts page
+
+Once your models are set up in the first step, a second page, `concepts` in the title bar,
+shows why an agent needs a runtime: five concepts, each running
+([The concepts page](../../../../../../../nucleo-demo-engine/src/main/java/ai/redouble/demo/concepts/PACKAGE.md)).
+
 ## The steps
 
 ### 1. Credentials and models

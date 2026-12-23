@@ -77,6 +77,7 @@
         <module>nucleo-examples</module>
         <module>nucleo-demo-engine</module>
         <module>nucleo-demo-poi</module>
+        <module>nucleo-demo-spring</module>
         <module>nucleo-demo</module>
         <module>nucleo-demo-quarkus</module>
         <module>nucleo-concepts-demo</module>

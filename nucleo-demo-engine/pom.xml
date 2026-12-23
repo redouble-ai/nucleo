@@ -44,6 +44,20 @@
             <groupId>ai.redouble</groupId>
             <artifactId>nucleo-core</artifactId>
         </dependency>
+        <!-- The agents and tools the concepts page runs are the code the documentation shows.
+             Only the examples' own classes: their web framework and providers stay with the
+             programs that run them, and each host brings its own -->
+        <dependency>
+            <groupId>ai.redouble</groupId>
+            <artifactId>nucleo-examples</artifactId>
+            <version>${project.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <!-- Build-time only: the site generator that embeds the documentation under
              META-INF/resources/docs (see the exec execution below), where both host
              frameworks serve it. Provided scope keeps it and its markdown renderer off the

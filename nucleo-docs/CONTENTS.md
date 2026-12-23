@@ -175,7 +175,7 @@ image.
 - [The demo, step by step](../nucleo-demo/src/main/java/ai/redouble/demo/PACKAGE.md)
   - [An agent on a decision model](../nucleo-demo-engine/src/main/java/ai/redouble/demo/decide/PACKAGE.md)
   - [The demo on Quarkus](../nucleo-demo-quarkus/src/main/java/ai/redouble/demo/quarkus/PACKAGE.md)
-- [The concepts demo](../nucleo-concepts-demo/src/main/java/ai/redouble/demo/concepts/PACKAGE.md)
+- [The concepts page](../nucleo-demo-engine/src/main/java/ai/redouble/demo/concepts/PACKAGE.md)
 
 ## Inside the runtime
 
