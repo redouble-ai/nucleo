@@ -16,13 +16,14 @@ import java.util.function.*;
 
 /**
  * Runs the batch the usual way, with no part of the runtime: an executor, and a call that is
- * refused with a 429 waits and tries again. The wait is the random exponential backoff that
- * providers recommend, at random between one second and a ceiling that doubles with every
- * refusal, up to a minute; a call is retried until it is served. While it sleeps, it keeps its
- * thread. The other side of the section is {@link AdmissionDrill}.
+ * refused with a 429 waits and tries again. The wait is a random exponential backoff, at random
+ * between one second and a ceiling that doubles with every refusal, up to a minute; a call is
+ * retried until it is served. While it sleeps, it keeps its thread. The other side of the
+ * section is {@link AdmissionDrill}.
  *
  * <p>Every change of an item is one line: {@code {type: "item", number, state, refusals}}, with
- * {@code state} one of {@code running}, {@code asleep} and {@code done}. The last line is
+ * {@code state} one of {@code running}, {@code asleep} and {@code done}; an {@code asleep} line
+ * also carries {@code sleepMs}, how long that sleep lasts. The last line is
  * {@code workflow_complete} with the {@link BatchOutcome}, or {@code workflow_failed} with the
  * message, as on every other run of the page.
  *
@@ -98,8 +99,9 @@ public class RetryRun {
             }
             catch (Http429Exception refused) {
                 refusals++;
-                report(item, "asleep", refusals);
-                Thread.sleep(backoffMs(refusals));
+                long sleepMs = backoffMs(refusals);
+                write(Map.of("type", "item", "number", item.getNumber(), "state", "asleep", "refusals", refusals, "sleepMs", sleepMs));
+                Thread.sleep(sleepMs);
             }
         }
     }

@@ -456,7 +456,7 @@ function batchSide({items, tokensPerMinute}, target, reserves, threads) {
   const side = {
     outcome: null, failure: null, noModelDoneMs: 0, asleepMs: 0, runningMs: 0,
     count: state => [...cells.values()].filter(cell => cell.state === state).length,
-    set(number, state, refusals) {
+    set(number, state, refusals, sleepMs) {
       const now = performance.now();
       side.asleepMs += side.count('asleep') * (now - at);
       side.runningMs += side.count('running') * (now - at);
@@ -464,6 +464,8 @@ function batchSide({items, tokensPerMinute}, target, reserves, threads) {
       const cell = cells.get(number);
       cell.state = state;
       if (refusals !== undefined) cell.refusals = refusals;
+      // a sleeping call shows the seconds left of its sleep in place of its tokens
+      cell.wakeAt = state === 'asleep' ? now + sleepMs : null;
       if (state === 'done' && cell.item.tokens === 0) side.noModelDoneMs = now - started;
     },
     elapsedMs: () => side.outcome ? side.outcome.elapsedMs : performance.now() - started,
@@ -488,8 +490,8 @@ function batchSide({items, tokensPerMinute}, target, reserves, threads) {
           <span>Threads</span><span>${thread.bar}</span><span>${esc(thread.text)}</span>
           <span>Model utilization</span><span class="meter"><i style="width:${tokens}%"></i><i class="reserved" style="width:${reserved}%"></i></span><span><b>${tokens}% used</b>${reserved ? `, ${reserved}% reserved` : ''}${tokens + reserved < 95 ? `, ${100 - tokens - reserved}% wasted` : ''}</span>
         </div>
-        <div class="board">${[...cells.values()].map(({item, state, refusals}) =>
-          `<div class="cell ${state}${item.tokens >= 5000 ? ' large' : ''}">${item.tokens ? `${item.tokens / 1000}K` : 'no AI'}<small>${refusals ? `${refusals}×429` : ''}</small></div>`).join('')}</div>
+        <div class="board">${[...cells.values()].map(({item, state, refusals, wakeAt}) =>
+          `<div class="cell ${state}${item.tokens >= 5000 ? ' large' : ''}">${wakeAt ? `<b class="countdown">${Math.max(0, Math.ceil((wakeAt - performance.now()) / 1000))} s</b>` : item.tokens ? `${item.tokens / 1000}K` : 'no AI'}<small>${refusals ? `${refusals}×429` : ''}</small></div>`).join('')}</div>
         ${side.failure ? `<div class="callout bad">${esc(side.failure)}</div>` : ''}`;
     },
     end(l) {
@@ -502,7 +504,7 @@ function batchSide({items, tokensPerMinute}, target, reserves, threads) {
 
 function runRetry(workers, side) {
   return stream('admission/retry', {workers}, l => {
-    if (l.type === 'item') side.set(l.number, l.state, l.refusals);
+    if (l.type === 'item') side.set(l.number, l.state, l.refusals, l.sleepMs);
     side.end(l);
   });
 }

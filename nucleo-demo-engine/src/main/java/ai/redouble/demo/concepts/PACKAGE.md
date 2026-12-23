@@ -69,8 +69,8 @@ text the model read and whether it was told it may fix the call.
 thirty that need none, run twice side by side. The model is a fake one, `FakeModel`: it counts
 tokens against a limit per minute and refuses a call that does not fit with a 429, and each side
 has its own. On the left, `RetryRun`, with no part of the runtime: the work goes to an executor,
-and a refused call sleeps for the random exponential backoff that providers recommend and tries
-again, keeping its thread while it sleeps. The form chooses what it runs on: a pool of 32
+and a refused call sleeps for a random exponential backoff, up to a minute, and tries again,
+keeping its thread while it sleeps; its box counts down the seconds left of the sleep. The form chooses what it runs on: a pool of 32
 threads, of 8, or virtual threads. In a pool the sleepers soon hold every thread, and the work
 that needs no model waits behind them; with more threads it waits less and more calls are
 refused, and on virtual threads it does not wait, and the most calls are refused. On the right, `AdmissionDrill`

@@ -34,6 +34,7 @@ pre.json mark.changed { background: rgba(220, 60, 60, .35); color: inherit; bord
 .cell.asleep { background: rgba(220, 60, 60, .45); }
 .cell.done { background: rgba(40, 160, 80, .35); }
 .cell.large { grid-column: span 2; font-weight: 600; }
+.cell .countdown { font-variant-numeric: tabular-nums; }
 .cell small { display: block; min-height: 1.2em; font-size: .8em; line-height: 1.2; }
 .legend .cell { display: inline-block; padding: .2rem .7rem; margin-right: .4rem; }
 .clock { font-size: 1.6rem; font-variant-numeric: tabular-nums; margin-right: .5rem; }
