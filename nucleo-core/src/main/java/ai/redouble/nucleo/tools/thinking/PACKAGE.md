@@ -65,7 +65,9 @@ run. A thinker called by another thinker returns its answer to the caller instea
 
 `SubThinker` is the `SingleObjectiveThinker` behind the `sub_thinker` tool, the sub-agent a
 thinker's model can start on part of its problem ([Tools, thinkers and
-doers](../PACKAGE.md)).
+doers](../PACKAGE.md)). A sub-agent holds at most its parent's tools: it starts with those its
+parent holds, and adds from the catalog only what its parent would be granted and it is granted
+itself ([Palettes and the tool registry](../registry/PACKAGE.md)).
 
 ## A chat: `ChatThinker` and `ReactiveThinker`
 

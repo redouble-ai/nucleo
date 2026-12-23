@@ -87,8 +87,23 @@ guardrail. The third argument builds a fresh guardrail per check from the reques
 The guardrail runs as that thinker's child and gives one answer whichever way the model reaches
 the tool, through `request_tools` or by calling it by name.
 The admission guardrails a tool class declares itself run as well. A guardrail's refusal reaches the model
-as the reason the tool was not granted, and a guardrail that crashes reaches it as an internal
-error, never as a verdict. Every grant and refusal goes through this one door, so the record
+as the reason the tool was not granted, and a guardrail that crashes, or a rule whose guardrail
+cannot be built, reaches it as an internal error, never as a verdict. The rules registered on
+the hub run when a tool is asked for and at no other time; a call to a tool the thinker
+already holds meets only the admission guardrails the tool declares itself.
+
+A sub-agent holds at most its parent's tools. It starts with those its parent holds, and adds
+from the catalog only what its parent would be granted and it is granted itself: `ToolHub`
+judges a `SubThinker`'s request as the thinker that started it first, with every rule and
+guardrail that thinker would meet and up the whole chain of sub-agents, and then as the
+sub-agent. A rule registered for `SubThinker` governs what sub-agents add and leaves what they
+started with. The guardrails that judge a request as the parent run as the parent's children
+and are recorded under it, so one thinker's rule may run from several threads at once. A
+thinker closes its catalog to its sub-agents in `reconcileCatalog`; removing a tool in
+`reconcileToolRegistry` leaves it in the catalog. Outside the guarantee: a named thinker held
+as a tool is its own agent with its own palette, a `ToolRegistryAware` tool that writes to the
+registry it is handed is the application's own code, and a tool the parent removes after a
+sub-agent was built stays with that running sub-agent. Every grant and refusal goes through this one door, so the record
 of what a model asked for and what it got is complete. [Scope and the trust
 boundary](../guardrails/PACKAGE.md) explains the kinds of guardrail.
 

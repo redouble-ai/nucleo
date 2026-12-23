@@ -65,7 +65,8 @@ A thinker declares each of the two paths separately:
 
 An application can gate the model's path: `ToolHub.registerSkillAdmission` attaches an
 admission rule (for a thinker class and a skill name, glob or predicate) that runs before a
-skill is admitted, and a rejected name goes back to the model with the reason. The text of
+skill is admitted, and a rejected name goes back to the model with the reason. A sub-agent's
+request is judged as the thinker that started it and then as the sub-agent. The text of
 every skill passes the same guardrails as any prompt: wire
 `Prompts.addBaselineGuardrail` and every produced prompt is checked, skill bodies and
 descriptions included. Nothing is attached by default.

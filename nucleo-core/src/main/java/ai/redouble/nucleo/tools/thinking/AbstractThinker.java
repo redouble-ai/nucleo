@@ -556,6 +556,10 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      * see and call" - both the prompt-side tool definitions and the dispatcher's
      * lookup table read from the same {@link #toolRegistry}, so unregistering a
      * tool here guarantees the LLM neither sees it nor can invoke it.
+     *
+     * <p>It does not close the catalog: a tool removed here can be asked for again, by
+     * this thinker and by a sub-agent it starts. A thinker that must never be granted a
+     * tool, nor have its sub-agents granted it, removes it in {@link #reconcileCatalog}.
      */
     protected void reconcileToolRegistry() {
         if (getDepth().ordinal() >= delegationThreshold().ordinal()) {
@@ -663,6 +667,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      * </ul>
      * Removing a provider here guarantees the LLM is neither shown its name nor can
      * activate it through {@code request_tools}, regardless of caching or hallucination.
+     * The same holds for every sub-agent this thinker starts: a {@link SubThinker} asks
+     * from what this hook answered when it was built.
      *
      * <p>Like {@link #reconcileToolRegistry()}, this gives the thinker full
      * code-level control over what its LLM may see and use, with the thinker's input
@@ -670,6 +676,16 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      */
     protected Set<ToolProvider> reconcileCatalog(Set<ToolProvider> compatible) {
         return compatible;
+    }
+
+    /**
+     * The thinker this one works for, and null for a thinker that works for none. A
+     * {@link SubThinker} answers the thinker that started it. {@link ToolHub} judges a
+     * request from a thinker that works for another as that other thinker first, so a
+     * sub-agent adds from the catalog only what the thinker it works for would be granted.
+     */
+    AbstractThinker<?, ?> worksFor() {
+        return null;
     }
 
     /**

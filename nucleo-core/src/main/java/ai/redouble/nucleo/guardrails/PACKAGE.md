@@ -119,7 +119,10 @@ call, which is the guarantee: the refusal holds for a doer submitting the tool d
 for every other route. For a tool you do not own, `ToolHub.registerAdmission` attaches an
 admission guardrail by thinker class and tool class, by tool name pattern, or by a
 predicate over the provider, and `ToolHub` runs it when a thinker asks for the tool through
-`request_tools` ([Palettes and the tool registry](../tools/registry/PACKAGE.md)).
+`request_tools` and at no other time: it does not run at dispatch. A sub-agent's request is
+judged as the thinker that started it and then as the sub-agent, so such a rule holds for the
+sub-agents of the thinker it names ([Palettes and the tool
+registry](../tools/registry/PACKAGE.md)).
 
 **`AgentClassAllowListAdmissionGuardrail`**`(parent, agentClassNames)` pins a sensitive tool
 to the agents built around it. It refuses any other caller, a direct call included, naming

@@ -14,6 +14,7 @@ import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.prompt.*;
 import ai.redouble.nucleo.tools.*;
+import ai.redouble.nucleo.tools.registry.*;
 import ai.redouble.nucleo.tools.thinking.*;
 import org.junit.jupiter.api.*;
 
@@ -1532,6 +1533,206 @@ public class GuardrailEnforcementTest {
                 "a delegate of a read-only flow must itself be read-only - the binding travels like the scope");
         assertTrue(readOnly.delegateGuard.get().getScopes().contains(new ImpactCeiling(ToolImpact.READ_ONLY)),
                 "the binding rides the sealed guard: " + readOnly.delegateGuard.get().getScopes());
+    }
+
+    /** Sees every sub-agent input it is handed and refuses those it was told to. */
+    static class SubAgentInputGuard extends AbstractContentGuardrail<SubThinkerInput> {
+        static final AtomicInteger RUNS = new AtomicInteger();
+        private final boolean refuse;
+
+        SubAgentInputGuard(Identifiable parent, boolean refuse) {
+            super(parent);
+            this.refuse = refuse;
+        }
+
+        @Override
+        public Direction direction() {
+            return Direction.INPUT;
+        }
+
+        @Override
+        public Class<SubThinkerInput> targetType() {
+            return SubThinkerInput.class;
+        }
+
+        @Override
+        public void validate(SubThinkerInput target) throws GuardrailException {
+            RUNS.incrementAndGet();
+            if (refuse) {
+                throw new GuardrailException("sub-agent input refused by the caller's guardrail");
+            }
+        }
+    }
+
+    /** A spawner that declares a content guardrail on sub-agent inputs; its own input is of another type. */
+    static class GuardedSpawningThinker extends SpawningThinker {
+        private final boolean refuse;
+
+        GuardedSpawningThinker(Identifiable parent, boolean refuse) {
+            super(parent, "t1");
+            this.refuse = refuse;
+        }
+
+        @Override
+        public List<ContentGuardrail<?>> declareContentGuardrails() {
+            return List.of(new SubAgentInputGuard(this, refuse));
+        }
+    }
+
+    @Test
+    void aDelegateIsNotCheckedByTheGuardrailsItsCallerDeclaresForItself() throws Exception {
+        SubAgentInputGuard.RUNS.set(0);
+        GuardedSpawningThinker spawner = new GuardedSpawningThinker(root("test-user"), true);
+        spawner.setInput(new VoidThinkerInput());
+        JobDispatcher.getInstance().submit(spawner).get();
+        assertEquals(0, SubAgentInputGuard.RUNS.get(),
+                "a thinker's guardrails are written for its own input and answer; its delegate is held by scope, the ceiling and each tool's guardrails");
+    }
+
+    /** Passes, and counts the grants it judged for each class. */
+    static class CountingAdmissionGuard extends AbstractAdmissionGuardrail {
+        static final List<String> JUDGED_AS = new CopyOnWriteArrayList<>();
+
+        CountingAdmissionGuard(Identifiable parent) {
+            super(parent);
+        }
+
+        @Override
+        protected void checkAdmission() {
+            JUDGED_AS.add(getAdmissionContext().callerClassName());
+        }
+    }
+
+    /** What a delegate does on its own thread once it runs. */
+    interface DelegateWork {
+        void run(WorkingSubThinker delegate) throws Exception;
+    }
+
+    /** A real delegate whose loop is replaced by the work under test. */
+    static class WorkingSubThinker extends SubThinker {
+        private final DelegateWork work;
+
+        WorkingSubThinker(Identifiable parent, DelegateWork work) {
+            super(parent);
+            this.work = work;
+        }
+
+        ToolRegistry registry() {
+            return toolRegistry;
+        }
+
+        @Override
+        protected void runThinkingLoop(ConversationContext conversation, JobContext<SubThinkerOutput> context) throws LLMReadableCheckedException {
+            try {
+                work.run(this);
+            }
+            catch (Exception e) {
+                throw LLMReadableCheckedException.unwrap(e);
+            }
+        }
+
+        @Override
+        protected SubThinkerOutput getResult() {
+            SubThinkerOutput output = new SubThinkerOutput();
+            output.setSummary("work done");
+            return output;
+        }
+    }
+
+    /** Tenant-bound and read-only, with a catalog to ask from; starts one delegate that does the given work. */
+    static class CatalogSpawningThinker extends SpawningThinker implements TenantScoped {
+        private final DelegateWork work;
+
+        CatalogSpawningThinker(Identifiable parent, DelegateWork work) {
+            super(parent, "t1", true);
+            this.work = work;
+        }
+
+        @Override
+        public String getTenantId() {
+            return "t1";
+        }
+
+        @Override
+        protected ToolSelector declareCompatibleTools() {
+            return new ToolSelector(ai.redouble.nucleo.tools.builtin.DateCalculatorTool.class);
+        }
+
+        @Override
+        protected void runThinkingLoop(ConversationContext conversation, JobContext<VoidThinkerOutput> context) throws LLMReadableCheckedException {
+            WorkingSubThinker delegate = new WorkingSubThinker(this, work);
+            SubThinkerInput input = new SubThinkerInput();
+            input.setQuery("ask the hub from a delegate's own thread");
+            delegate.setInput(input);
+            try {
+                submitInIteration(1, delegate).get();
+            }
+            catch (Exception e) {
+                throw LLMReadableCheckedException.unwrap(e);
+            }
+        }
+    }
+
+    private static void startADelegateThatDoes(DelegateWork work) throws Exception {
+        CatalogSpawningThinker spawner = new CatalogSpawningThinker(root("test-user"), work);
+        spawner.setInput(new VoidThinkerInput());
+        JobDispatcher.getInstance().submit(spawner).get();
+    }
+
+    @Test
+    void aGrantJudgedAsTheParentPassesTheDoorOfATighterBoundDelegate() throws Exception {
+        ToolHub.getInstance().resetAll();
+        CountingAdmissionGuard.JUDGED_AS.clear();
+        ToolHub.getInstance().registerAdmission(CatalogSpawningThinker.class, "calculate_dates", CountingAdmissionGuard::new);
+        AtomicReference<RequestToolsResult> asked = new AtomicReference<>();
+        try {
+            startADelegateThatDoes(delegate -> asked.set(ToolHub.getInstance().requestTools(delegate, List.of("calculate_dates"), delegate.registry())));
+        }
+        finally {
+            ToolHub.getInstance().resetAll();
+        }
+        assertEquals(List.of("calculate_dates"), asked.get().getAdmitted(),
+                "a guardrail that runs as the parent's child, submitted from the delegate's thread, passes the door: " + asked.get().getRejected());
+        assertEquals(List.of(CatalogSpawningThinker.class.getName()), CountingAdmissionGuard.JUDGED_AS,
+                "the rule registered for the parent's class judged the delegate's request as the parent");
+    }
+
+    @Test
+    void aDelegateOfAThinkerThatIsNotRunningIsGrantedNothing() throws Exception {
+        ToolHub.getInstance().resetAll();
+        AtomicReference<RequestToolsResult> asked = new AtomicReference<>();
+        try {
+            startADelegateThatDoes(delegate -> {
+                CatalogSpawningThinker neverSubmitted = new CatalogSpawningThinker(delegate, ignored -> { });
+                WorkingSubThinker orphan = new WorkingSubThinker(neverSubmitted, ignored -> { });
+                asked.set(ToolHub.getInstance().requestTools(orphan, List.of("calculate_dates"), orphan.registry()));
+            });
+        }
+        finally {
+            ToolHub.getInstance().resetAll();
+        }
+        assertTrue(asked.get().getAdmitted().isEmpty(), "inside a running job, a grant is judged as a live thinker or refused");
+        assertTrue(asked.get().getRejected().get(0).getReason().contains("is not running"), asked.get().getRejected().get(0).getReason());
+    }
+
+    @Test
+    void aToolThatNamesAnAgentRefusesThatAgentsDelegateAtDispatch() throws Exception {
+        AtomicReference<Throwable> refusal = new AtomicReference<>();
+        AtomicBoolean executed = new AtomicBoolean(true);
+        startADelegateThatDoes(delegate -> {
+            FixtureTool tool = new FixtureTool(delegate);
+            tool.admissionGuards.add(new AgentClassAllowListAdmissionGuardrail(tool, Set.of(CatalogSpawningThinker.class.getName())));
+            tool.setInput("x");
+            try {
+                JobDispatcher.getInstance().submit(tool).get();
+            }
+            catch (ExecutionException e) {
+                refusal.set(refusalIn(e));
+            }
+            executed.set(tool.executed.get());
+        });
+        assertNotNull(refusal.get(), "a tool whose allow-list names an agent is refused to that agent's delegate: the caller is the delegate");
+        assertFalse(executed.get());
     }
 
     @Test

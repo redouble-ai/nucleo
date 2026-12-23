@@ -46,6 +46,20 @@ import java.util.function.*;
  *       deployment sets another.</li>
  * </ul>
  *
+ * <p><b>A sub-agent is granted at most what its parent would be.</b> A request from a
+ * {@link SubThinker} is judged as the thinker that started it first, by that thinker's own
+ * instance and class and up the whole chain of sub-agents, and then as the sub-agent
+ * itself; it is granted only when every judgement passes. A tool the parent holds needs no
+ * grant to the parent. The guardrails that judge a request as the parent run as the
+ * parent's children, so they are recorded under the parent and their cost is the parent's;
+ * the log names the sub-agent that asked. An admission rule's factory and guardrail may
+ * therefore run for one thinker from several threads at once, its own and its sub-agents'.
+ * Inside a running job the parent must still be running, or the grant is refused.
+ *
+ * <p>The rules registered here run when a tool or a skill is asked for, and at no other
+ * time: a call to a tool a thinker already holds meets only the admission guardrails the
+ * tool declares itself.
+ *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-03-14)
  */
@@ -277,11 +291,14 @@ public class ToolHub {
                         subject,
                         thinker.getClass().getSimpleName(),
                         cause);
-                return "Admission check failed due to internal error. Try a different tool or approach.";
+                return INTERNAL_ERROR;
             }
         }
         return null;
     }
+
+    /** What the model is told when a grant could not be judged because of a fault of ours. */
+    private static final String INTERNAL_ERROR = "Admission check failed due to internal error. Try a different tool or approach.";
 
     /**
      * Request tools by name with lazy admission. The compatible set is first routed
@@ -323,41 +340,16 @@ public class ToolHub {
                 continue;
             }
 
-            // Hub-registered rules plus the tool's own declared admission guardrails.
-            // Palette-time consultation is the token-saving half of admission; the same
-            // guards are enforced again at dispatch, which is the guarantee. Asking the
-            // tool requires an instance: it is a throwaway whose declared guard jobs run
-            // under the thinker's lineage - intentional, not a leak to "fix".
-            List<AdmissionGuardrail> guardrails = new ArrayList<>();
-            String rejectionReason = null;
-            AdmissionContext admissionContext =
-                    new AdmissionContext(thinker.getUserId(), thinker.getClass().getName(), provider.toolClass());
-            for (Function<Identifiable, AdmissionGuardrail> factory : findGuardrails(thinker, provider)) {
-                guardrails.add(factory.apply(thinker));
-            }
-            // Class-backed providers only: their create is a cheap constructor call. A
-            // dynamic provider's create acquires real resources (an MCP client), and its
-            // adapter has no declarations to read anyway.
-            if (provider instanceof ClassToolProvider) {
-                try {
-                    Tool<?, ?> probe = provider.create(thinker);
-                    guardrails.addAll(probe.declareAdmissionGuardrails());
-                }
-                catch (Exception e) {
-                    rejectionReason = "Admission check failed due to internal error. Try a different tool or approach.";
-                    log.error("ToolHub: could not consult declared admission guardrails of {}", toolName, e);
-                }
-            }
+            // A thinker that works for another is judged as that thinker first, and as
+            // itself only when that passed: it adds what both would be granted
+            String rejectionReason = toolRefusalAsCaller(thinker, provider);
             if (rejectionReason == null) {
-                rejectionReason = runAdmission(guardrails, admissionContext, toolName, thinker);
+                rejectionReason = toolRefusalFor(thinker, provider);
             }
             if (rejectionReason == null) {
                 targetRegistry.register(provider);
                 admitted.add(toolName);
-                log.info("ToolHub: admitted tool {} for {}{}",
-                        toolName,
-                        thinker.getClass().getSimpleName(),
-                        (guardrails.isEmpty() ? " (no guardrails)" : " (" + guardrails.size() + " guardrail(s) passed)"));
+                log.info("ToolHub: admitted tool {} for {}", toolName, thinker.getClass().getSimpleName());
             }
             else {
                 rejected.add(new RequestToolsResult.RejectedTool(toolName, rejectionReason));
@@ -367,6 +359,79 @@ public class ToolHub {
         result.setAdmitted(admitted);
         result.setRejected(rejected);
         return result;
+    }
+
+    /**
+     * Why this thinker is refused this tool, or null when it is granted: the rules
+     * registered here that apply to the thinker, then the admission guardrails the tool
+     * declares. Registers nothing. The same guardrails are enforced again at dispatch for
+     * the tool's own declarations, which is the guarantee; the rules registered here run
+     * only at this point. Asking the tool for its declarations requires an instance: a
+     * throwaway whose guard jobs run as the thinker's children. A rule or a tool whose
+     * guardrails cannot be built refuses the grant.
+     */
+    private String toolRefusalFor(Thinker<?, ?> thinker, ToolProvider provider) {
+        List<AdmissionGuardrail> guardrails = new ArrayList<>();
+        try {
+            for (Function<Identifiable, AdmissionGuardrail> factory : findGuardrails(thinker, provider)) {
+                guardrails.add(factory.apply(thinker));
+            }
+            // Class-backed providers only: their create is a cheap constructor call. A
+            // dynamic provider's create acquires real resources (an MCP client), and its
+            // adapter has no declarations to read anyway.
+            if (provider instanceof ClassToolProvider) {
+                guardrails.addAll(provider.create(thinker).declareAdmissionGuardrails());
+            }
+        }
+        catch (Exception e) {
+            log.error("ToolHub: could not build the admission guardrails of {} for {}", provider.name(), thinker.getClass().getSimpleName(), e);
+            return INTERNAL_ERROR;
+        }
+        return runAdmission(guardrails, new AdmissionContext(thinker.getUserId(), thinker.getClass().getName(), provider.toolClass()),
+                provider.name(), thinker);
+    }
+
+    /**
+     * Why the thinker this one works for would be refused this tool, or null when it would
+     * be granted it or when this thinker works for none. A thinker that holds the tool
+     * needs no grant. Judged up the whole chain, the first thinker first.
+     */
+    private String toolRefusalAsCaller(Thinker<?, ?> thinker, ToolProvider provider) {
+        AbstractThinker<?, ?> caller = callerOf(thinker);
+        if (caller == null) {
+            return null;
+        }
+        String ended = refusalForAnEndedCaller(caller);
+        if (ended != null) {
+            return ended;
+        }
+        if (caller.toolRegistry.hasTool(provider.name())) {
+            return null;
+        }
+        String refusal = toolRefusalAsCaller(caller, provider);
+        if (refusal == null) {
+            refusal = toolRefusalFor(caller, provider);
+        }
+        log.info("ToolHub: tool {} judged as {} for its sub-agent {}: {}", provider.name(), caller.getClass().getSimpleName(),
+                thinker.getJobId(), refusal == null ? "granted" : refusal);
+        return refusal;
+    }
+
+    private static AbstractThinker<?, ?> callerOf(Thinker<?, ?> thinker) {
+        return thinker instanceof AbstractThinker<?, ?> known ? known.worksFor() : null;
+    }
+
+    /**
+     * A grant is judged as the thinker a sub-agent works for, by guardrails that run as
+     * that thinker's children. Inside a running job that thinker must still be live, as
+     * {@link GuardrailEnforcer#admit} requires of a guardrail's parent; outside any job
+     * nothing is checked, as there.
+     */
+    private static String refusalForAnEndedCaller(AbstractThinker<?, ?> caller) {
+        if (JobContext.currentJob() != null && !JobDispatcher.getInstance().isLive(caller.getJobId())) {
+            return "Access denied: the thinker this sub-agent works for is not running";
+        }
+        return null;
     }
 
     // --- Skills: the same catalog and admission over Skill ---
@@ -472,20 +537,15 @@ public class ToolHub {
                 rejected.add(new RequestSkillResult.RejectedSkill(skillName, "Skill not found in compatible skills catalog"));
                 continue;
             }
-            List<AdmissionGuardrail> guardrails = new ArrayList<>();
-            for (Function<Identifiable, AdmissionGuardrail> factory : findSkillGuardrails(thinker, skill)) {
-                guardrails.add(factory.apply(thinker));
+            String rejectionReason = skillRefusalAsCaller(thinker, skill);
+            if (rejectionReason == null) {
+                rejectionReason = skillRefusalFor(thinker, skill);
             }
-            AdmissionContext admissionContext = new AdmissionContext(thinker.getUserId(), thinker.getClass().getName(), null);
-            String rejectionReason = runAdmission(guardrails, admissionContext, "skill " + skillName, thinker);
             if (rejectionReason == null) {
                 conversation.addSkill(skill);
                 loaded.add(skillName);
                 admitted.add(skillName);
-                log.debug("ToolHub: admitted skill {} for {}{}",
-                        skillName,
-                        thinker.getClass().getSimpleName(),
-                        (guardrails.isEmpty() ? " (no guardrails)" : " (" + guardrails.size() + " guardrail(s) passed)"));
+                log.debug("ToolHub: admitted skill {} for {}", skillName, thinker.getClass().getSimpleName());
             }
             else {
                 rejected.add(new RequestSkillResult.RejectedSkill(skillName, rejectionReason));
@@ -495,6 +555,41 @@ public class ToolHub {
         result.setAdmitted(admitted);
         result.setRejected(rejected);
         return result;
+    }
+
+    /** Why this thinker is refused this skill, or null when it is granted; the counterpart of {@link #toolRefusalFor}. */
+    private String skillRefusalFor(Thinker<?, ?> thinker, Skill skill) {
+        List<AdmissionGuardrail> guardrails = new ArrayList<>();
+        try {
+            for (Function<Identifiable, AdmissionGuardrail> factory : findSkillGuardrails(thinker, skill)) {
+                guardrails.add(factory.apply(thinker));
+            }
+        }
+        catch (Exception e) {
+            log.error("ToolHub: could not build the admission guardrails of skill {} for {}", skill.name(), thinker.getClass().getSimpleName(), e);
+            return INTERNAL_ERROR;
+        }
+        return runAdmission(guardrails, new AdmissionContext(thinker.getUserId(), thinker.getClass().getName(), null),
+                "skill " + skill.name(), thinker);
+    }
+
+    /** Why the thinker this one works for would be refused this skill; the counterpart of {@link #toolRefusalAsCaller}. */
+    private String skillRefusalAsCaller(Thinker<?, ?> thinker, Skill skill) {
+        AbstractThinker<?, ?> caller = callerOf(thinker);
+        if (caller == null) {
+            return null;
+        }
+        String ended = refusalForAnEndedCaller(caller);
+        if (ended != null) {
+            return ended;
+        }
+        String refusal = skillRefusalAsCaller(caller, skill);
+        if (refusal == null) {
+            refusal = skillRefusalFor(caller, skill);
+        }
+        log.info("ToolHub: skill {} judged as {} for its sub-agent {}: {}", skill.name(), caller.getClass().getSimpleName(),
+                thinker.getJobId(), refusal == null ? "granted" : refusal);
+        return refusal;
     }
 
     /**

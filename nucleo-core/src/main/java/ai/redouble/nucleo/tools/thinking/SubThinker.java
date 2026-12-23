@@ -30,6 +30,10 @@ import java.util.*;
  * is read-only itself. Nothing here arranges it: inheritance is a property of the one
  * door every submission crosses.
  *
+ * <p>A delegate declares no guardrails, its caller's included: those are written for the
+ * caller's own input and answer, which a delegate's are not. What holds a delegate is the
+ * scope and the ceiling it inherits and the guardrails of each tool it calls.
+ *
  * <p>Typed artifacts produced by tool calls flow back to the parent through the
  * standard artifact registry pipeline - no data corruption, no parsing from prose.
  *
@@ -48,17 +52,31 @@ import java.util.*;
  * for. The sub-agent's own depth (passed by the parent on the tool call) controls how
  * hard <em>it</em> works, not whether it may run.
  *
- * <p><b>The catalog travels with the tools.</b> At construction the delegate captures the
- * parent's reconciled {@code request_tools} and {@code request_skill} catalogs, and its
- * {@link #reconcileCatalog} / {@link #reconcileSkillCatalog} answer with that capture, so
- * its own doors offer exactly what the parent's offered at the moment of launch. The
- * parent's door instances themselves are not copied - they are per-turn catalog snapshots
- * the delegate's own reconcile rebuilds.
+ * <p><b>A delegate holds at most its parent's tools.</b> It starts with those its parent
+ * holds when it is built: the tools every thinker registers for itself (the clock, the
+ * artifact tools, the system-wide tools) are dropped where the parent gave them up, and
+ * {@code sub_thinker} is offered only when the parent held it. It adds from the catalog only
+ * what its parent would be granted at that moment and it is granted itself
+ * ({@link ToolHub}). Three things are outside this: a named thinker in the parent's palette
+ * is its own agent with its own palette, a tool that is handed its caller's registry and
+ * writes to it is the application's own code, and a tool the parent removes after the
+ * delegate was built stays with the running delegate.
+ *
+ * <p><b>The catalog travels with the tools.</b> At construction the delegate asks the
+ * parent's {@link #reconcileCatalog} and {@link #reconcileSkillCatalog} hooks for its
+ * {@code request_tools} and {@code request_skill} catalogs, and its own hooks answer with
+ * what they returned, so its doors offer the parent's catalog. Unless the parent's hook
+ * built a set of its own, that is the hub's set for the parent's class, which a later
+ * registration widens for the delegate as for the parent. A thinker closes its catalog to
+ * its delegates in {@code reconcileCatalog}; stripping its palette each turn in
+ * {@link #reconcileToolRegistry} leaves the catalog open to them. The parent's door
+ * instances themselves are not copied - they are per-turn catalog snapshots the delegate's
+ * own reconcile rebuilds.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-03-29)
  */
-@ToolName("sub_thinker")
+@ToolName(SubThinker.NAME)
 @LLMDescription("Spawn a focused sub-agent to investigate a specific aspect of the problem. " +
         "Use for decomposition by aspect (different angles on one subject), never to apply " +
         "the same operation to every iterand of a list - that belongs to the fan-out tools " +
@@ -75,10 +93,21 @@ import java.util.*;
         "this prevents them from converging on the same findings.")
 @Impact(ToolImpact.IRREVERSIBLE)
 public class SubThinker extends SingleObjectiveThinker<SubThinkerInput, SubThinkerOutput> {
+    /** The name the model calls this tool by. */
+    static final String NAME = "sub_thinker";
     private final String parentDisplayName;
-    /** The parent's reconciled tool catalog, captured at launch; what this delegate's request_tools offers. */
+    /** The thinker that started this delegate; null when its parent is no thinker. */
+    private final AbstractThinker<?, ?> caller;
+    /** Whether the thinker that started this delegate held {@code sub_thinker} when it did. */
+    private final boolean callerDelegates;
+    /**
+     * What the parent's {@link #reconcileCatalog} hook answered when this delegate was
+     * built; what this delegate's request_tools offers. It is the hub's own set for the
+     * parent's class, which a later registration widens, unless the parent's hook built a
+     * set of its own.
+     */
     private final Set<ToolProvider> parentCatalog;
-    /** The parent's reconciled skill catalog, captured at launch; what this delegate's request_skill offers. */
+    /** What the parent's {@link #reconcileSkillCatalog} hook answered when this delegate was built, as {@link #parentCatalog}. */
     private final Set<ai.redouble.nucleo.prompt.skill.Skill> parentSkillCatalog;
 
     /** The spawning seat's grade; a sub-agent has no seat of its own to declare one from. */
@@ -126,27 +155,57 @@ public class SubThinker extends SingleObjectiveThinker<SubThinkerInput, SubThink
             }
         }
         if (parent instanceof AbstractThinker<?, ?> parentThinker) {
+            this.caller = parentThinker;
+            this.callerDelegates = parentThinker.toolRegistry.hasTool(NAME);
             this.parentCatalog = parentThinker.reconcileCatalog(ToolHub.getInstance().resolveCompatibleTools(parentThinker));
             this.parentSkillCatalog = parentThinker.reconcileSkillCatalog(ToolHub.getInstance().resolveCompatibleSkills(parentThinker));
+            // At most the caller's tools: every thinker registers the clock, the artifact
+            // tools and the system-wide tools for itself, and a caller may have removed any
+            // of them. What the caller does not hold now, this delegate does not start with
+            for (ToolProvider provider : List.copyOf(toolRegistry.getAllProviders())) {
+                if (!parentThinker.toolRegistry.hasTool(provider.name())) {
+                    toolRegistry.unregister(provider.name());
+                }
+            }
         }
         else {
+            this.caller = null;
+            this.callerDelegates = false;
             this.parentCatalog = Set.of();
             this.parentSkillCatalog = Set.of();
         }
     }
 
+    @Override
+    AbstractThinker<?, ?> worksFor() {
+        return caller;
+    }
+
     /**
-     * The parent's tool catalog, captured at this delegate's launch. The hub resolves a
-     * catalog per thinker CLASS, which for SubThinker would freeze the first parent's
-     * catalog process-wide; answering from the capture keeps each delegate's catalog its
-     * own parent's.
+     * As every thinker's, and then without {@code sub_thinker} when the thinker that
+     * started this delegate did not hold it: a delegate started by code, from a thinker
+     * whose palette has no {@code sub_thinker}, does not delegate either.
+     */
+    @Override
+    protected void reconcileToolRegistry() {
+        super.reconcileToolRegistry();
+        if (caller != null && !callerDelegates) {
+            toolRegistry.unregister(NAME);
+        }
+    }
+
+    /**
+     * The parent's tool catalog, as the parent's own hook answered it when this delegate
+     * was built. The hub resolves a catalog per thinker CLASS, which for SubThinker would
+     * freeze the first parent's catalog process-wide; answering with the parent's keeps
+     * each delegate's catalog its own parent's.
      */
     @Override
     protected Set<ToolProvider> reconcileCatalog(Set<ToolProvider> compatible) {
         return parentCatalog;
     }
 
-    /** The parent's skill catalog, captured at launch, for the same reason as {@link #reconcileCatalog}. */
+    /** The parent's skill catalog, as its hook answered it when this delegate was built, for the same reason as {@link #reconcileCatalog}. */
     @Override
     protected Set<ai.redouble.nucleo.prompt.skill.Skill> reconcileSkillCatalog(Set<ai.redouble.nucleo.prompt.skill.Skill> compatible) {
         return parentSkillCatalog;

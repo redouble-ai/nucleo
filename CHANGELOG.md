@@ -14,6 +14,13 @@ group `ai.redouble`; a published version is never changed in place.
   irreversible, is named once in a warning, and reads `impact unspecified` to the model.
   `@ReadOnly`, `ToolProvider.readOnly()` and `ReadOnlyScope` are deprecated and read as
   before until 1.0; `ReadOnlyPalette` is now `ImpactPalette`.
+- **A sub-agent holds at most its parent's tools.** It starts with the tools its parent holds,
+  without the clock, the artifact tools or `sub_thinker` where the parent gave them up, and
+  adds from the catalog only what its parent would be granted and it is granted itself: a
+  rule registered with `ToolHub.registerAdmission` or `registerSkillAdmission` for a thinker
+  class now holds for that thinker's sub-agents, where before the sub-agent was granted what
+  its parent was refused. Such a rule's guardrail may run from several threads at once, and a
+  rule whose guardrail cannot be built refuses the grant instead of failing the turn.
 - **A tool input field with two capitals in a row reaches the tool.** A field such as
   `eventAId` or `sourceURL` is named in the schema exactly as the call is read back
   (`event_aid`, `source_url`), so the value the model sends always arrives; before, it was

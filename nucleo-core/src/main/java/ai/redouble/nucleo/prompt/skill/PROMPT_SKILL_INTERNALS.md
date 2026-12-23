@@ -63,7 +63,8 @@ reconciled catalog as an enumeration in its input schema, so the model can only 
 skill on the catalog. A call runs the skill admission rules registered on `ToolHub`
 (`registerSkillAdmission`: a thinker class, a skill name or glob or predicate, and an
 admission guardrail factory), and each admitted skill is attached to the conversation of
-the current turn, which the thinker handed the tool through `ConversationAware`. Rejected
+the current turn, which the thinker handed the tool through `ConversationAware`. For a
+`SubThinker` the rules run twice, as the thinker that started it and then as itself. Rejected
 names come back to the model with the reason. It is the same hub, the same admission
 machinery and the same schema discipline as `request_tools`, over skills instead of tool
 providers.
