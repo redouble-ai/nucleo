@@ -30,6 +30,9 @@ group `ai.redouble`; a published version is never changed in place.
   substitution written for HttpClient 5.5 is gone, since the class it patched links without
   it, and the build workflow now compiles the demo's native image on every change
   ([#63](https://github.com/redouble-ai/nucleo/issues/63)).
+- **The native demo completes its first discovery.** The image now carries the query that
+  orders the grades by a measured run
+  ([#64](https://github.com/redouble-ai/nucleo/issues/64)).
 - **The links of every artifact on Maven Central lead somewhere.** Each module's source link
   is this repository and its project link is `https://redouble.ai`; before, both ended in the
   module's name, which is no page.
