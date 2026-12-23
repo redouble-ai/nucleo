@@ -44,6 +44,24 @@ jobs:
       - name: Tests
         run: mvn -B -ntp verify
 
+  # Compiles the Quarkus demo into a GraalVM native image, with the command its README gives.
+  # The image links the whole application ahead of time, so a dependency change that the JVM
+  # build accepts can still stop it; this job is where that shows.
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+        with:
+          distribution: graalvm-community
+          java-version: 25
+          cache: maven
+      - name: Build
+        run: mvn -B -ntp install -DskipTests
+      - name: Native image
+        run: mvn -B -ntp -f nucleo-demo-quarkus/pom.xml -Pnative package -DskipTests
+
   # Contributions come in under the Developer Certificate of Origin (CONTRIBUTING.md): every
   # commit of a pull request carries the sign-off line that `git commit -s` appends. A
   # dependency bump opened by Dependabot is GitHub's own commit, which certifies nothing.

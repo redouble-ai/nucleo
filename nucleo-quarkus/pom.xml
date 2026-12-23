@@ -66,19 +66,6 @@
             <artifactId>nativeimage</artifactId>
             <scope>provided</scope>
         </dependency>
-        <!-- Apache HttpClient, provided: the ContentCompressionExec substitution below re-declares
-             one of its constructors and names its registry types. nucleo-core already carries these
-             at runtime; provided here means they are on the compile path for the substitution only. -->
-        <dependency>
-            <groupId>org.apache.httpcomponents.client5</groupId>
-            <artifactId>httpclient5</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.httpcomponents.core5</groupId>
-            <artifactId>httpcore5</artifactId>
-            <scope>provided</scope>
-        </dependency>
     </dependencies>
 
     <build>

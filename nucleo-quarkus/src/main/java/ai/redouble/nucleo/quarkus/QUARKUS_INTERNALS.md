@@ -12,7 +12,7 @@ application is in [Quarkus](PACKAGE.md).
 | `QuarkusSettingsBinder` | Maps `nucleo.*` config properties onto the registered `Settings` classes: `nucleo.http.pool-size` binds `HttpSettings.poolSize` - the class minus `Settings` and the field, both kebab-cased - at startup, before the dispatcher runs. |
 | `NucleoRuntime` | The application-scoped bean that binds the properties and starts the dispatcher on `StartupEvent`, subscribes the event log and the `CostLedger`, registers the ledger as the spend gate, and drains the dispatcher on shutdown. The lifecycle is process-scoped: a `StartupEvent` that finds the dispatcher already running does nothing, and shutdown runs only in a normal launch, never on a dev-mode reload or a test restart. The ledger is static, so every restart's bean exposes the instance that is subscribed. |
 | `NucleoDatabase` | Registers the core `CountingDBResourceProvider` from `nucleo.database.*` when `max-concurrent` is set, observing `StartupEvent` after `NucleoRuntime` binds the properties, and unregisters it on shutdown. |
-| `NativeSubstitutions` (in `ai.redouble.nucleo.quarkus.graal`) | GraalVM substitutions for the native image: dependencies that reach for a class the closed world does not carry (brotli in Apache HttpClient's content-compression, JBoss VFS in the reflections scan) are rebuilt without it, so no third-party native metadata is hand-rolled. |
+| `NativeSubstitutions` (in `ai.redouble.nucleo.quarkus.graal`) | The GraalVM substitution for the native image: a dependency that reaches for a class the closed world does not carry (JBoss VFS in the reflections scan) loses the class that names it, so no third-party native metadata is hand-rolled. |
 
 ## Why the lifecycle is process-scoped
 
@@ -46,11 +46,9 @@ which run inside the Quarkus build of an application and never at application ru
   the build's class loader. The same rule is checked when the dispatcher starts, which is
   what a JVM run of the application meets.
 
-## The native substitutions
+## The native substitution
 
-`NativeSubstitutions` handles the two dependencies whose own code is native-hostile. Apache
-HttpClient's `ContentCompressionExec` names a Brotli decoder in its constructor, so the
-substitution re-declares that constructor to build the gzip and deflate registry the runtime
-always gets, without the Brotli entry it never gets. org.reflections' `JbossDir`, a handler
-for JBoss VFS URLs that matches no URL outside an application server, is deleted from the
-image. No jars are added and no reflection or resource metadata is written for either.
+`NativeSubstitutions` handles the one dependency whose own code is native-hostile.
+org.reflections' `JbossDir`, a handler for JBoss VFS URLs that matches no URL outside an
+application server, is deleted from the image. No jars are added and no reflection or resource
+metadata is written for it.
