@@ -78,7 +78,7 @@ public class CompactionContractTest {
         }
 
         @Override
-        String summarize(String prompt, CompactionType type) {
+        String summarize(SummaryPrompt prompt, CompactionType type) {
             return CANNED;
         }
     }
@@ -558,7 +558,7 @@ public class CompactionContractTest {
         }
 
         @Override
-        String summarize(String prompt, CompactionType type) {
+        String summarize(SummaryPrompt prompt, CompactionType type) {
             throw refusal;
         }
     }
@@ -596,7 +596,7 @@ public class CompactionContractTest {
             }
 
             @Override
-            String summarize(String prompt, CompactionType type) throws Exception {
+            String summarize(SummaryPrompt prompt, CompactionType type) throws Exception {
                 throw cause;
             }
         }
@@ -613,7 +613,7 @@ public class CompactionContractTest {
             }
 
             @Override
-            String summarize(String prompt, CompactionType type) {
+            String summarize(SummaryPrompt prompt, CompactionType type) {
                 throw cause;
             }
         }
@@ -632,7 +632,7 @@ public class CompactionContractTest {
             }
 
             @Override
-            String summarize(String prompt, CompactionType type) throws Exception {
+            String summarize(SummaryPrompt prompt, CompactionType type) throws Exception {
                 throw new InterruptedException("turn cancelled");
             }
         }

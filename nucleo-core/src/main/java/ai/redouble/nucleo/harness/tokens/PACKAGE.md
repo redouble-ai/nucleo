@@ -136,6 +136,7 @@ content, which is the short placeholder for logs and persistence.
 | `CharBasedTokenCounter` | Characters over four, for a provider with no known tokenizer |
 | `ImageDimensions` | The pixel size of an image from its header, what a provider's image rule prices |
 | `ModelText` | A block or message as the model reads it |
+| `TextSplitter` | A text too large for one request cut into pieces that fit, each counted by the reading model's `TokenCounter`: at a paragraph, a sentence, a word and last a character |
 
 Related: [conversation](../conversation/PACKAGE.md) for `render` and the output reserve,
 [compaction](../conversation/compaction/PACKAGE.md) for the trigger and the fit check,

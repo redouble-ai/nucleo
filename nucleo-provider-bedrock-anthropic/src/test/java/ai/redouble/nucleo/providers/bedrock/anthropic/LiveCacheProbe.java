@@ -6,8 +6,10 @@
 
 package ai.redouble.nucleo.providers.bedrock.anthropic;
 
+import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
+import ai.redouble.nucleo.harness.conversation.compaction.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.models.*;
@@ -83,11 +85,18 @@ public final class LiveCacheProbe {
         String[] ids = args.length > 0 ? args : new String[]{"claude-sonnet-5-bedrock", "claude-opus-5-bedrock"};
         ModelsBackend catalog = new JsonModelsBackend();
         int failures = 0;
-        for (String id : ids) {
-            LiveCacheProbe probe = new LiveCacheProbe(catalog.spec(id));
-            probe.runAll();
-            log.info("[CacheProbe] {} TOTAL passed={} failed={} refused={}", id, probe.passed, probe.failed, probe.refusals);
-            failures += probe.failed;
+        // the summaries of the compaction scenario are jobs: a process that is nothing but the probe runs the dispatcher itself
+        JobDispatcher.getInstance().start();
+        try {
+            for (String id : ids) {
+                LiveCacheProbe probe = new LiveCacheProbe(catalog.spec(id));
+                probe.runAll();
+                log.info("[CacheProbe] {} TOTAL passed={} failed={} refused={}", id, probe.passed, probe.failed, probe.refusals);
+                failures += probe.failed;
+            }
+        }
+        finally {
+            JobDispatcher.getInstance().shutdown(0);
         }
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -115,6 +124,7 @@ public final class LiveCacheProbe {
         run("tool loop the model drives, with thinking", this::modelDrivenToolLoop);
         run("message rewritten after the model thought", this::rewrittenAfterThinking);
         run("tool added after the model thought", this::toolAddedAfterThinking);
+        run("exchange larger than its summary model, compacted after the model thought", this::exchangeLargerThanItsSummaryModel);
     }
 
     private interface Scenario {
@@ -524,6 +534,60 @@ public final class LiveCacheProbe {
         conversation.dropThinking();
         Call after = sendForTheReply(conversation);
         check("with the thinking dropped the call after the rewritten result is answered", !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>, after);
+    }
+
+    /**
+     * The compaction a thinker forces after a context overflow, on an exchange whose tool
+     * result is larger than the window of the model that writes the summaries. The summary
+     * is read in parts, each within that model's window, and keeps a fact that stands in the
+     * middle of the result; the model that thought before the compaction answers the call
+     * after it.
+     */
+    private void exchangeLargerThanItsSummaryModel() throws Exception {
+        ConversationContext conversation = conversation(true, Depth.THOROUGH, 3000);
+        conversation.addTool(new ToolDefinitionBlock(TOOL, "Looks a value up by key", "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}"));
+        OutgoingMessage<String> ask = client.createOutgoingMessage(StringResponseHandler.instance);
+        ask.setRole("user");
+        ask.setTimestamp(Instant.now());
+        ask.addText("A reader, " + someone() + ", asks which cabinet holds the deed of sale of the old mill. The register the tool " + TOOL
+                + " returns says so. Work out the number of letters in the word library, then call the tool with the key k followed by that number,"
+                + " and do not answer in text before its result arrives. Once it has, thank the reader in one short sentence that names the cabinet.");
+        conversation.getMessages().add(ask);
+        sendForTheReply(conversation);
+        String called = toolUseOf(conversation);
+        if (refused || called == null) {
+            check("the model called the tool", false, "refused=" + refused);
+            return;
+        }
+        boolean thought = conversation.getMessages().getLast() instanceof IncomingMessage<?> reply
+                && reply.getContentBlocks().stream().anyMatch(block -> block instanceof ThinkingBlock || block instanceof RedactedThinkingBlock);
+        check("the model thought before the compaction", thought, "without thinking there the scenario shows less");
+        ModelSpec summarizer = TestModels.small();
+        String cabinet = "QX-7741";
+        StringBuilder half = new StringBuilder();
+        while (summarizer.tokenCounter().countTokens(half.toString()) * 2 <= summarizer.getMaxContextTokens() + summarizer.getMaxContextTokens() / 4) {
+            half.append(filler("the register, page " + half.length(), 4000)).append("\\n\\n");
+        }
+        String result = "{\"value\":\"" + half + "The deed of sale of the old mill is kept in cabinet " + cabinet + ".\\n\\n" + half + "\"}";
+        int resultTokens = summarizer.tokenCounter().countTokens(result);
+        check("the result is larger than the window of the model that writes the summaries", resultTokens > summarizer.getMaxContextTokens(),
+                resultTokens + " tokens against " + summarizer.getMaxContextTokens() + " of " + summarizer.getId());
+        OutgoingMessage<String> results = client.createOutgoingMessage(StringResponseHandler.instance);
+        results.setRole("user");
+        results.setTimestamp(Instant.now());
+        results.addToolResult(called, result, false);
+        conversation.getMessages().add(results);
+        LLMContextCompactor compactor = new LLMContextCompactor(Job.workflow("live-cache-probe", "live-cache-probe"));
+        compactor.setUncompacted(conversation.copy());
+        compactor.compact(conversation, CompactionLevel.AGGRESSIVE);
+        String summary = ModelText.render(conversation.getMessages().getLast());
+        check("the exchange was replaced by its summary", summary.startsWith("[Recent exchange]: ") && !summary.contains(PROSE[0]), summary.length() + " characters");
+        check("the summary keeps the fact from the middle of the result", summary.contains(cabinet), summary.length() > 600 ? summary.substring(0, 600) : summary);
+        Call after = sendForTheReply(conversation);
+        boolean answered = !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>;
+        check("the call after the compaction is answered", answered, after);
+        check("and the answer names the cabinet", answered && ModelText.render(conversation.getMessages().getLast()).contains(cabinet),
+                answered ? ModelText.render(conversation.getMessages().getLast()) : "no answer");
     }
 
     /**

@@ -107,7 +107,35 @@ A conversation of fewer than three messages, or one whose newest exchange has no
 turn to anchor on, is returned as it is at every level. The summary model gets its bearings
 from a window around the exchange's first message, the five messages before it and the four
 after it (`extractContextWindow`), the exchange's own left out and each of the rest clipped to
-300 characters, ahead of the exchange itself.
+300 characters, ahead of the exchange itself. Those neighbours are orientation and no part of
+what is summarized, so their size is fixed; nothing that is summarized is cut.
+
+## A summary request fits its model
+
+Every summary a `CompactionJob` writes is asked with a `SummaryPrompt`: the material, one
+piece a message (`LLMContextCompactor.piece`; for a tool result, the call and the payload),
+between the text that introduces it and the text that says what to do with it.
+`LLMContextCompactor.summarize` sends the request whole first. When that fails,
+`inPartsWhenTooLarge` reads the model the job resolved (`CompactionJob.model`) and decides by
+measuring: the request is too large when `CompactionJob.tokensNeeded` for that model, its
+estimated input plus `outputReserve`, is more than `getMaxContextTokens()`, the sum the
+binding's pricing and the client's pre-flight hold against the window, or when the failure
+carries a `TokenEstimateExceedsLimitException`, the provider's own refusal. Any other
+failure is rethrown as it came. `runSummaries` does the same for each parallel job that
+fails.
+
+A summary read in parts is a chain of jobs pinned to that model, each made a part by
+`CompactionJob.setPart` and worded by `SummaryPrompt.part`: the instruction, the summary the
+part before returned, a run of consecutive pieces, and whether more follow. `leadingPart`
+takes pieces while their tokens, by the model's `TokenCounter`, fit the window less what a
+part with no piece needs; a first piece larger than that is cut by `TextSplitter` and its
+cuts go back to the head. The part is then measured as the request it becomes, and `shrink`
+gives back its last piece, or the second half of its only piece, until it fits; a provider's
+refusal of a request that measured as fitting shrinks it the same way. A part of one
+character that still does not fit fails the summary with the model and both sizes named.
+The chain ends because every answered request consumes at least one character of the
+material. No number of the compactor's own bounds a part: the window, the reserve and the
+estimate are the serving model's.
 
 An exchange is compactable only when every message of it is: a preserved assistant turn pins
 the results it called for, and preserved results pin the turn that called for them. An

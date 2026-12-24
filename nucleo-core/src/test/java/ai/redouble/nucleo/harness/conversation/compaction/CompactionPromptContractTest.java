@@ -24,8 +24,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * summary keeps the «artifact:type~id» reference of each one it relies on, since those are
  * the artifacts the conversation holds after the compaction); an exchange prompt's and a tool result prompt's terseness instruction follows
  * the exchange's age quartile; an opening prompt shows only the messages its summary replaces;
- * the surrounding context is clipped to 300 characters a message; a summary task's prompt
- * passes through verbatim; the job is a model-dependent tool, a utility job at STANDARD
+ * the surrounding context is clipped to 300 characters a message, and no message a prompt
+ * summarizes is cut; a turn's reasoning is shown where the turn is, and no prompt says what
+ * to do with it; a summary task's prompt passes through verbatim, its material between its
+ * opening and its closing, and a prompt read in parts carries the same instruction, the
+ * summary read before and its consecutive pieces; the job is a model-dependent tool, a utility job at STANDARD
  * depth and STANDARD output answering as the typed CompactionResult, that builds its one
  * conversation once and re-wires a fresh binding per attempt under its 6-minute hung-call
  * guard; and a blank summary is refused rather than inserted.
@@ -76,9 +79,9 @@ class CompactionPromptContractTest {
         String moderate = prompt(new LLMContextCompactor.ExchangeTask(exchange), messages);
         assertTrue(moderate.contains(PAYLOAD) && moderate.contains("[Tool Use search]"), "the MODERATE prompt shows the whole exchange as the model read it");
         assertFalse(moderate.contains("[Tool Result: A]"), "the placeholder form never reaches the summary model");
-        String aggressive = new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages);
+        String aggressive = new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages).whole();
         assertTrue(aggressive.contains("[Tool Use search]") && aggressive.contains(PAYLOAD));
-        String recent = new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange);
+        String recent = new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange).whole();
         assertTrue(recent.contains(PAYLOAD));
     }
 
@@ -91,14 +94,14 @@ class CompactionPromptContractTest {
                 "the LIGHT prompt carries the preservation order");
         assertTrue(prompt(new LLMContextCompactor.ExchangeTask(exchange), messages).contains(PRESERVATION_ORDER),
                 "the MODERATE prompt carries the preservation order");
-        assertTrue(new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages).contains(PRESERVATION_ORDER),
+        assertTrue(new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages).whole().contains(PRESERVATION_ORDER),
                 "the AGGRESSIVE one-summary prompt carries the preservation order");
-        assertTrue(new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange).contains(PRESERVATION_ORDER),
+        assertTrue(new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange).whole().contains(PRESERVATION_ORDER),
                 "the anchor exchange prompt carries the preservation order");
     }
 
     @Test
-    void aSummaryThatReplacesATurnIsShownThatTurnsReasoningAndAskedToKeepIt() {
+    void aSummaryThatReplacesATurnIsShownThatTurnsReasoning_andNoPromptSaysWhatToDoWithIt() {
         List<Message> messages = List.of(
                 CompactionContractTest.user("find it", true),
                 CompactionContractTest.assistantThinking("searching", "A"),
@@ -109,15 +112,16 @@ class CompactionPromptContractTest {
         String shown = LLMContextCompactor.REASONING_HEADER + "reasoning about A";
         String moderate = prompt(new LLMContextCompactor.ExchangeTask(exchange), messages);
         assertTrue(moderate.contains(shown), "the MODERATE prompt shows the thinking text of the turn it collapses, under its header");
-        assertTrue(moderate.contains(LLMContextCompactor.KEEP_REASONING), "and asks for it to be kept");
         assertFalse(moderate.contains("redacted-A") || moderate.contains("signature-A"), "redacted thinking and a signature are no text to show");
-        String aggressive = new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages);
-        assertTrue(aggressive.contains(shown) && aggressive.contains(LLMContextCompactor.KEEP_REASONING), "the one-summary prompt does the same");
-        String recent = new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange);
-        assertTrue(recent.contains(shown) && recent.contains(LLMContextCompactor.KEEP_REASONING), "and the anchor exchange prompt");
+        String aggressive = new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages).whole();
+        assertTrue(aggressive.contains(shown), "the one-summary prompt does the same");
+        String recent = new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange).whole();
+        assertTrue(recent.contains(shown), "and the anchor exchange prompt");
         assertEquals("found", LLMContextCompactor.withReasoning(messages.get(3), null), "a turn that did not think reads as the model read it");
-        assertTrue(LLMContextCompactor.OWN_MODEL_SUMMARY_REQUEST.contains(LLMContextCompactor.KEEP_REASONING_OF_YOUR_OWN),
-                "the conversation's own model is asked to carry its reasoning into the summary it writes");
+        for (String prompt : List.of(moderate, aggressive, recent, LLMContextCompactor.OWN_MODEL_SUMMARY_REQUEST)) {
+            assertEquals(prompt.contains(shown) ? 2 : 0, prompt.toLowerCase(Locale.ROOT).split("reasoning", -1).length - 1,
+                    "the word stands in a prompt only where the reasoning is shown, once in its header and once in the fixture's text: no instruction is given about it");
+        }
     }
 
     @Test
@@ -140,8 +144,8 @@ class CompactionPromptContractTest {
         compactor.setUncompacted(uncompacted);
         assertTrue(compactor.newJob(new LLMContextCompactor.ExchangeTask(exchange), List.of(), messages).buildPrompt().contains(shown),
                 "the MODERATE prompt reads the reasoning of the turn with the same message id in the copy taken before the compaction");
-        assertTrue(compactor.buildAggressiveSummaryPrompt(messages).contains(shown), "and so does the one-summary prompt");
-        assertTrue(compactor.buildRecentExchangePrompt(exchange).contains(shown), "and the anchor exchange prompt");
+        assertTrue(compactor.buildAggressiveSummaryPrompt(messages).whole().contains(shown), "and so does the one-summary prompt");
+        assertTrue(compactor.buildRecentExchangePrompt(exchange).whole().contains(shown), "and the anchor exchange prompt");
     }
 
     @Test
@@ -206,7 +210,7 @@ class CompactionPromptContractTest {
     @Test
     void aSummaryJobIsAModelDependentToolAtStandardDepthAndStandardOutput() {
         CompactionJob job = new CompactionJob(ROOT,
-                new LLMContextCompactor.SummaryTask("summarize this", LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY),
+                new LLMContextCompactor.SummaryTask(new SummaryPrompt("summarize this", List.of(), ""),LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY),
                 List.of(), List.of(), Grade.SMALL);
         assertTrue(job instanceof AbstractModelDependentTool<?, ?>,
                 "a summary converses through the one door every exchange with a model goes through");
@@ -221,7 +225,7 @@ class CompactionPromptContractTest {
     @Test
     void theJobBuildsItsConversationOnce_andRewiresAFreshBindingPerAttempt() {
         CompactionJob job = new CompactionJob(ROOT,
-                new LLMContextCompactor.SummaryTask("summarize this", LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY),
+                new LLMContextCompactor.SummaryTask(new SummaryPrompt("summarize this", List.of(), ""),LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY),
                 List.of(), List.of(), Grade.SMALL);
         assertEquals(java.time.Duration.ofMinutes(6), job.getTimeout(),
                 "a hung-call guard for one LLM call, far past typical latency");
@@ -253,10 +257,45 @@ class CompactionPromptContractTest {
 
     @Test
     void aSummaryTaskPromptPassesThroughVerbatim() {
-        String composed = "Create a comprehensive summary. Preserve any artifact references like «artifact:type~uuid».";
+        SummaryPrompt composed = new SummaryPrompt("Create a comprehensive summary. Preserve any artifact references like «artifact:type~uuid».\n",
+                List.of("[user]: first\n\n", "[assistant]: second\n\n"), "Provide the summary:");
         CompactionJob job = new CompactionJob(ROOT,
                 new LLMContextCompactor.SummaryTask(composed, LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY),
                 List.of(), List.of(), Grade.SMALL);
-        assertEquals(composed, job.buildPrompt(), "the compactor composed it; the job sends exactly that");
+        assertEquals(composed.opening() + "[user]: first\n\n[assistant]: second\n\n" + composed.closing(), job.buildPrompt(),
+                "the compactor composed it; the job sends exactly that, the material between its opening and its closing");
+    }
+
+    @Test
+    void noSummaryPromptCutsAMessageItSummarizes() {
+        String longText = "y".repeat(40_000) + "TAIL-MARKER";
+        List<Message> messages = List.of(
+                CompactionContractTest.user(longText, true),
+                CompactionContractTest.assistantCalling("searching", true, "A"),
+                resultWith("A", "{\"rows\": \"" + longText + "\"}"),
+                CompactionContractTest.assistant("found", true),
+                CompactionContractTest.user("thanks", true));
+        LLMContextCompactor.Exchange exchange = toolExchange(messages, 0.9);
+        ToolResultBlock result = (ToolResultBlock)((OutgoingMessage<?>)messages.get(2)).getContentBlocks().getFirst();
+        assertTrue(prompt(new LLMContextCompactor.ToolResultTask(exchange, (OutgoingMessage<?>)messages.get(2), result), messages).contains(longText), "the LIGHT prompt shows a result whole");
+        assertTrue(prompt(new LLMContextCompactor.ExchangeTask(exchange), messages).contains(longText), "the MODERATE prompt shows every message of its exchange whole");
+        String aggressive = new LLMContextCompactor(ROOT).buildAggressiveSummaryPrompt(messages).whole();
+        assertEquals(2, aggressive.split("TAIL-MARKER", -1).length - 1, "the one-summary prompt shows every message whole, however long");
+        assertTrue(new LLMContextCompactor(ROOT).buildRecentExchangePrompt(exchange).whole().contains(longText), "and so does the anchor exchange prompt");
+    }
+
+    @Test
+    void aPromptReadInPartsCarriesTheSameInstructionTheSummaryReadBeforeAndTheConsecutivePieces() {
+        SummaryPrompt prompt = new SummaryPrompt("OPENING\n", List.of("one\n", "two\n", "three\n"), "CLOSING");
+        assertEquals("OPENING\none\ntwo\nthree\nCLOSING", prompt.whole(), "whole, the material stands between the opening and the closing");
+        String first = prompt.part(null, List.of("one\n", "two\n"), true);
+        assertEquals(SummaryPrompt.READ_IN_PARTS + "OPENING\none\ntwo\nCLOSING" + SummaryPrompt.MORE_FOLLOWS, first,
+                "the first part says it is one of several, reads its pieces under the same instruction and says more follow");
+        String last = prompt.part("SO-FAR", List.of("three\n"), false);
+        assertEquals(SummaryPrompt.READ_IN_PARTS + SummaryPrompt.READ_BEFORE + "SO-FAR\n\nOPENING\nthree\nCLOSING" + SummaryPrompt.LAST_PART, last,
+                "a later part carries the summary of what was read before it, and the last one says so");
+        CompactionJob job = new CompactionJob(ROOT, new LLMContextCompactor.SummaryTask(prompt, LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY), List.of(), List.of(), Grade.SMALL);
+        job.setPart("SO-FAR", List.of("three\n"), false);
+        assertEquals(last, job.buildPrompt(), "a job made a part sends that part");
     }
 }

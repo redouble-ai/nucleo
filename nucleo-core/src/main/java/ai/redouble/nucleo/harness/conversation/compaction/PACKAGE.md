@@ -93,14 +93,13 @@ everything it contains, and the model reads it whole with `read_artifacts`.
   `setCompactable(false)` and the newest turn included: what such a turn says and the tools
   it called stay word for word. The thinking it returns afterwards is kept as before. A
   compaction that changed nothing keeps the thinking.
-- **What the model reasoned is carried into the summaries.** A summary that replaces a turn
-  is shown the readable text of that turn's thinking and asked to keep what it concluded and
-  ruled out (`LLMContextCompactor.KEEP_REASONING`); a turn whose thinking an earlier step of
-  the compaction dropped is read from the copy taken before the compaction began. The
-  conversation's own model, when it writes the summary of the whole history, is asked for
-  what was concluded and ruled out with the evidence, and for the step planned next
-  (`LLMContextCompactor.KEEP_REASONING_OF_YOUR_OWN`). Redacted thinking has no readable text
-  and is carried nowhere.
+- **What the model reasoned is shown to the model that writes a summary.** A summary that
+  replaces a turn reads the text of that turn's thinking as one more part of the turn; a
+  turn whose thinking an earlier step of the compaction dropped is read from the copy taken
+  before the compaction began. No prompt says what to do with it: the summary model decides
+  what of it the summary keeps. The conversation's own model, when it writes the summary of
+  the whole history, reads its thinking as it stands in the conversation. Redacted thinking
+  has no readable text and is shown nowhere.
 - **A turn that is kept keeps none of its thinking, as blocks or as text.** Claude Sonnet 5.6
   refuses, with the category `reasoning_extraction`, a request that carries the text of the
   model's own thinking as text of a turn, and a request that asks the model to state its
@@ -135,9 +134,18 @@ recorded and costed like any other call. Which model writes it depends on the su
   text with a `STANDARD` answer. This is the form the model has read all along, so a
   provider that caches a conversation's prefix serves it from the cache. When that request
   does not fit the model's hard limit, it is not sent: a `CompactionJob` writes the summary
-  as above, from the conversation as the earlier levels left it, with each message clipped.
-  The same holds for the compaction forced after a call was refused as too large for its
-  model.
+  as above, from the conversation as the earlier levels left it, every message whole. The
+  same holds for the compaction forced after a call was refused as too large for its model.
+- **Every request a model of the compactor's grade is sent fits that model, and nothing it
+  summarizes is cut.** A request is sent whole first, which is all there is to it whenever
+  it fits. One the model cannot hold is read in parts: consecutive messages, each part sent
+  with the summary of the parts before it, on the model the first request resolved. A part
+  is sized by that model alone, its context window less the room the call books for its
+  answer, by its own estimate, and a single message larger than a request is cut at a
+  paragraph, a sentence, a word and last a character (`TextSplitter`). A request the
+  provider refuses as too long although the estimate admitted it is sent again with less.
+  A model that cannot hold the instruction and one character of the material fails the
+  summary with an `UncorrectableRuntimeLLMException` that names it and both sizes.
 
 ## How it works inside
 

@@ -135,7 +135,7 @@ exchange is a `SummaryCall` it submits and waits on, so the tool holds no reserv
 call carries the 6-minute hung-call guard. A call runs at `Depth.IMMEDIATE` and answers as
 plain text, trimmed. Text that fits the resolved model, its window less a 20% reserve, is one
 call; text over that share is refused by the call before anything is sent, as a
-`TokenEstimateExceedsLimitException`, and chunked on paragraph, then sentence, then word
+`TokenEstimateExceedsLimitException`, and chunked by `TextSplitter` on paragraph, then sentence, then word
 boundaries, and a word past the share into characters, every piece measured by that model's
 tokenizer so each chunk fits it, each chunk summarized at `SHORT` on that model, and the
 combined summaries re-summarized at the requested size. The output carries the summary, the

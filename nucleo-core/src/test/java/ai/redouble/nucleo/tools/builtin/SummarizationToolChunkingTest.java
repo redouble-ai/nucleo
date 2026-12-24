@@ -170,7 +170,7 @@ class SummarizationToolChunkingTest {
         String run = "一二三四".repeat(600);
         for (String text : List.of(paragraphs, sentences, words, run)) {
             assertTrue(counter.countTokens(text) > share, "the fixture exceeds the share");
-            List<String> chunks = SummarizationTool.splitIntoChunks(text, share, counter);
+            List<String> chunks = TextSplitter.split(text, share, counter);
             assertTrue(chunks.size() >= 2, "a text over the share yields two or more chunks: " + chunks.size());
             for (String chunk : chunks) {
                 assertTrue(counter.countTokens(chunk) <= share, "every chunk fits the share by the model's tokenizer: " + counter.countTokens(chunk));

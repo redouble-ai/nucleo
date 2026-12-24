@@ -82,10 +82,10 @@ class CompactionModelContractTest {
         }
 
         @Override
-        String summarize(String prompt, CompactionType type) {
+        String summarize(SummaryPrompt prompt, CompactionType type) {
             // the anchor exchange is summarized on its own, at the compactor's grade, whoever writes the history's summary
             if (type == CompactionType.AGGRESSIVE_SUMMARY) {
-                gradePrompt = prompt;
+                gradePrompt = prompt.whole();
             }
             return GRADE;
         }
@@ -108,7 +108,7 @@ class CompactionModelContractTest {
     }
 
     private static LLMContextCompactor.SummaryTask task() {
-        return new LLMContextCompactor.SummaryTask("PROMPT", LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY);
+        return new LLMContextCompactor.SummaryTask(new SummaryPrompt("PROMPT", List.of(), ""), LLMContextCompactor.CompactionType.AGGRESSIVE_SUMMARY);
     }
 
     @Test

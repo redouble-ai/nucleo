@@ -11,13 +11,21 @@ group `ai.redouble`; a published version is never changed in place.
   since the model produced it, and a compaction changes that content. A compaction that
   changes a conversation now drops the model's thinking from every turn it keeps, at every
   level and for every provider; what the turns say and the tools they called stay as they
-  were. `ConversationContext.dropThinking()` is the new method that does it. What the model
-  reasoned is carried into the summaries: every summary that replaces a turn is now shown
-  the text of that turn's thinking (the new `IncomingMessage.thinkingText()`) and asked to
-  keep what it concluded, and the conversation's own model is asked for the conclusions and
-  their evidence when it writes the summary of the whole history. A turn that is kept keeps
-  none of its thinking as text: Claude Sonnet 5.6 refuses, with `reasoning_extraction`, a
-  request that carries it. `LLMContextCompactor.setUncompacted(ConversationContext)` is new.
+  were. `ConversationContext.dropThinking()` is the new method that does it. Every
+  summary that replaces a turn is now shown the text of that turn's thinking (the new
+  `IncomingMessage.thinkingText()`) as one more part of the turn, and decides for itself
+  what of it to keep. A turn that is kept keeps none of its thinking as text: Claude Sonnet
+  5.6 refuses, with `reasoning_extraction`, a request that carries it.
+  `LLMContextCompactor.setUncompacted(ConversationContext)` is new.
+- **Fixed: a compaction summary is no longer written from cut text, and no longer fails
+  because what it reads is large.** The summary of a whole history used to read the first
+  500 characters of each message whenever the conversation's own model could not write it,
+  and a request larger than its model's window failed, which after a context overflow ended
+  the run. Every request a compaction sends now fits the model that serves it, and nothing
+  it summarizes is cut: what is too large for one request is read in several, each with
+  the summary of the parts before it, sized by that model's context window and its own
+  estimate. A compaction whose requests fit makes the same calls as before. The splitting
+  of a text by a model's tokenizer is now the public `TextSplitter`.
 - **A catalog entry now says whether its model takes a system message between the turns of
   a conversation**, with `supports_conversation_system_messages`
   (`ModelSpec.supportsConversationSystemMessages()`). For a model that says so, the two

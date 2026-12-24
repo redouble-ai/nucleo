@@ -130,7 +130,7 @@ public class SummarizationTool extends AbstractDoer<SummarizationInput, Summariz
      * failed call over text within the share is the failure it is, rethrown.
      *
      * <p>Termination: the chunking branch is entered only when the text exceeded the model's
-     * share. {@link #splitIntoChunks} guarantees two or more chunks, each within the share by
+     * share. {@link TextSplitter#split} guarantees two or more chunks, each within the share by
      * the model's own tokenizer, for any text that exceeded it: a paragraph -> sentence -> word
      * -> character cascade, every piece measured by that tokenizer, so no chunk is refused
      * again. Each leaf summary is bounded by {@link SummarySize#SHORT}'s backstop,
@@ -160,7 +160,7 @@ public class SummarizationTool extends AbstractDoer<SummarizationInput, Summariz
             }
         }
         log.info("Text too large ({} tokens against a share of {}), chunking at level {}", textTokens, share, (currentLevel + 1));
-        List<String> chunks = splitIntoChunks(text, share, resolved.tokenCounter());
+        List<String> chunks = TextSplitter.split(text, share, resolved.tokenCounter());
         jobContext.publish("Chunked into " + chunks.size() + " parts at level " + (currentLevel + 1), 10 + currentLevel * 20);
         // Each chunk at SHORT (the fixed intermediate size), on the model whose measure cut it,
         // so every chunk fits by construction; the final combine re-summarizes at the caller's size
@@ -229,124 +229,5 @@ public class SummarizationTool extends AbstractDoer<SummarizationInput, Summariz
             case SHORT -> 1536;
             case PARAGRAPHS -> 3072;
         };
-    }
-
-    /**
-     * Splits text into chunks that fit within the token limit, every piece counted by the
-     * tokenizer of the model that will read them: on paragraph boundaries, a paragraph too
-     * large on sentence boundaries, a sentence too large on word boundaries, and a word too
-     * large into characters, so any text over the limit yields two or more chunks, each within
-     * it, and nothing but whitespace at the cut points is lost. Package-private so the cascade
-     * can be pinned without a model.
-     */
-    static List<String> splitIntoChunks(String text, int maxTokens, TokenCounter counter) {
-        List<String> chunks = new ArrayList<>();
-
-        // First try splitting by paragraphs
-        String[] paragraphs = text.split("\n\n+");
-        StringBuilder currentChunk = new StringBuilder();
-        int currentTokens = 0;
-        for (String para : paragraphs) {
-            int paraTokens = counter.countTokens(para);
-            if (paraTokens > maxTokens) {
-                // Single paragraph too large - split by sentences
-                if (!currentChunk.isEmpty()) {
-                    chunks.add(currentChunk.toString().trim());
-                    currentChunk = new StringBuilder();
-                    currentTokens = 0;
-                }
-                chunks.addAll(splitBySentences(para, maxTokens, counter));
-            }
-            else if (currentTokens + paraTokens > maxTokens) {
-                // Adding this paragraph would exceed limit
-                if (!currentChunk.isEmpty()) {
-                    chunks.add(currentChunk.toString().trim());
-                }
-                currentChunk = new StringBuilder(para);
-                currentTokens = paraTokens;
-            }
-            else {
-                // Add paragraph to current chunk
-                if (!currentChunk.isEmpty()) {
-                    currentChunk.append("\n\n");
-                }
-                currentChunk.append(para);
-                currentTokens += paraTokens;
-            }
-        }
-        if (!currentChunk.isEmpty()) {
-            chunks.add(currentChunk.toString().trim());
-        }
-        return chunks;
-    }
-
-    /** Splits a paragraph by sentences when it is too large; a sentence too large goes to the word step. */
-    private static List<String> splitBySentences(String text, int maxTokens, TokenCounter counter) {
-        return packUnits(text.split("(?<=[.!?])\\s+"), " ", maxTokens, counter,
-                sentence -> splitByWords(sentence, maxTokens, counter));
-    }
-
-    /** Splits a sentence by words when it is too large; a word too large is cut into characters. */
-    private static List<String> splitByWords(String text, int maxTokens, TokenCounter counter) {
-        return packUnits(text.split("\\s+"), " ", maxTokens, counter,
-                word -> splitIntoCharacters(word, maxTokens, counter));
-    }
-
-    /**
-     * Cuts a run with no boundary inside it into pieces that fit, halving by characters until
-     * the tokenizer says each half fits: the one step that needs no boundary, so the cascade
-     * ends for any text.
-     */
-    private static List<String> splitIntoCharacters(String run, int maxTokens, TokenCounter counter) {
-        if (run.length() <= 1 || counter.countTokens(run) <= maxTokens) {
-            return List.of(run);
-        }
-        int half = run.length() / 2;
-        List<String> pieces = new ArrayList<>(splitIntoCharacters(run.substring(0, half), maxTokens, counter));
-        pieces.addAll(splitIntoCharacters(run.substring(half), maxTokens, counter));
-        return pieces;
-    }
-
-    /**
-     * Packs units into chunks under the limit, joined by the separator, each unit counted by
-     * the tokenizer; a unit over the limit by itself is handed to the finer split.
-     */
-    private static List<String> packUnits(String[] units, String separator, int maxTokens, TokenCounter counter,
-                                          java.util.function.Function<String, List<String>> finer) {
-        List<String> chunks = new ArrayList<>();
-        StringBuilder currentChunk = new StringBuilder();
-        int currentTokens = 0;
-        for (String unit : units) {
-            if (unit.isEmpty()) {
-                continue;
-            }
-            int unitTokens = counter.countTokens(unit);
-            if (unitTokens > maxTokens) {
-                if (!currentChunk.isEmpty()) {
-                    chunks.add(currentChunk.toString().trim());
-                    currentChunk = new StringBuilder();
-                    currentTokens = 0;
-                }
-                chunks.addAll(finer.apply(unit));
-            }
-            else if (currentTokens + unitTokens > maxTokens) {
-                if (!currentChunk.isEmpty()) {
-                    chunks.add(currentChunk.toString().trim());
-                }
-                currentChunk = new StringBuilder(unit);
-                currentTokens = unitTokens;
-            }
-            else {
-                if (!currentChunk.isEmpty()) {
-                    currentChunk.append(separator);
-                }
-                currentChunk.append(unit);
-                currentTokens += unitTokens;
-            }
-        }
-        if (!currentChunk.isEmpty()) {
-            chunks.add(currentChunk.toString().trim());
-        }
-        return chunks;
     }
 }

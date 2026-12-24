@@ -10,6 +10,7 @@ import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.errors.*;
+import ai.redouble.nucleo.harness.errors.retry.*;
 import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.harness.tokens.*;
 import org.slf4j.*;
@@ -64,23 +65,10 @@ public class LLMContextCompactor implements ContextCompactor {
             + "The artifacts themselves are kept apart from this text and stay available by their references: "
             + "keep, exactly as written, the reference of every artifact the summary relies on. Leave out the references it does not rely on.";
     /**
-     * What the conversation's own model is told about its thinking when it writes the summary
-     * of the whole history. The turns the summary replaces go with their thinking, and the
-     * model that wrote that thinking is the only reader of all of it, so the summary is where
-     * that reasoning continues to exist. The words ask for
-     * conclusions and their evidence and name neither thinking nor reasoning, and that is
-     * deliberate: Claude Sonnet 5.6 refuses a request, with the category
-     * {@code reasoning_extraction}, that asks the model to state its reasoning.
+     * What precedes the reasoning of a turn of the model in the text a summary model reads
+     * ({@link #withReasoning}). The reasoning is shown as one more part of the turn and no
+     * prompt says what to do with it: the summary model decides what of it the summary keeps.
      */
-    static final String KEEP_REASONING_OF_YOUR_OWN = "Include what was concluded and the evidence for it, what was ruled out and the evidence against it, "
-            + "and the step that was planned next.";
-    /**
-     * What a summary model is told about the assistant's reasoning, where a prompt shows it
-     * ({@link #withReasoning}).
-     */
-    static final String KEEP_REASONING = "Where the assistant's reasoning is shown, keep what it concluded and why, and what it ruled out: "
-            + "that reasoning is not kept anywhere else.";
-    /** What precedes the reasoning of a turn of the model in the text a summary model reads ({@link #withReasoning}). */
     static final String REASONING_HEADER = "[The assistant's reasoning in this turn]: ";
     /**
      * What the conversation's own model is asked when it writes the summary of the whole
@@ -89,7 +77,7 @@ public class LLMContextCompactor implements ContextCompactor {
     static final String OWN_MODEL_SUMMARY_REQUEST = "Set the task aside for this one reply. This conversation has grown too long to continue as it is: "
             + "everything before your latest turn is about to be replaced by the summary you write now, and the work then continues from that summary. "
             + "Write it: how the work progressed, what was found, what was decided and what remains to be done, in enough detail to continue without the history. "
-            + "Your latest turn and the results that answered it are kept apart from this summary, so leave them out. " + KEEP_REASONING_OF_YOUR_OWN + " " + KEEP_REFERENCES
+            + "Your latest turn and the results that answered it are kept apart from this summary, so leave them out. " + KEEP_REFERENCES
             + " Call no tool. Reply with the summary as plain text and nothing else.";
     private final Grade compactionGrade;
     private final Identifiable parent;
@@ -339,8 +327,8 @@ public class LLMContextCompactor implements ContextCompactor {
      * the whole history; non-compactable messages stay verbatim in order ahead of it. That
      * summary is written by the conversation's own model from the uncompacted conversation
      * ({@link #summarizeByOwnModel}) when one was given and the request fits it, else by a
-     * model of the compactor's grade from the history as it stands, the longest messages
-     * clipped. The anchor
+     * model of the compactor's grade from the history as it stands, every message whole, in as
+     * many requests as its size needs ({@link #inPartsWhenTooLarge}). The anchor
      * exchange is summarized on its own, call and results together, when it may be compacted and
      * the turns that answer it carry tool results; otherwise it stays as it is.
      */
@@ -512,24 +500,34 @@ public class LLMContextCompactor implements ContextCompactor {
             return Map.of();
         }
         JobDispatcher dispatcher = JobDispatcher.getInstance();
+        Map<CompactionTask, CompactionJob> jobs = new LinkedHashMap<>();
         Map<CompactionTask, JobHandle<CompactionResult>> handles = new LinkedHashMap<>();
         for (CompactionTask task : tasks) {
-            List<Message> contextWindow = extractContextWindow(messages, task.exchange().startIdx);
-            handles.put(task, dispatcher.submit(newJob(task, contextWindow, messages)));
+            CompactionJob job = newJob(task, extractContextWindow(messages, task.exchange().startIdx), messages);
+            jobs.put(task, job);
+            handles.put(task, dispatcher.submit(job));
         }
         log.debug("Submitted {} compaction jobs in parallel", handles.size());
         Map<CompactionTask, String> results = new LinkedHashMap<>();
         for (Map.Entry<CompactionTask, JobHandle<CompactionResult>> entry : handles.entrySet()) {
+            CompactionTask task = entry.getKey();
             try {
-                results.put(entry.getKey(), requireSummary(entry.getValue().get()));
+                String summary;
+                try {
+                    summary = requireSummary(entry.getValue().get());
+                }
+                catch (ExecutionException e) {
+                    // a request its model could not hold is read in parts; any other failure is the failure it is
+                    summary = inPartsWhenTooLarge(jobs.get(task), task, extractContextWindow(messages, task.exchange().startIdx), messages, e);
+                }
+                results.put(task, summary);
             }
             catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new UncorrectableRuntimeLLMException("Interrupted while collecting compaction summaries", e);
             }
             catch (Exception e) {
-                Exchange exchange = entry.getKey().exchange();
-                log.warn("Compaction job failed for exchange at message {}, keeping the original messages", exchange.startIdx, e);
+                log.warn("Compaction job failed for exchange at message {}, keeping the original messages", task.exchange().startIdx, e);
             }
         }
         return results;
@@ -594,30 +592,28 @@ public class LLMContextCompactor implements ContextCompactor {
         this.uncompacted = uncompacted;
     }
 
+    /** One message as a piece of a summary's material: its role, then what a summary model reads of it ({@link #withReasoning}), whole. */
+    static String piece(Message message, ConversationContext uncompacted) {
+        return "[" + message.getRole() + "]: " + withReasoning(message, uncompacted) + "\n\n";
+    }
+
     /**
-     * Builds the prompt for the one summary of the whole compactable history, each message as the
-     * model read it with the assistant's reasoning ({@link #withReasoning}), the longest clipped.
-     * Package-private so tests can pin the prompt contract without an LLM.
+     * Builds the prompt for the one summary of the whole compactable history, each message a
+     * piece of the material, whole, as the model read it with the assistant's reasoning
+     * ({@link #piece}). Package-private so tests can pin the prompt contract without an LLM.
      */
-    String buildAggressiveSummaryPrompt(List<Message> messages) {
-        StringBuilder prompt = new StringBuilder();
-        prompt.append("Create a comprehensive summary of this conversation history.\n");
-        prompt.append("Capture the key progression, important findings, and decisions made.\n");
-        prompt.append(KEEP_REASONING).append("\n");
-        prompt.append(KEEP_REFERENCES).append("\n\n");
-        prompt.append("Conversation:\n");
-        prompt.repeat("=", 50).append("\n");
+    SummaryPrompt buildAggressiveSummaryPrompt(List<Message> messages) {
+        StringBuilder opening = new StringBuilder();
+        opening.append("Create a comprehensive summary of this conversation history.\n");
+        opening.append("Capture the key progression, important findings, and decisions made.\n");
+        opening.append(KEEP_REFERENCES).append("\n\n");
+        opening.append("Conversation:\n");
+        opening.repeat("=", 50).append("\n");
+        List<String> material = new ArrayList<>(messages.size());
         for (Message msg : messages) {
-            prompt.append("[").append(msg.getRole()).append("]: ");
-            String content = withReasoning(msg, uncompacted);
-            if (content.length() > 500) {
-                content = content.substring(0, 500) + "...";
-            }
-            prompt.append(content).append("\n\n");
+            material.add(piece(msg, uncompacted));
         }
-        prompt.repeat("=", 50).append("\n");
-        prompt.append("Provide a clear, concise summary:");
-        return prompt.toString();
+        return new SummaryPrompt(opening.toString(), material, "=".repeat(50) + "\nProvide a clear, concise summary:");
     }
 
     /**
@@ -625,25 +621,181 @@ public class LLMContextCompactor implements ContextCompactor {
      * and the results they returned, summarized together so the model keeps what it just learned.
      * Package-private so tests can pin the prompt contract without an LLM.
      */
-    String buildRecentExchangePrompt(Exchange anchor) {
-        StringBuilder prompt = new StringBuilder();
-        prompt.append("Summarize this latest exchange concisely, preserving key findings.\n");
-        prompt.append(KEEP_REASONING).append("\n");
-        prompt.append(KEEP_REFERENCES).append("\n\n");
+    SummaryPrompt buildRecentExchangePrompt(Exchange anchor) {
+        List<String> material = new ArrayList<>();
         for (Message msg : anchor.all()) {
-            prompt.append("[").append(msg.getRole()).append("]: ").append(withReasoning(msg, uncompacted)).append("\n\n");
+            material.add(piece(msg, uncompacted));
         }
-        prompt.append("Provide a brief summary:");
-        return prompt.toString();
+        return new SummaryPrompt("Summarize this latest exchange concisely, preserving key findings.\n" + KEEP_REFERENCES + "\n\n", material, "Provide a brief summary:");
     }
 
     /**
-     * One summary through a {@link CompactionJob}, the same door the parallel path uses: resolved
-     * through the picker, reserved, admitted and recorded like every other LLM call. A summary
-     * that comes back empty is a failed compaction, not a summary.
+     * One summary of a prompt the compactor composed, through the same door as every summary
+     * ({@link #summarize(CompactionTask, List, List)}).
      */
-    String summarize(String prompt, CompactionType type) throws Exception {
-        return requireSummary(JobDispatcher.getInstance().submit(newJob(new SummaryTask(prompt, type), List.of(), List.of())).get());
+    String summarize(SummaryPrompt prompt, CompactionType type) throws Exception {
+        return summarize(new SummaryTask(prompt, type), List.of(), List.of());
+    }
+
+    /**
+     * One summary, whatever the size of what it is written from. The request is sent whole
+     * first, which is all there is to it whenever it fits the model the picker serves it
+     * from. A request that model cannot hold is read in parts instead
+     * ({@link #inPartsWhenTooLarge}). A summary that comes back empty is a failed compaction,
+     * not a summary.
+     */
+    String summarize(CompactionTask task, List<Message> contextWindow, List<Message> messages) throws Exception {
+        CompactionJob whole = newJob(task, contextWindow, messages);
+        try {
+            return requireSummary(run(whole));
+        }
+        catch (ExecutionException e) {
+            return inPartsWhenTooLarge(whole, task, contextWindow, messages, e);
+        }
+    }
+
+    /**
+     * Runs one summary job: resolved through the picker, reserved, admitted and recorded like
+     * every other LLM call. Package-private so tests can answer a job without an LLM.
+     */
+    CompactionResult run(CompactionJob job) throws Exception {
+        return JobDispatcher.getInstance().submit(job).get();
+    }
+
+    /** The model a job was served from, or null when it resolved none. Package-private so tests can name the model a job they answered ran on. */
+    ModelSpec servedBy(CompactionJob job) {
+        return job.model();
+    }
+
+    /**
+     * The summary of a task whose request failed, read in parts when the failure is the
+     * request's size, and the failure itself, rethrown, when it is anything else. The size is
+     * judged against the model the request resolved, because only its window and its
+     * estimate say so: the request is too large when what it takes of that model's window
+     * ({@link CompactionJob#tokensNeeded}) is more than the window, or when the provider
+     * refused it as too long although the estimate admitted it.
+     *
+     * <p>Each part is a run of consecutive pieces of the task's material
+     * ({@link SummaryPrompt#material}), sent with the summary of the pieces before it, on
+     * the model the first request resolved. A part takes pieces while they fit, each
+     * counted by that model's tokenizer; a piece larger than a whole request is cut by
+     * {@link TextSplitter}. Every part is then measured as the request it becomes and made
+     * smaller until it fits ({@link #shrink}), so no request is sent that the estimate does
+     * not admit, and a request the provider still refuses as too long is made smaller the
+     * same way and sent again.
+     *
+     * <p>It ends: every request that is answered consumes at least one character of a finite
+     * material, and a request that cannot be made small enough fails the summary in
+     * {@link #shrink}.
+     */
+    String inPartsWhenTooLarge(CompactionJob whole, CompactionTask task, List<Message> contextWindow, List<Message> messages, ExecutionException failure) throws Exception {
+        ModelSpec model = servedBy(whole);
+        if (model == null || !(whole.tokensNeeded(model) > model.getMaxContextTokens() || refusedAsTooLong(failure))) {
+            throw failure;
+        }
+        Deque<String> remaining = new ArrayDeque<>(whole.prompt().material());
+        log.info("A {} summary of {} pieces does not fit {} ({} tokens against a window of {}): reading it in parts", task.type(), remaining.size(), model.getId(),
+                whole.tokensNeeded(model), model.getMaxContextTokens());
+        String readBefore = null;
+        int parts = 0;
+        while (!remaining.isEmpty()) {
+            List<String> part = leadingPart(remaining, model.getMaxContextTokens() - partJob(task, contextWindow, messages, model, readBefore, List.of(), true).tokensNeeded(model), model);
+            while (true) {
+                CompactionJob job = partJob(task, contextWindow, messages, model, readBefore, part, !remaining.isEmpty());
+                int needed = job.tokensNeeded(model);
+                if (needed > model.getMaxContextTokens()) {
+                    shrink(part, remaining, model, needed);
+                    continue;
+                }
+                try {
+                    readBefore = requireSummary(run(job));
+                    break;
+                }
+                catch (ExecutionException e) {
+                    if (!refusedAsTooLong(e)) {
+                        throw e;
+                    }
+                    shrink(part, remaining, model, needed);
+                }
+            }
+            parts++;
+        }
+        log.info("The {} summary was read in {} parts on {}", task.type(), parts, model.getId());
+        return readBefore;
+    }
+
+    /**
+     * Takes from the head of the remaining pieces the ones that fit the room, each counted
+     * by the model's tokenizer. A first piece larger than the room is cut by
+     * {@link TextSplitter} and its cuts go back to the head; one that cannot be cut is
+     * returned alone, for the measure of the whole request to decide ({@link #shrink}).
+     */
+    private static List<String> leadingPart(Deque<String> remaining, int room, ModelSpec model) {
+        TokenCounter counter = model.tokenCounter();
+        List<String> part = new ArrayList<>();
+        int used = 0;
+        while (!remaining.isEmpty()) {
+            int tokens = counter.countTokens(remaining.peekFirst());
+            if (used + tokens <= room) {
+                part.add(remaining.removeFirst());
+                used += tokens;
+                continue;
+            }
+            if (!part.isEmpty()) {
+                break;
+            }
+            String piece = remaining.removeFirst();
+            List<String> cuts = room > 0 ? TextSplitter.split(piece, room, counter) : List.of(piece);
+            if (cuts.size() < 2) {
+                part.add(piece);
+                break;
+            }
+            // the splitter drops the whitespace at a cut, so each cut ends its own line
+            for (int i = cuts.size() - 1; i >= 0; i--) {
+                remaining.addFirst(cuts.get(i) + "\n");
+            }
+        }
+        return part;
+    }
+
+    /**
+     * Makes a part smaller: its last piece goes back to the head of the remaining pieces,
+     * and a part of one piece gives back the second half of that piece. A part that is one
+     * character cannot be made smaller: the model cannot hold the instruction, the summary
+     * so far and one character more, and the summary fails with the sizes named.
+     */
+    private static void shrink(List<String> part, Deque<String> remaining, ModelSpec model, int needed) {
+        String last = part.removeLast();
+        if (!part.isEmpty()) {
+            remaining.addFirst(last);
+            return;
+        }
+        int characters = last.codePointCount(0, last.length());
+        if (characters < 2) {
+            throw new UncorrectableRuntimeLLMException("A compaction summary cannot be read by " + model.getId() + ": a request with one character of the material needs "
+                    + needed + " tokens and the model's context window is " + model.getMaxContextTokens());
+        }
+        int half = last.offsetByCodePoints(0, characters / 2);
+        remaining.addFirst(last.substring(half));
+        part.add(last.substring(0, half));
+    }
+
+    /** Whether a failed request was refused for its length by the client's pre-flight or by the provider itself. */
+    private static boolean refusedAsTooLong(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof TokenEstimateExceedsLimitException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** One request of a summary read in parts, pinned to the model the parts are cut for. */
+    private CompactionJob partJob(CompactionTask task, List<Message> contextWindow, List<Message> messages, ModelSpec model, String readBefore, List<String> pieces, boolean more) {
+        CompactionJob job = newJob(task, contextWindow, messages);
+        job.pinModel(model);
+        job.setPart(readBefore, List.copyOf(pieces), more);
+        return job;
     }
 
     /**
@@ -826,7 +978,7 @@ public class LLMContextCompactor implements ContextCompactor {
     }
 
     /** A prompt already composed, for {@link CompactionType#AGGRESSIVE_SUMMARY} and {@link CompactionType#RECENT_EXCHANGE}. */
-    record SummaryTask(String prompt, CompactionType type) implements CompactionTask {
+    record SummaryTask(SummaryPrompt prompt, CompactionType type) implements CompactionTask {
         @Override
         public Exchange exchange() {
             return null;
