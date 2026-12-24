@@ -134,7 +134,7 @@ public abstract class AbstractOpenAIChatClient extends AbstractLLMClient<ObjectN
             requestJson.putObject("prompt_cache_options").put("mode", "explicit");
         }
         ArrayNode messages = NucleoJsonSerializer.createArrayNode();
-        for (Skill skill : context.getLoadedSkills()) {
+        for (Skill skill : context.getSystemSkills()) {
             ObjectNode skillMsg = NucleoJsonSerializer.createObjectNode();
             skillMsg.put("role", "system");
             skillMsg.put("content", Skill.renderForSystemPrompt(skill));
@@ -476,7 +476,7 @@ public abstract class AbstractOpenAIChatClient extends AbstractLLMClient<ObjectN
             requestJson.putObject("text").putObject("format").put("type", "json_object");
         }
         StringBuilder instructions = new StringBuilder();
-        for (Skill skill : context.getLoadedSkills()) {
+        for (Skill skill : context.getSystemSkills()) {
             instructions.append(Skill.renderForSystemPrompt(skill)).append("\n\n");
         }
         if (prepared.hasSystemText()) {

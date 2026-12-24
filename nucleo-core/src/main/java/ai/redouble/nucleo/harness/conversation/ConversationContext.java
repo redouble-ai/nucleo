@@ -143,6 +143,14 @@ public class ConversationContext implements Serializable {
     private transient Map<ResponseRequirements, Map<String, String>> writtenFormatDefinitions;
     private final List<ai.redouble.nucleo.prompt.skill.Skill> loadedSkills = new java.util.concurrent.CopyOnWriteArrayList<>();
     /**
+     * The names of the skills the system prompt carried when the head froze: those admitted
+     * before the first call. A skill admitted later is none of them and goes into the turn
+     * about to be sent ({@link #placeAdmittedSkills}). In memory only, like {@link #frozen}:
+     * a restored conversation starts unfrozen, and the skills its turns do not carry are its
+     * system prompt's again.
+     */
+    private transient Set<String> skillsOfTheFrozenHead = Set.of();
+    /**
      * The deferred model binding: minted by the job's {@code requireModel} declaration,
      * wired here via {@link #setModelBinding}, resolved by the harness before execution.
      * Transient: a deserialized conversation carries only the declaration fields below
@@ -659,6 +667,7 @@ public class ConversationContext implements Serializable {
         Instant at = last >= 0 && stream.get(last).getTimestamp() != null ? stream.get(last).getTimestamp() : createdAt;
         placeLegend(head, notes, at);
         placeDeclaredTools(head, notes, at);
+        placeAdmittedSkills(stream, notes);
         if (notes.isEmpty()) {
             return;
         }
@@ -967,10 +976,62 @@ public class ConversationContext implements Serializable {
     }
 
     /**
-     * Admits a Skill into this conversation's preamble. Per-provider LLM clients pull
-     * {@link #getLoadedSkills()} at each request and emit each skill at a
-     * provider-appropriate position (Anthropic: cacheable system block; OpenAI: prepended
-     * {@code role:system} message; Bedrock: extra {@code SystemContentBlock}).
+     * A skill admitted after the first call goes into the turn about to be sent, as a
+     * {@link SkillBlock} added to {@code notes}, exactly like a tool declared late: the
+     * system prompt the earlier calls were sent with stays as it was. Before the first call
+     * nothing is placed, since every skill admitted by then is the system prompt's
+     * ({@link #getSystemSkills}). A skill is placed once: one a turn already carries is not
+     * placed again, and one whose turn a compaction replaced by a summary is, in the next
+     * turn, so an admitted skill is always in front of the model.
+     */
+    private void placeAdmittedSkills(List<Message> stream, List<ContentBlock> notes) {
+        if (!frozen) {
+            return;
+        }
+        Set<String> inTurns = skillsInTurns(stream);
+        for (ai.redouble.nucleo.prompt.skill.Skill skill : loadedSkills) {
+            if (!skillsOfTheFrozenHead.contains(skill.name()) && !inTurns.contains(skill.name())) {
+                notes.add(new SkillBlock(skill));
+            }
+        }
+    }
+
+    /** The names of the skills the given turns carry as {@link SkillBlock}s. */
+    private static Set<String> skillsInTurns(List<Message> stream) {
+        Set<String> names = new HashSet<>();
+        for (Message message : stream) {
+            if (message instanceof OutgoingMessage<?> outgoing) {
+                for (ContentBlock block : outgoing.getContentBlocks()) {
+                    if (block instanceof SkillBlock carried) {
+                        names.add(carried.skill().name());
+                    }
+                }
+            }
+        }
+        return names;
+    }
+
+    /**
+     * The skills a provider's client writes into the system prompt: those admitted before the
+     * first call. A skill admitted later is carried by a turn and is none of them, so the
+     * system prompt of a conversation is the same at every call.
+     */
+    public List<ai.redouble.nucleo.prompt.skill.Skill> getSystemSkills() {
+        Set<String> inTurns = skillsInTurns(messages);
+        List<ai.redouble.nucleo.prompt.skill.Skill> system = new ArrayList<>();
+        for (ai.redouble.nucleo.prompt.skill.Skill skill : loadedSkills) {
+            if (frozen ? skillsOfTheFrozenHead.contains(skill.name()) : !inTurns.contains(skill.name())) {
+                system.add(skill);
+            }
+        }
+        return system;
+    }
+
+    /**
+     * Admits a skill into this conversation. One admitted before the first call is written
+     * into the system prompt by the provider's client ({@link #getSystemSkills}); one admitted
+     * later is carried by the turn about to be sent ({@link #placeAdmittedSkills}). A name
+     * already admitted is a no-op.
      */
     public void addSkill(ai.redouble.nucleo.prompt.skill.Skill skill) {
         if (skill == null) {
@@ -1256,6 +1317,12 @@ public class ConversationContext implements Serializable {
         // frozen - then the freeze takes effect: from here on the head is immutable and all
         // change is flow
         placeFrameworkVoice(mainObjective, messages, true);
+        if (!frozen) {
+            // what the system prompt carries from here on: every skill admitted so far that no turn carries
+            Set<String> inTurns = skillsInTurns(messages);
+            skillsOfTheFrozenHead = loadedSkills.stream().map(ai.redouble.nucleo.prompt.skill.Skill::name)
+                    .filter(name -> !inTurns.contains(name)).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        }
         frozen = true;
         keepShownArtifacts();
         return render(formatter, thinkingActive);
@@ -1531,6 +1598,7 @@ public class ConversationContext implements Serializable {
         copy.declaredTools.putAll(declaredTools);
         copy.frozen = frozen;
         copy.loadedSkills.addAll(loadedSkills);
+        copy.skillsOfTheFrozenHead = skillsOfTheFrozenHead;
         copy.grade = grade;
         copy.role = role;
         copy.interactive = interactive;

@@ -45,11 +45,17 @@ Unknown fields are ignored. Body text (everything after the closing `---`) becom
 
 ## Rendering and cache placement
 
-Once admitted, a Skill rides on `ConversationContext.loadedSkills` and is emitted by each
+Once admitted, a Skill rides on `ConversationContext.loadedSkills`. One admitted before the
+conversation's first call (`ConversationContext.getSystemSkills`) is emitted by each
 per-provider LLM client at a provider-appropriate preamble position with
 provider-appropriate cache semantics (Anthropic: one system block per skill with a
 single ephemeral cache breakpoint on the last system block; OpenAI: prepended
-`role:system` message; Bedrock: additional `SystemContentBlock`). Every model-facing text
+`role:system` message; Bedrock: additional `SystemContentBlock`). One admitted after the
+first call is a `SkillBlock` of the turn being sent at that point, so the preamble the
+earlier calls were sent with stays as it was: `AnthropicSDKClient` sends it as a
+`role: system` message directly after that turn for a model whose catalog entry says
+`supports_conversation_system_messages`, and every other client sends it as text of the
+turn. Every model-facing text
 form is produced in one place by the static `Skill.renderForSystemPrompt(skill)` (system
 prefix: header + description + body) and `Skill.renderBody(skill)` (in-message
 `SkillBlock`: header + body); no client composes the `[Skill: <name>]` literal itself.

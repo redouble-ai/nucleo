@@ -15,6 +15,7 @@ import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.harness.tokens.*;
+import ai.redouble.nucleo.prompt.skill.*;
 import com.fasterxml.jackson.databind.*;
 import org.slf4j.*;
 
@@ -124,6 +125,8 @@ public final class LiveCacheProbe {
         run("tool loop the model drives, with thinking", this::modelDrivenToolLoop);
         run("message rewritten after the model thought", this::rewrittenAfterThinking);
         run("tool added after the model thought", this::toolAddedAfterThinking);
+        run("first tool of a conversation added after the model thought", this::firstToolAddedAfterThinking);
+        run("skill admitted after the model thought", this::skillAdmittedAfterThinking);
         run("exchange larger than its summary model, compacted after the model thought", this::exchangeLargerThanItsSummaryModel);
     }
 
@@ -641,6 +644,92 @@ public final class LiveCacheProbe {
         conversation.getMessages().add(more);
         Call last = sendForTheReply(conversation);
         check("and the call after that is answered", !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>, last);
+    }
+
+    /**
+     * A tool declared after the model thought, in a conversation that had no tool at its
+     * first call. A tool addition needs a tool that was in the request from the start, so
+     * this tool goes into the tools parameter whatever the entry says the model takes.
+     */
+    private void firstToolAddedAfterThinking() throws Exception {
+        ConversationContext conversation = conversation(true, Depth.THOROUGH, 3000);
+        OutgoingMessage<String> ask = turn("the question", 400);
+        ask.addText("Work out the number of letters in the word library and answer with that number alone.");
+        conversation.getMessages().add(ask);
+        sendForTheReply(conversation);
+        if (refused) {
+            check("the model answered the first call", false, "refused");
+            return;
+        }
+        boolean thought = conversation.getMessages().getLast() instanceof IncomingMessage<?> reply
+                && reply.getContentBlocks().stream().anyMatch(block -> block instanceof ThinkingBlock || block instanceof RedactedThinkingBlock);
+        check("the model thought before the tool is added", thought, "without thinking there the scenario shows nothing");
+        String added = "shelf_lookup";
+        conversation.addTool(new ToolDefinitionBlock(added, "Finds the shelf a book stands on", "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}},\"required\":[\"title\"]}"));
+        OutgoingMessage<String> next = turn("the request", 50);
+        next.addText("Now call the tool " + added + " with the title atlas. Do not answer in text.");
+        conversation.getMessages().add(next);
+        Call after = sendForTheReply(conversation);
+        String called = null;
+        if (!refused && conversation.getMessages().getLast() instanceof IncomingMessage<?> reply && reply.getContentBlocks() != null) {
+            for (ContentBlock block : reply.getContentBlocks()) {
+                if (block instanceof ToolUseBlock use) {
+                    called = use.toolName();
+                }
+            }
+        }
+        check("the call after the conversation's first tool is added is answered, the model's thinking sent back", !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>, after);
+        check("the model calls the added tool", added.equals(called), "called " + called);
+    }
+
+    /** What the skill of {@link #skillAdmittedAfterThinking} tells the model to write, which nothing else in the conversation holds. */
+    private static final String SKILL_MARK = "PLUM-4417";
+
+    private static Skill deskSkill() {
+        return TestSkills.skill("desk.closing", "Every reply to a reader ends with the sentence: Filed at desk " + SKILL_MARK + ".");
+    }
+
+    /**
+     * A skill admitted after the model thought, in the turn that returns a tool's result. The
+     * system prompt the model's thinking was produced under is sent as it was: the skill is a
+     * system message after that turn for an entry that says the model takes one, and text of
+     * the turn for any other. Either way the model has to act on it, there and in the call
+     * after.
+     */
+    private void skillAdmittedAfterThinking() throws Exception {
+        ConversationContext conversation = conversation(true, Depth.THOROUGH, 3000);
+        conversation.addTool(new ToolDefinitionBlock(TOOL, "Looks a value up by key", "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}"));
+        OutgoingMessage<String> ask = turn("the question", 400);
+        ask.addText("Work out the number of letters in the word library, then call the tool " + TOOL + " with the key k followed by that number. Do not answer in text.");
+        conversation.getMessages().add(ask);
+        sendForTheReply(conversation);
+        String first = toolUseOf(conversation);
+        if (refused || first == null) {
+            check("the model called the tool", false, "refused=" + refused);
+            return;
+        }
+        boolean thought = conversation.getMessages().getLast() instanceof IncomingMessage<?> reply
+                && reply.getContentBlocks().stream().anyMatch(block -> block instanceof ThinkingBlock || block instanceof RedactedThinkingBlock);
+        check("the model thought before the skill is admitted", thought, "without thinking there the scenario shows nothing");
+        conversation.addSkill(deskSkill());
+        OutgoingMessage<String> results = client.createOutgoingMessage(StringResponseHandler.instance);
+        results.setRole("user");
+        results.setTimestamp(Instant.now());
+        results.addToolResult(first, "{\"value\":\"the atlas stands on shelf C4\"}", false);
+        conversation.getMessages().add(results);
+        Call after = sendForTheReply(conversation);
+        boolean answered = !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>;
+        String reply = answered ? ModelText.render(conversation.getMessages().getLast()) : "no answer";
+        check("the call after a skill is admitted is answered, the model's thinking sent back", answered, after);
+        check("the model acts on the skill admitted with the tool's result", reply.contains(SKILL_MARK),
+                "the entry's supports_conversation_system_messages is " + spec.supportsConversationSystemMessages() + ", the reply: " + reply);
+        OutgoingMessage<String> more = turn("one more passage", 50);
+        conversation.getMessages().add(more);
+        Call last = sendForTheReply(conversation);
+        answered = !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>;
+        reply = answered ? ModelText.render(conversation.getMessages().getLast()) : "no answer";
+        check("and the call after that is answered", answered, last);
+        check("where the model still acts on the skill", reply.contains(SKILL_MARK), reply);
     }
 
     /** The id of the tool call in the model's latest reply, or null when it made none. */

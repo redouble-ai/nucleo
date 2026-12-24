@@ -342,7 +342,7 @@ public sealed interface ContentBlock
 | `ToolResultBlock` | Tool execution results | Tool ID + result + error flag; after LIGHT compaction the result is the summary that replaced the payload, in the same block |
 | `ThinkingBlock` | Anthropic thinking | Text + opaque signature, echoed back VERBATIM on later turns (the provider 400s otherwise) |
 | `RedactedThinkingBlock` | Policy-hidden thinking | Opaque data, replayed verbatim |
-| `SkillBlock` | Admitted skill bundle | The skill lives on `ConversationContext.loadedSkills`; snapshot restores by registry name |
+| `SkillBlock` | Admitted skill bundle | A skill admitted after the first call, carried by the turn it was admitted in (one admitted before it lives on `ConversationContext.loadedSkills` alone and is the system prompt's); stored by name, restored into its turn from the registry |
 | `InfoBlock` | A note the runtime or the application writes into a user turn | To the model, the text of one JSON object: type, severity, timestamp, text, then details when it has any. Stored under type `info` with both texts, the details, severity and timestamp |
 
 ### Reading a conversation as text

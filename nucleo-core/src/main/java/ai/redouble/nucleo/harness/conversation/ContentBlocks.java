@@ -156,12 +156,11 @@ public class ContentBlocks {
     public record RedactedThinkingBlock(String data) implements ContentBlock {}
 
     /**
-     * Admitted Skill bundle carried in the conversation preamble. Per-provider rendering
-     * applies: Anthropic emits the body as a cacheable system-block; OpenAI prepends a
-     * {@code role:system} message; Bedrock adds a SystemContentBlock. The block's primary
-     * residence is {@code ConversationContext.loadedSkills} rather than the outgoing-message
-     * content list; the sealed permit lets persistence/snapshot paths round-trip the same
-     * shape.
+     * A skill admitted after the conversation's first call, carried by the turn it was
+     * admitted in. A skill admitted before the first call is no block: it lives on
+     * {@code ConversationContext.loadedSkills} and the provider's client writes it into the
+     * system prompt. The Anthropic client sends the block as a system message after its turn
+     * for a model that takes one there; every other client sends it as text of the turn.
      *
      * @param skill the admitted skill bundle
      */

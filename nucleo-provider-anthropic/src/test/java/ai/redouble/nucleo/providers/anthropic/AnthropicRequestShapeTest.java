@@ -426,6 +426,81 @@ public class AnthropicRequestShapeTest {
     }
 
     @Test
+    void aToolDeclaredAfterTheFirstCallOfAConversationThatHadNoToolGoesIntoTheToolsParameter_whateverTheModelTakes() {
+        ModelSpec model = entryThatTakesConversationSystemMessages(true);
+        ConversationContext conversation = TestModels.conversation(model);
+        conversation.setDepth(Depth.IMMEDIATE);
+        conversation.setOutputDeclaration(OutputDeclaration.of(TEST_DEFAULT));
+        conversation.putMainObjective("task", OBJECTIVE);
+        conversation.getMessages().add(message("user", USER_TURN));
+        BuilderOnlyClient client = new BuilderOnlyClient();
+        client.setModel(model);
+        assertTrue(client.buildMessageCreateParams(conversation, LlmTestDoors.prepare(client, conversation)).tools().isEmpty(), "the first call carries no tool");
+        conversation.getMessages().add(message("assistant", ASSISTANT_TURN));
+        conversation.addTool(new ai.redouble.nucleo.harness.conversation.ContentBlocks.ToolDefinitionBlock(
+                LATE_TOOL, "finds shelves", "{\"type\":\"object\",\"properties\":{},\"required\":[]}"));
+        conversation.getMessages().add(message("user", INJECTED_TURN));
+        MessageCreateParams params = client.buildMessageCreateParams(conversation, LlmTestDoors.prepare(client, conversation));
+        List<ToolUnion> tools = params.tools().orElseThrow();
+        assertEquals(List.of(LATE_TOOL), tools.stream().map(tool -> tool.asTool().name()).toList());
+        assertTrue(tools.getFirst().asTool().deferLoading().isEmpty(), "the API refuses a request all of whose tools are withheld, so the one tool is offered in the parameter");
+        assertTrue(params.messages().stream().noneMatch(turn -> turn.role().equals(MessageParam.Role.SYSTEM)), "no system message stands between the turns");
+        assertTrue(params._additionalHeaders().values("anthropic-beta").isEmpty(), "and no beta is named");
+    }
+
+    private static final String EARLY_SKILL_BODY = "EARLY-SKILL-MARKER answer in one sentence";
+    private static final String LATE_SKILL_BODY = "LATE-SKILL-MARKER cite the shelf";
+
+    private static ai.redouble.nucleo.prompt.skill.Skill skill(String name, String body) {
+        return ai.redouble.nucleo.prompt.skill.TestSkills.skill(name, body);
+    }
+
+    /** The request of the call after a skill is admitted to a conversation that was already sent once with another skill. */
+    private MessageCreateParams buildAfterALateSkill(ModelSpec model) {
+        ConversationContext conversation = TestModels.conversation(model);
+        conversation.setDepth(Depth.IMMEDIATE);
+        conversation.setOutputDeclaration(OutputDeclaration.of(TEST_DEFAULT));
+        conversation.putMainObjective("task", OBJECTIVE);
+        conversation.addSkill(skill("shape.early", EARLY_SKILL_BODY));
+        conversation.getMessages().add(message("user", USER_TURN));
+        BuilderOnlyClient client = new BuilderOnlyClient();
+        client.setModel(model);
+        MessageCreateParams first = client.buildMessageCreateParams(conversation, LlmTestDoors.prepare(client, conversation));
+        assertTrue(systemText(first).contains(EARLY_SKILL_BODY), "a skill admitted before the first call is system content");
+        assertEquals(0, countInTurns(first, EARLY_SKILL_BODY), "and no turn carries it");
+        conversation.getMessages().add(message("assistant", ASSISTANT_TURN));
+        conversation.addSkill(skill("shape.late", LATE_SKILL_BODY));
+        conversation.getMessages().add(message("user", INJECTED_TURN));
+        MessageCreateParams second = client.buildMessageCreateParams(conversation, LlmTestDoors.prepare(client, conversation));
+        assertEquals(first.system(), second.system(), "the system content is sent as it was: the skill admitted later is none of it");
+        MessageCreateParams third = client.buildMessageCreateParams(conversation, LlmTestDoors.prepare(client, conversation));
+        assertEquals(second.messages().toString(), third.messages().toString(), "and the skill is placed once: the next request carries it where it stood");
+        return second;
+    }
+
+    @Test
+    void aSkillAdmittedAfterTheFirstCallIsASystemMessageAfterItsTurn_forAModelThatTakesOneThere() {
+        MessageCreateParams params = buildAfterALateSkill(entryThatTakesConversationSystemMessages(true));
+        List<MessageParam> turns = params.messages();
+        assertEquals(turns.size() - 2, indexOfTurnContaining(turns, INJECTED_TURN), "the turn the skill was admitted in is followed by one message");
+        MessageParam admitted = turns.getLast();
+        assertEquals(MessageParam.Role.SYSTEM, admitted.role(), "a system message");
+        String content = admitted._content().toString();
+        assertTrue(content.contains("[Skill: shape.late]") && content.contains(LATE_SKILL_BODY), "that is the skill as the system content would word it: " + content);
+        assertFalse(turns.get(turns.size() - 2).content().toString().contains(LATE_SKILL_BODY), "the turn itself does not repeat it");
+        assertTrue(params._additionalHeaders().values("anthropic-beta").isEmpty(), "a system message of text needs no beta");
+    }
+
+    @Test
+    void aSkillAdmittedAfterTheFirstCallIsTextOfItsTurn_forAModelThatTakesNoSystemMessageThere() {
+        MessageCreateParams params = buildAfterALateSkill(entryThatTakesConversationSystemMessages(false));
+        assertTrue(params.messages().stream().noneMatch(turn -> turn.role().equals(MessageParam.Role.SYSTEM)), "no system message stands between the turns");
+        assertEquals(1, countInTurns(params, LATE_SKILL_BODY), "the skill is carried once");
+        assertEquals(MessageParam.Role.USER, roleOfTurnContaining(params, LATE_SKILL_BODY), "as text of the turn it was admitted in");
+        assertEquals(indexOfTurnContaining(params.messages(), INJECTED_TURN), indexOfTurnContaining(params.messages(), LATE_SKILL_BODY));
+    }
+
+    @Test
     void aRequestWithNoLateToolNamesNoBeta_whateverTheModelTakes() {
         MessageCreateParams params = build(entryThatTakesConversationSystemMessages(true), true, conversation -> {});
         assertTrue(params.tools().orElseThrow().stream().allMatch(tool -> tool.asTool().deferLoading().isEmpty()));

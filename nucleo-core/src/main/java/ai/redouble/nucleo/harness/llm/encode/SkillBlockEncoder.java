@@ -11,8 +11,8 @@ import ai.redouble.nucleo.prompt.skill.*;
 
 /**
  * Default {@link SkillBlock} encoder: the skill's body rendering, wrapped as a provider text block.
- * (The primary skill path is the system prefix; this handles a SkillBlock that arrives in the
- * per-message content list, e.g. snapshot replay.)
+ * A skill admitted before the conversation's first call is the system prefix's; this encodes
+ * one admitted later, which its turn carries.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-06-18)

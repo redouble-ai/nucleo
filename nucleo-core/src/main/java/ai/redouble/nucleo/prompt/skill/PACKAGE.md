@@ -8,8 +8,10 @@ every call, costs tokens on every call, and dilutes the instructions that always
 A skill is such a piece of instruction as a named unit: a name, a description saying when
 it applies, and a body with the instructions themselves. Skills live in a registry, an
 agent is offered a catalog of them, and a skill enters the conversation only when it is
-needed. Once admitted, its text rides the preamble of every later call in that
-conversation, cached the way the provider caches its system prompt. The format is the
+needed. A skill admitted before the conversation's first call rides the preamble of every
+call, cached the way the provider caches its system prompt. A skill admitted later is
+carried by the turn it was admitted in and is sent with every later call from there, so
+the preamble stays as it was first sent. The format is the
 Agent Skills convention, so a skill written for Claude works here as it is.
 
 ## Where skills come from

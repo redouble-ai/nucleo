@@ -142,11 +142,8 @@ public class MessageSnapshot  {
                         case RedactedThinkingBlock rt -> {
                             // Same as ThinkingBlock: outgoing-only path, ignore.
                         }
-                        case SkillBlock sb -> {
-                            // SkillBlock lives on ConversationContext.loadedSkills, not message content;
-                            // if a snapshot carries one on a message, restore by name into the conversation
-                            // when available, otherwise drop silently here (snapshot-safe).
-                        }
+                        // a skill admitted after the first call is carried by its turn, and the restored turn carries it again
+                        case SkillBlock sb -> message.addBlocks(List.of(sb));
                         case InfoBlock info -> message.addInfo(info);
                     }
                 }

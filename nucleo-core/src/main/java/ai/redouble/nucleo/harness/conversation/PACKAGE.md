@@ -127,7 +127,9 @@ catalog entry says `supports_conversation_system_messages`, the Anthropic client
 tool declared later as a tool addition: a system message directly after the turn the tool
 was declared in, which offers a definition that stands withheld in the tools parameter. The
 tools the model was offered before are sent as they were, which the Claude models that check
-their thinking against the tools require. The Bedrock Converse client
+their thinking against the tools require. A conversation that declared no tool before its
+first call has nothing a tool addition could stand beside, so its tools go into the tools
+parameter for every model. The Bedrock Converse client
 writes the definitions into the text instead, the model writes its tool calls into its
 answer, and Nucleo gives each call an id so its result can be matched to it. When the
 thinker runs those calls it records each on the assistant turn as a `ToolUseBlock` under
@@ -135,6 +137,16 @@ that id, with `fromText` set. A conversation therefore holds every call as a blo
 whichever way the model wrote it, and compaction and restore pair a result with its call
 the same way for every model. The turn keeps its text, which already holds the call, so a
 block with `fromText` set is not sent to a model and counts no tokens.
+
+A [skill](../../prompt/skill/PACKAGE.md) follows the same rule as a tool. One admitted
+before the first call is written into the system prompt by the provider's client
+(`ConversationContext.getSystemSkills`). One admitted later is a `SkillBlock` of the turn
+being sent at that point, so the system prompt of a conversation is the same at every call.
+The Anthropic clients send that block as a system message directly after its turn for a
+model whose entry says `supports_conversation_system_messages`; every other client sends it
+as text of the turn. A stored conversation restores the block in its turn, and an admitted
+skill whose turn is gone, replaced by a compaction's summary, is carried again by the next
+turn sent.
 
 The shape of the answer you declared ([Answers as Java objects](../schema/PACKAGE.md)) is
 appended to the outgoing message. Two fields of it are left out when they would make the

@@ -26,6 +26,25 @@ group `ai.redouble`; a published version is never changed in place.
   the summary of the parts before it, sized by that model's context window and its own
   estimate. A compaction whose requests fit makes the same calls as before. The splitting
   of a text by a model's tokenizer is now the public `TextSplitter`.
+- **Fixed: an agent on a Claude model that checks its thinking is no longer refused on the
+  call after it admits a skill.** Every provider wrote all admitted skills into the system
+  prompt on every call, so a skill admitted in the middle of a conversation changed the
+  system prompt, and Claude Sonnet 5.6, Opus 5.6 and Fable 5.2 answered 400, "bound to a
+  different conversation". A skill admitted after the first call is now a `SkillBlock` of
+  the turn it was admitted in, on every provider, and the system prompt keeps the skills it
+  was first sent with (the new `ConversationContext.getSystemSkills()`). The two Anthropic
+  providers send that block as a system message after its turn for a model whose entry says
+  `supports_conversation_system_messages`, and every other client sends it as text of the
+  turn. A stored conversation now restores a `SkillBlock` in its turn, and a skill whose
+  turn a compaction replaced is carried by the next turn. Breaking: a provider client
+  written outside Nucleo that builds its system prompt from
+  `ConversationContext.getLoadedSkills()` reads `getSystemSkills()` instead and encodes
+  the `SkillBlock` of a turn.
+- **Fixed: a tool declared after the first call of a conversation that had no tool is no
+  longer refused with "All tools cannot be deferred".** For a model whose entry says
+  `supports_conversation_system_messages`, the Anthropic providers sent such a tool
+  withheld with a tool addition, and the API refuses a request all of whose tools are
+  withheld. Such a conversation is now sent its tools in the `tools` parameter.
 - **The catalog discovery now measures whether a model takes a system message between the
   turns**, and writes `supports_conversation_system_messages` from the answer. Every open
   chat entry of an Anthropic provider, new or already in the deployment's file, is sent

@@ -137,13 +137,14 @@ public class BedrockConverseClient extends AbstractLLMClient<ContentBlock> {
      */
     protected ConverseRequest buildConverseRequest(LLMRequest<?> request, PreparedConversation prepared) {
         ConversationContext context = request.getContext();
-        // Build system prompt: admitted skills first (top of system context for cache
-        // hit and recency in the model's attention), then the conversation's system
+        // Build system prompt: the skills admitted before the first call first (top of system
+        // context for cache hit and recency in the model's attention; a skill admitted later
+        // is text of the turn that carries it), then the conversation's system
         // content - the main objective, already rendered by the shared pipeline. This
         // client renders what it is handed and decides nothing about routing; a second
         // routing decision here could only agree with the shared one or duplicate content.
         List<SystemContentBlock> systemBlocks = new ArrayList<>();
-        for (Skill skill : context.getLoadedSkills()) {
+        for (Skill skill : context.getSystemSkills()) {
             systemBlocks.add(SystemContentBlock.builder().text(Skill.renderForSystemPrompt(skill)).build());
         }
         if (prepared.hasSystemText()) {

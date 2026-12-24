@@ -171,25 +171,37 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
      * turns ({@link ModelSpec#supportsConversationSystemMessages}): the definitions the turn
      * carries, which {@link ConversationContext} wrote into it when the tool was declared
      * after the first call. Empty for a model that takes none, whose added tools go into
-     * {@code tools} as they always did.
+     * {@code tools} as they always did, and empty for a conversation that declared no tool
+     * before its first call: the API refuses a request whose tools are all withheld, so the
+     * tools of such a conversation go into {@code tools} too.
      */
-    private List<ToolDefinitionBlock> toolsAddedIn(ProcessedMessageData turn) {
-        if (!getModel().supportsConversationSystemMessages()) {
+    private List<ToolDefinitionBlock> toolsAddedIn(ProcessedMessageData turn, PreparedConversation prepared) {
+        if (!addsToolsInTheConversation(prepared)) {
             return List.of();
         }
         return turn.contentBlocks().stream().filter(ToolDefinitionBlock.class::isInstance).map(ToolDefinitionBlock.class::cast).toList();
     }
 
+    /** Whether a tool declared after the first call is added inside the conversation: the model takes a system message there, and a tool stood in {@code tools} from the first call. */
+    private boolean addsToolsInTheConversation(PreparedConversation prepared) {
+        return getModel().supportsConversationSystemMessages() && !prepared.toolDefinitions().isEmpty();
+    }
+
     /**
-     * The system message that offers the given tools from its place in the conversation on:
-     * one {@code tool_addition} for each, naming the tool that stands withheld in
-     * {@code tools}. The tools the model's earlier thinking was produced under stay as they
-     * were, which a model that checks its thinking requires.
+     * The system message that stands after a turn and carries what the turn added to the
+     * conversation: one {@code tool_addition} for each tool, naming the tool that stands
+     * withheld in {@code tools}, and one text for each skill admitted there
+     * ({@link Skill#renderForSystemPrompt}, the text a skill has in the system prompt). The
+     * tools and the system prompt the model's earlier thinking was produced under stay as
+     * they were, which a model that checks its thinking requires.
      */
-    private static MessageParam toolAdditions(List<ToolDefinitionBlock> added) {
+    private static MessageParam systemMessageAfter(List<ToolDefinitionBlock> tools, List<SkillBlock> skills) {
         List<Map<String, Object>> content = new ArrayList<>();
-        for (ToolDefinitionBlock tool : added) {
+        for (ToolDefinitionBlock tool : tools) {
             content.add(Map.of("type", "tool_addition", "tool", Map.of("type", "tool_reference", "name", tool.name())));
+        }
+        for (SkillBlock skill : skills) {
+            content.add(Map.of("type", "text", "text", Skill.renderForSystemPrompt(skill.skill())));
         }
         return MessageParam.builder().role(MessageParam.Role.SYSTEM).content(JsonValue.from(content)).build();
     }
@@ -322,14 +334,14 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
         List<ProcessedMessageData> turns = prepared.turns();
         Map<String, ToolDefinitionBlock> added = new LinkedHashMap<>();
         for (ProcessedMessageData turn : turns) {
-            for (ToolDefinitionBlock tool : toolsAddedIn(turn)) {
+            for (ToolDefinitionBlock tool : toolsAddedIn(turn, prepared)) {
                 if (added.put(tool.name(), tool) != null || prepared.toolDefinitions().stream().anyMatch(declared -> declared.name().equals(tool.name()))) {
                     throw new UncorrectableRuntimeLLMException("The conversation defines the tool '" + tool.name() + "' twice: a model that is sent"
                             + " tool additions keeps the definition a tool was first sent with");
                 }
             }
         }
-        List<ToolDefinitionBlock> toolDefs = getModel().supportsConversationSystemMessages() ? prepared.toolDefinitions() : prepared.allToolDefinitions();
+        List<ToolDefinitionBlock> toolDefs = addsToolsInTheConversation(prepared) ? prepared.toolDefinitions() : prepared.allToolDefinitions();
         if (!toolDefs.isEmpty() || !added.isEmpty()) {
             List<ToolUnion> tools = new ArrayList<>(convertToAnthropicTools(toolDefs, false));
             tools.addAll(convertToAnthropicTools(List.copyOf(added.values()), true));
@@ -339,16 +351,18 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
             paramsBuilder.putAdditionalHeader("anthropic-beta", TOOL_ADDITION_BETA);
         }
 
-        // The system parameter: admitted skills first (top of the system context for cache
-        // hit and recency), then the conversation's system content - the main objective,
-        // already rendered by the shared pipeline. That is the only system content there is.
+        // The system parameter: the skills admitted before the first call first (top of the
+        // system context for cache hit and recency), then the conversation's system content -
+        // the main objective, already rendered by the shared pipeline. That is the only system
+        // content there is. A skill admitted later is carried by a turn, so this parameter is
+        // the same at every call.
         // Cache strategy: ONE cache_control on the LAST system block marks the end of the
         // stable prefix (skills + tool defs + objective), taken when the conversation asks
         // for it (cacheSystem). Counted before the turns are given theirs so they cannot
         // take the prefix's breakpoint - both the count and the apply key on the same
         // rendered blocks, so they cannot disagree.
         List<TextBlockParam> systemBlocks = new ArrayList<>();
-        for (Skill skill : context.getLoadedSkills()) {
+        for (Skill skill : context.getSystemSkills()) {
             systemBlocks.add(TextBlockParam.builder().text(Skill.renderForSystemPrompt(skill)).build());
         }
         if (prepared.hasSystemText()) {
@@ -365,14 +379,31 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
         // the whole turn and a turn of tool results can end it
         List<List<ContentBlockParam>> rendered = new ArrayList<>();
         List<Boolean> carriers = new ArrayList<>();
+        // For a model that takes a system message between the turns, a skill a user turn
+        // carries is sent in the system message after that turn; for any other model it is
+        // text of the turn
+        List<List<SkillBlock>> skillsAfter = new ArrayList<>();
         for (ProcessedMessageData msg : turns) {
             List<ContentBlockParam> blocks = new ArrayList<>();
+            List<SkillBlock> skills = new ArrayList<>();
             for (ContentBlocks.ContentBlock block : msg.contentBlocks()) {
+                if (block instanceof SkillBlock skill && msg.role() == TurnRole.USER && getModel().supportsConversationSystemMessages()) {
+                    skills.add(skill);
+                    continue;
+                }
                 ContentBlockParam param = encodeBlock(block);
                 if (param != null) {
                     blocks.add(param);
                 }
             }
+            if (blocks.isEmpty() && !skills.isEmpty()) {
+                // a system message stands after a user turn: a turn that is its skills and nothing else keeps them as its text
+                for (SkillBlock skill : skills) {
+                    blocks.add(encodeBlock(skill));
+                }
+                skills = List.of();
+            }
+            skillsAfter.add(skills);
             rendered.add(blocks);
             carriers.add(blocks.stream().anyMatch(AnthropicSDKClient::carriesCacheBreakpoint));
         }
@@ -398,9 +429,9 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
             case ASSISTANT -> paramsBuilder.addAssistantMessageOfBlockParams(blocks);
             }
             // a system message stands directly after the user turn it belongs to, where the API takes one
-            List<ToolDefinitionBlock> addedHere = toolsAddedIn(msg);
-            if (!addedHere.isEmpty()) {
-                paramsBuilder.addMessage(toolAdditions(addedHere));
+            List<ToolDefinitionBlock> addedHere = toolsAddedIn(msg, prepared);
+            if (!addedHere.isEmpty() || !skillsAfter.get(t).isEmpty()) {
+                paramsBuilder.addMessage(systemMessageAfter(addedHere, skillsAfter.get(t)));
             }
         }
 

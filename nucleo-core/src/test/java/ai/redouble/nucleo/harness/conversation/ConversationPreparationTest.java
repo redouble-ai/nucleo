@@ -285,6 +285,62 @@ public class ConversationPreparationTest {
                 "reconciliation is idempotent - a render with nothing pending adds nothing");
     }
 
+    private static ai.redouble.nucleo.prompt.skill.Skill skill(String name, String body) {
+        return ai.redouble.nucleo.prompt.skill.TestSkills.skill(name, body);
+    }
+
+    private static List<String> skillsCarriedBy(OutgoingMessage<?> message) {
+        return message.getContentBlocks().stream().filter(SkillBlock.class::isInstance).map(block -> ((SkillBlock) block).skill().name()).toList();
+    }
+
+    private static List<String> names(List<ai.redouble.nucleo.prompt.skill.Skill> skills) {
+        return skills.stream().map(ai.redouble.nucleo.prompt.skill.Skill::name).toList();
+    }
+
+    @Test
+    void aSkillAdmittedBeforeTheFirstCallIsTheSystemPrompts_andOneAdmittedAfterItIsCarriedByTheTurnBeingSent() {
+        ConversationContext conversation = conversation();
+        conversation.addSkill(skill("prep.early", "EARLY-SKILL answer in one sentence"));
+        assertEquals(List.of("prep.early"), names(conversation.getSystemSkills()), "before the first call every admitted skill is the system prompt's");
+        prepare(conversation);
+        assertEquals(List.of(), skillsCarriedBy(conversation.getLastOutgoingMessage()), "and no turn carries it");
+
+        conversation.addSkill(skill("prep.late", "LATE-SKILL cite the port"));
+        PreparedConversation prepared = prepare(conversation);
+        assertEquals(List.of("prep.early"), names(conversation.getSystemSkills()), "the system prompt keeps the skills the first call was sent with");
+        assertEquals(List.of("prep.early", "prep.late"), names(conversation.getLoadedSkills()), "the conversation holds both");
+        OutgoingMessage<?> last = conversation.getLastOutgoingMessage();
+        assertEquals(List.of("prep.late"), skillsCarriedBy(last), "the skill admitted later is a block of the turn about to be sent");
+        assertTrue(textOf(last.getContentBlocks()).contains(USER_TURN), "which stays the turn its answer is read against");
+        assertTrue(last.getContentBlocks().stream().noneMatch(InfoBlock.class::isInstance), "no note introduces it: the block is the skill");
+        assertTrue(prepared.turns().getLast().contentBlocks().stream().anyMatch(SkillBlock.class::isInstance), "and the prepared turn hands it to the provider's client");
+
+        prepare(conversation);
+        assertEquals(List.of("prep.late"), skillsCarriedBy(conversation.getLastOutgoingMessage()), "a skill a turn carries is placed once");
+        assertEquals(List.of("prep.early"), names(conversation.copy().getSystemSkills()), "a copy of the conversation keeps the same split");
+    }
+
+    @Test
+    void aSkillWhoseTurnIsGoneIsCarriedByTheNextTurn_andAStoredConversationRestoresItInItsTurn() {
+        ai.redouble.nucleo.prompt.skill.Skill late = skill("prep.restored", "RESTORED-SKILL cite the port");
+        ai.redouble.nucleo.prompt.skill.SkillRegistry.register(late);
+        ConversationContext conversation = conversation();
+        prepare(conversation);
+        conversation.addSkill(late);
+        prepare(conversation);
+
+        ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
+        assertEquals(List.of("prep.restored"), skillsCarriedBy(restored.getLastOutgoingMessage()), "the stored turn comes back with the skill it carried");
+        prepare(restored);
+        assertEquals(List.of(), names(restored.getSystemSkills()), "so the restored conversation's system prompt is the one that was sent");
+
+        conversation.getMessages().removeLast();
+        conversation.getMessages().add(message("user", "FOLLOW-UP after the turn that carried the skill was replaced"));
+        prepare(conversation);
+        assertEquals(List.of("prep.restored"), skillsCarriedBy(conversation.getLastOutgoingMessage()),
+                "an admitted skill no turn carries any more is placed in the turn about to be sent, so it is always in front of the model");
+    }
+
     @Test
     void declarationsAreAddOnly_aDriftedDefinitionIsDiscarded() {
         ConversationContext conversation = TestModels.conversation(TestModels.small());
