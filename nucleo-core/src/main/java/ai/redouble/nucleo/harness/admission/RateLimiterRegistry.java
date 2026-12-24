@@ -66,6 +66,16 @@ public class RateLimiterRegistry {
     }
 
     /**
+     * Gives every rate limiter that exists the limits its model carries in a catalog, in
+     * place, each keeping the level it has run down to.
+     *
+     * @param catalog the catalog's lookup: a model id to its spec, null for an id it does not hold
+     */
+    public void adoptLimits(java.util.function.Function<String, ModelSpec> catalog) {
+        RateLimiterFactory.getInstance().adoptLimits(catalog);
+    }
+
+    /**
      * Gets the current status of a model's rate limiter.
      */
     public TokenBucketStatus getStatus(ModelSpec model) {

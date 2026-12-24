@@ -16,7 +16,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * per concrete limiter class built through a no-arg constructor, one bucket per spec keyed by the
  * spec's id and seeded from its tpm and rpm with {@code tpm / 1000} standing in for an
  * unpublished rpm, limits updated in place with the adaptive state kept, a pair that is not
- * both positive ignored, and {@code clear} emptying everything.
+ * both positive ignored, every existing bucket given the limits of its model's entry in a
+ * catalog in place, and {@code clear} emptying everything.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-16)
@@ -135,6 +136,36 @@ class RateLimiterFactoryTest {
         RateLimiterFactory.getInstance().updateLimits(spec, -1, 9_000);
         assertEquals(1_000, bucket.capacity(), "an existing bucket keeps its caps");
         assertEquals(10, bucket.getStatus().maxRequests());
+    }
+
+    @Test
+    void adoptLimitsGivesEveryExistingLimiterItsCatalogLimits_inPlace_andACallTheOldLimitRefusedIsAdmitted() {
+        StandardModelSpec guessed = spec("discovered", 50, 5_000);
+        StandardModelSpec unpublishedRpm = spec("no-rpm", 10, 1_000);
+        StandardModelSpec gone = spec("gone", 10, 1_000);
+        TokenBucketRateLimiter bucket = RateLimiterFactory.getInstance().getRateLimiter(guessed);
+        TokenBucketRateLimiter derived = RateLimiterFactory.getInstance().getRateLimiter(unpublishedRpm);
+        TokenBucketRateLimiter kept = RateLimiterFactory.getInstance().getRateLimiter(gone);
+        assertThrows(RuntimeException.class, () -> bucket.tryTake(java.util.List.of(7_454), java.util.List.of()),
+                "a reservation above the guessed budget is refused outright");
+        assertTrue(bucket.tryTake(java.util.List.of(2_000), java.util.List.of()));
+        bucket.record429();
+        double throttle = bucket.getThrottleCoefficient();
+        java.util.Map<String, ModelSpec> catalog = java.util.Map.of("discovered", spec("discovered", 2_000, 8_000_000), "no-rpm", spec("no-rpm", 0, 40_000),
+                "never-used", spec("never-used", 10, 1_000));
+        RateLimiterRegistry.getInstance().adoptLimits(catalog::get);
+
+        assertSame(bucket, RateLimiterFactory.getInstance().getRateLimiter(guessed), "the same instance carries the catalog's limits");
+        assertEquals(8_000_000, bucket.capacity());
+        assertEquals(2_000, bucket.getStatus().maxRequests());
+        assertEquals(throttle, bucket.getThrottleCoefficient(), 0.0001, "the adaptive state survives");
+        assertTrue(bucket.getStatus().availableTokens() < 8_000_000, "the level it had run down to is kept, the minute is not handed out afresh");
+        assertFalse(bucket.fits(java.util.List.of(8_000_000), java.util.List.of()), "so a call for the whole new budget waits for the refill");
+        assertEquals(40_000, derived.capacity());
+        assertEquals(40, derived.getStatus().maxRequests(), "an entry without an rpm gets tpm / 1000, as a new limiter does");
+        assertEquals(1_000, kept.capacity(), "a limiter whose model the catalog does not hold keeps its limits");
+        assertEquals(99_000, RateLimiterFactory.getInstance().getRateLimiter(spec("never-used", 99, 99_000)).capacity(),
+                "a model without a limiter got none: its limiter is created from the spec it is first asked with");
     }
 
     @Test

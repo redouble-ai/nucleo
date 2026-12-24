@@ -13,6 +13,7 @@ import org.slf4j.*;
 import java.lang.reflect.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.*;
 
 /**
  * Owns every rate limiter instance in the process: one per concrete limiter class, one per
@@ -94,11 +95,32 @@ public class RateLimiterFactory {
      */
     public TokenBucketRateLimiter getRateLimiter(ModelSpec model) {
         return limitersByModel.computeIfAbsent(model, key -> {
-            int rpm = key.getRpm() > 0 ? key.getRpm() : key.getTpm() / 1000;
-            TokenBucketRateLimiter.Config config = new TokenBucketRateLimiter.Config(rpm, key.getTpm());
-            log.info("Created rate limiter for {} (RPM: {}, TPM: {})", key.getId(), rpm, key.getTpm());
+            TokenBucketRateLimiter.Config config = configOf(key);
+            log.info("Created rate limiter for {} (RPM: {}, TPM: {})", key.getId(), config.getRequestsPerMinute(), config.getTokensPerMinute());
             return new TokenBucketRateLimiter(key.getId(), config);
         });
+    }
+    /** The limits a spec's entry carries, as a limiter's config; see {@link #getRateLimiter(ModelSpec)} for the request budget. */
+    private static TokenBucketRateLimiter.Config configOf(ModelSpec spec) {
+        int rpm = spec.getRpm() > 0 ? spec.getRpm() : spec.getTpm() / 1000;
+        return new TokenBucketRateLimiter.Config(rpm, spec.getTpm());
+    }
+    /**
+     * Gives every rate limiter that exists the limits its model carries in a catalog, in
+     * place: the limiter keeps the level it has run down to and its throttle state, and
+     * refills at the new rate. For the moment a new catalog replaces the one the limiters were created from. A
+     * limiter whose model the catalog does not hold keeps its limits; a model without a
+     * limiter gets none here, its limiter is created from its spec at first use.
+     *
+     * @param catalog the catalog's lookup: a model id to its spec, null for an id it does not hold
+     */
+    public void adoptLimits(Function<String, ModelSpec> catalog) {
+        for (Map.Entry<ModelSpec, TokenBucketRateLimiter> entry : limitersByModel.entrySet()) {
+            ModelSpec spec = catalog.apply(entry.getKey().getId());
+            if (spec != null) {
+                entry.getValue().setConfig(configOf(spec));
+            }
+        }
     }
     /**
      * Gets or creates the gate for a model spec whose entry declares {@code max_concurrent}:

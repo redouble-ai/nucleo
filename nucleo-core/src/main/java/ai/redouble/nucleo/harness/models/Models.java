@@ -193,18 +193,25 @@ public final class Models {
      * {@link ModelSettings#backendClass} and the deployment's layers. For the moment a
      * discovery has just rewritten {@code models.json} under a running process: the file
      * carries the account's limits fresher than any learned header, so the overrides go with
-     * the old catalog deliberately. A rate limiter already built for a model id keeps its
-     * running level and adopts changed limits on the next {@link #updateSpec}; a model new to
-     * the catalog gets its limiter from the new spec on first use.
+     * the old catalog deliberately. A rate limiter already built for a model id takes the
+     * limits of that model's entry in the new catalog at once, in place, keeping the level it
+     * has run down to, so admission enforces what the catalog says; a model
+     * new to the catalog gets its limiter from the new spec on first use. With no limiter
+     * built yet, nothing is resolved here.
      */
     public static void reload() {
+        resetAll();
+        RateLimiterRegistry.getInstance().adoptLimits(Models::findSpec);
+    }
+
+    /**
+     * Test hook, under the name every facade's test reset carries: drops the backend, the
+     * resolution cache and the learned overrides and resolves nothing, so a test names its
+     * catalog after the reset. Package-private.
+     */
+    static void resetAll() {
         CACHE.clear();
         OVERRIDES.clear();
         backend = null;
-    }
-
-    /** Test hook: {@link #reload()} under the name every facade's test reset carries. Package-private. */
-    static void resetAll() {
-        reload();
     }
 }

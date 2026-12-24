@@ -98,6 +98,32 @@ class ModelsTest {
                         + " carries the account's limits fresher than any learned header");
     }
 
+    /**
+     * A limiter created from limits other than the ones the catalog now carries, as the
+     * limiter of a model whose entry a discovery first wrote with proposed limits and then
+     * corrected to the account's quota: after the reload admission enforces the catalog's.
+     */
+    @Test
+    void reloadGivesALimiterThatExistsTheLimitsOfItsCatalogEntry() {
+        ModelSpec original = pick(Grade.SMALL);
+        StandardModelSpec guessed = new StandardModelSpec();
+        guessed.setId(original.getId());
+        guessed.setIdentity(original.getIdentity());
+        guessed.setProviderKey(original.getProviderKey());
+        guessed.setWireModelId(original.getWireModelId());
+        guessed.setMaxContextTokens(original.getMaxContextTokens());
+        guessed.setMaxOutputTokens(original.getMaxOutputTokens());
+        guessed.setTpm(5_000);
+        guessed.setRpm(50);
+        Models.updateSpec(original.getId(), guessed);
+        ai.redouble.nucleo.harness.admission.TokenBucketRateLimiter limiter = ai.redouble.nucleo.harness.admission.RateLimiterRegistry.getInstance().getRateLimiter(guessed);
+        assertEquals(5_000, limiter.capacity());
+        Models.reload();
+        ModelSpec entry = Models.spec(original.getId());
+        assertEquals(entry.getTpm(), limiter.capacity(), "the limiter enforces the tokens a minute its catalog entry carries");
+        assertEquals(entry.getRpm() > 0 ? entry.getRpm() : entry.getTpm() / 1000, limiter.getStatus().maxRequests(), "and its requests a minute");
+    }
+
     @Test
     void ceilingIsNeverARungAnywhere() {
         assertFalse(Grade.rungs().contains(Grade.CEILING),
