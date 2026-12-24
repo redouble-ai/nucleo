@@ -105,6 +105,14 @@ class BlockEncoderTest {
     }
 
     @Test
+    void replyFormatBlockGoesOutAsItsDefinition() {
+        CapturingWrapper w = new CapturingWrapper();
+        String definition = "Reply format OrderAnswer:\n{\"@type\":\"OrderAnswer\"}";
+        assertEquals(definition, encode(new ReplyFormatBlockEncoder<>(), w, new ReplyFormatBlock("OrderAnswer", definition)),
+                "a rendering's block carries the definition, and that text is what the model reads in the turn");
+    }
+
+    @Test
     void pojoBlockIsALoudInvariant() {
         PojoBlockEncoder<String> encoder = new PojoBlockEncoder<>();
         assertThrows(UncorrectableRuntimeLLMException.class, () -> encoder.encode(new PojoBlock("x")));

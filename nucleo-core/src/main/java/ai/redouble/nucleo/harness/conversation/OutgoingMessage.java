@@ -283,6 +283,9 @@ public class OutgoingMessage<T> implements Message, Serializable {
                 case SkillBlock sb2 -> {
                     sb.append("[Skill: ").append(sb2.skill().name()).append("]");
                 }
+                case ReplyFormatBlock format -> {
+                    sb.append("[Reply format: ").append(format.name()).append("]");
+                }
                 case InfoBlock info -> {
                     // a placeholder, as for every block that is no words of the turn: the note's text is the model's to read
                     sb.append("[Info: ").append(info.severity()).append("]");

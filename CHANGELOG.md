@@ -40,6 +40,18 @@ group `ai.redouble`; a published version is never changed in place.
   written outside Nucleo that builds its system prompt from
   `ConversationContext.getLoadedSkills()` reads `getSystemSkills()` instead and encodes
   the `SkillBlock` of a turn.
+- **Fixed: a model found by a discovery is no longer held to the limits its entry was
+  first proposed with until the process restarts.** `Models.reload()` now gives every rate
+  limiter that exists the `tpm` and `rpm` of its model's entry in the new catalog, in
+  place, so a call the account's quota admits is admitted in the process that ran the
+  discovery.
+- **Fixed: a conversation on a Claude model that checks its thinking is no longer refused
+  on a turn that asks for a reply format no earlier turn asked for.** The definition of
+  every format was written into the system prompt, so a format first asked for after the
+  first call changed it. Its definition is now written into the turn that asks for it, as
+  the new `ContentBlocks.ReplyFormatBlock`, on every provider, and the system prompt keeps
+  the definitions of the formats asked for by the first call. Breaking: code that switches
+  over the sealed `ContentBlocks.ContentBlock` has the new type to cover.
 - **Fixed: a tool declared after the first call of a conversation that had no tool is no
   longer refused with "All tools cannot be deferred".** For a model whose entry says
   `supports_conversation_system_messages`, the Anthropic providers sent such a tool

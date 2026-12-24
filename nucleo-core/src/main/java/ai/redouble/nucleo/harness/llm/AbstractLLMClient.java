@@ -493,6 +493,7 @@ public abstract class AbstractLLMClient<B> extends AbstractRateLimitedClient imp
         m.put(ToolUseBlock.class, base(ToolUseBlockEncoder.class));
         m.put(ToolResultBlock.class, base(ToolResultBlockEncoder.class));
         m.put(SkillBlock.class, base(SkillBlockEncoder.class));
+        m.put(ReplyFormatBlock.class, base(ReplyFormatBlockEncoder.class));
         m.put(ImageBlock.class, base(ImageBlockEncoder.class));
         m.put(FileBlock.class, base(FileBlockEncoder.class));
         m.put(ThinkingBlock.class, base(ThinkingBlockEncoder.class));

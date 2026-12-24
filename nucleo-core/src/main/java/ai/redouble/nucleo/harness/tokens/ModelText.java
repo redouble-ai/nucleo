@@ -47,6 +47,8 @@ public final class ModelText {
             case ThinkingBlock th -> "";
             case RedactedThinkingBlock rt -> "";
             case SkillBlock sb -> Skill.renderBody(sb.skill());
+            // a rendering carries the definition; a stored message holds the name alone, which no model is sent
+            case ReplyFormatBlock format -> format.definition() != null ? format.definition() : "";
             case InfoBlock info -> info.modelJson();
         };
     }

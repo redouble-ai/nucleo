@@ -134,9 +134,12 @@ public class ConversationPreparationTest {
                 "the ask stays the last outgoing message, the one its answer is read against");
         assertFalse(textOf(last.getContentBlocks()).contains("keys beginning with @"),
                 "the legend is no text block of the turn, which a replay would take for the person's words");
-        assertInstanceOf(ContentBlocks.InfoBlock.class, last.getContentBlocks().getLast(),
+        int blocks = last.getContentBlocks().size();
+        assertInstanceOf(ContentBlocks.InfoBlock.class, last.getContentBlocks().get(blocks - 2),
                 "it is a note of the framework, after what the turn already said");
-        assertTrue(((ContentBlocks.InfoBlock) last.getContentBlocks().getLast()).text().contains("keys beginning with @"));
+        assertTrue(((ContentBlocks.InfoBlock) last.getContentBlocks().get(blocks - 2)).text().contains("keys beginning with @"));
+        assertEquals(new ContentBlocks.ReplyFormatBlock("ProbeAnswer", null), last.getContentBlocks().getLast(),
+                "and the format the notation is written for follows it, in the turn that first asks for it");
         assertNotNull(last.getResponseHandler(), "and keeps the handler that parses the answer");
         prepare(conversation);
         assertEquals(1, last.getContentBlocks().stream().filter(ContentBlocks.InfoBlock.class::isInstance).count(),

@@ -18,15 +18,16 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Pins where a reply format is stated in a rendered conversation. A format is defined once,
- * in the system content, under its name, however many turns ask for it; every turn that asks
- * ends with one line naming it; a plain-text ask defines nothing. The definition is written at
- * each render for the model the render is for and is stored nowhere: not in the head, not in a
- * message, not in a saved conversation. The same conversation rendered for another kind of
- * model carries that model's definition, and rendered for the first kind again carries the
- * first text again. A format's name is its identity: the first handler that carries a name
- * writes its definition, once per requirements. A second format name that appears after the
- * first render is defined in the system content beside the first.
+ * Pins where a reply format is stated in a rendered conversation. A format is defined once
+ * under its name, however many turns ask for it: in the system content when a turn asked for
+ * it by the first call, and in the turn that first asks for it when that is later, so the
+ * system content stays as it was sent. Every turn that asks ends with one line naming the
+ * format; a plain-text ask defines nothing. The definition's text is written at each render
+ * for the model the render is for and is stored nowhere: a turn that carries a late format
+ * stores its name alone. The same conversation rendered for another kind of model carries
+ * that model's definition, and rendered for the first kind again carries the first text
+ * again. A format's name is its identity: the first handler that carries a name writes its
+ * definition, once per requirements.
  *
  * @author Andrey Santrosyan
  * @since 0.1.4 (2026-11-15)
@@ -74,18 +75,68 @@ public class ReplyFormatPlacementTest {
     }
 
     @Test
-    void aFormatFirstAskedForAfterAProseRender_isDefinedInTheSystemContent_beforeTheTools() {
+    void aFormatFirstAskedForBeforeTheFirstCallOfAConversationWithoutALegend_isDefinedBeforeTheTools() {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        conversation.addTool(new ContentBlocks.ToolDefinitionBlock("probe_tool", "finds things", "{\"type\":\"object\"}"));
+        conversation.getMessages().add(countedAsk("answer", "DEFINITION-WITHOUT-NOTATION", new int[1]));
+        String system = conversation.render(new GenericContentFormatter(), false).systemText();
+
+        int definition = system.indexOf("Reply format Counted:");
+        assertTrue(definition >= 0 && definition < system.indexOf("Available tools:"),
+                "with no legend in the head the definition goes before the tool guidance: " + system);
+    }
+
+    @Test
+    void aFormatFirstAskedForAfterTheFirstCall_isDefinedInTheTurnThatAsksForIt_andTheSystemContentStaysAsItWasSent() {
         ConversationContext conversation = TestModels.conversation(TestModels.small());
         conversation.addTool(new ContentBlocks.ToolDefinitionBlock("probe_tool", "finds things", "{\"type\":\"object\"}"));
         conversation.getMessages().add(prose("tell me about it"));
-        assertFalse(prepare(conversation).systemText().contains("Reply format"), "a plain-text ask defines no format");
+        String sent = prepare(conversation).systemText();
+        assertFalse(sent.contains("Reply format"), "a plain-text ask defines no format");
         conversation.getMessages().add(structuredAsk("now answer structured"));
-        String system = prepare(conversation).systemText();
+        PreparedConversation prepared = prepare(conversation);
 
-        assertFalse(system.contains("keys beginning with @"), "the legend arrived after the freeze, so it is in the turn");
-        int definition = system.indexOf(DEFINITION_OF_PROBE);
-        assertTrue(definition >= 0 && definition < system.indexOf("Available tools:"),
-                "with no legend in the head the definition goes before the tool guidance: " + system);
+        assertEquals(sent, prepared.systemText(), "the system content is the one the first call was sent with");
+        List<ContentBlocks.ContentBlock> turn = prepared.turns().getLast().contentBlocks();
+        List<ContentBlocks.ReplyFormatBlock> carried = formatBlocks(turn);
+        assertEquals(1, carried.size(), "the turn that asks for the format carries its definition");
+        assertEquals("ProbeAnswer", carried.getFirst().name());
+        assertTrue(carried.getFirst().definition().startsWith(DEFINITION_OF_PROBE), "worded as system content words one: " + carried.getFirst().definition());
+        assertTrue(turn.getLast() instanceof ContentBlocks.TextBlock(String line) && line.equals(LINE_OF_PROBE)
+                && turn.indexOf(carried.getFirst()) < turn.size() - 1, "and it stands before the line that says the format is defined above");
+        assertEquals(List.of(new ContentBlocks.ReplyFormatBlock("ProbeAnswer", null)), formatBlocks(conversation.getLastOutgoingMessage().getContentBlocks()),
+                "the message holds the format's name alone: the definition is written by each rendering");
+
+        conversation.getMessages().add(answer("{\"answer\":\"A\"}"));
+        conversation.getMessages().add(structuredAsk("and once more, in the same format"));
+        PreparedConversation next = prepare(conversation);
+        assertEquals(sent, next.systemText());
+        assertEquals(1, formatBlocks(next.turns().get(1).contentBlocks()).size(), "the definition stays in the turn that first asked");
+        assertEquals(0, formatBlocks(next.turns().getLast().contentBlocks()).size(), "a later turn that asks for the same format names it and defines nothing");
+        assertEquals(textOf(prepared.turns().getLast().contentBlocks()), textOf(next.turns().get(1).contentBlocks()), "and that turn is sent as it was");
+    }
+
+    @Test
+    void aStoredConversationKeepsALateFormatInItsTurn_andTheRestoredOneSendsItThere() {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        conversation.putMainObjective("task", "extract the port labels");
+        conversation.getMessages().add(prose("tell me about it"));
+        prepare(conversation);
+        conversation.getMessages().add(structuredAsk("pending question"));
+        PreparedConversation before = prepare(conversation);
+        ConversationPersistenceSnapshot snapshot = conversation.toSnapshot();
+
+        assertFalse(NucleoJsonSerializer.write(snapshot).contains(DEFINITION_OF_PROBE), "the name is stored, the definition's text is not");
+        PreparedConversation after = prepare(snapshot.toConversation(new PojoResponseHandler<>(ConversationPreparationTest.ProbeAnswer.class)));
+        assertFalse(before.systemText().contains(DEFINITION_OF_PROBE));
+        assertFalse(after.systemText().contains(DEFINITION_OF_PROBE), "the restored conversation's system content holds no definition of it either");
+        assertEquals(formatBlocks(before.turns().getLast().contentBlocks()), formatBlocks(after.turns().getLast().contentBlocks()),
+                "and the turn that asked for the format carries its definition again");
+        assertEquals(1, formatBlocks(after.turns().getLast().contentBlocks()).size());
+    }
+
+    private static List<ContentBlocks.ReplyFormatBlock> formatBlocks(List<ContentBlocks.ContentBlock> blocks) {
+        return blocks.stream().filter(ContentBlocks.ReplyFormatBlock.class::isInstance).map(ContentBlocks.ReplyFormatBlock.class::cast).toList();
     }
 
     @Test
@@ -130,24 +181,27 @@ public class ReplyFormatPlacementTest {
     }
 
     @Test
-    void aSecondFormatNameAfterTheFirstRender_isDefinedInTheSystemContentBesideTheFirst() {
+    void aSecondFormatNameAfterTheFirstCall_isDefinedInItsTurn_andTheFirstStaysInTheSystemContent() {
         ConversationContext conversation = TestModels.conversation(TestModels.small());
         conversation.getMessages().add(structuredAsk("first"));
-        prepare(conversation);
+        String sent = prepare(conversation).systemText();
         OutgoingMessage<OtherAnswer> other = new OutgoingMessage<>(new PojoResponseHandler<>(OtherAnswer.class));
         other.setRole("user");
         other.addText("second, in another format");
         conversation.getMessages().add(other);
-        conversation.getMessages().add(structuredAsk("third, in the first format again"));
         PreparedConversation prepared = prepare(conversation);
 
         String system = prepared.systemText();
-        assertEquals(1, occurrences(system, DEFINITION_OF_PROBE));
-        assertEquals(1, occurrences(system, "Reply format OtherAnswer:"));
-        assertTrue(system.indexOf(DEFINITION_OF_PROBE) < system.indexOf("Reply format OtherAnswer:"), "in the order the names were first asked for");
-        assertTrue(textOf(prepared.turns().get(1).contentBlocks()).endsWith("\n\nReply in the JSON format OtherAnswer, defined above."));
+        assertEquals(sent, system, "the system content is the one the first call was sent with");
+        assertEquals(1, occurrences(system, DEFINITION_OF_PROBE), "the format of the first call stays defined there");
+        assertEquals(0, occurrences(system, "Reply format OtherAnswer:"), "the format first asked for later is not");
+        List<ContentBlocks.ContentBlock> turn = prepared.turns().getLast().contentBlocks();
+        assertEquals(1, formatBlocks(turn).size());
+        assertTrue(formatBlocks(turn).getFirst().definition().startsWith("Reply format OtherAnswer:"), "it is defined in the turn that asks for it");
+        assertTrue(textOf(turn).endsWith("\n\nReply in the JSON format OtherAnswer, defined above."));
+        assertEquals(0, formatBlocks(prepared.turns().getFirst().contentBlocks()).size(), "the first turn carries no definition: its format is system content");
         for (List<ContentBlocks.ContentBlock> blocks : storedBlocks(conversation)) {
-            assertFalse(textOf(blocks).contains("Reply format"), "a format named after the freeze is not written into a turn: " + textOf(blocks));
+            assertFalse(textOf(blocks).contains("Reply format"), "no definition's text is written into a stored turn: " + textOf(blocks));
         }
     }
 

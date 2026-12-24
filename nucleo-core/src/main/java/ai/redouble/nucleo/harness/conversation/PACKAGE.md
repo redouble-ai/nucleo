@@ -148,6 +148,11 @@ as text of the turn. A stored conversation restores the block in its turn, and a
 skill whose turn is gone, replaced by a compaction's summary, is carried again by the next
 turn sent.
 
+So does the definition of a reply format. A format a turn asks for by the first call is
+defined in the system prompt. A format first asked for later is defined in the turn that
+asks for it, as a `ReplyFormatBlock` every client sends as text of that turn, and the
+system prompt stays as it was first sent.
+
 The shape of the answer you declared ([Answers as Java objects](../schema/PACKAGE.md)) is
 appended to the outgoing message. Two fields of it are left out when they would make the
 model do needless work: the field for tool calls, when the provider has native tool calls,

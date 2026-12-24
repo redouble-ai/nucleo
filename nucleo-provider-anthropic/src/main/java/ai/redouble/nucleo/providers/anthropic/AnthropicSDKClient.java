@@ -193,7 +193,9 @@ public class AnthropicSDKClient extends AbstractLLMClient<ContentBlockParam> {
      * withheld in {@code tools}, and one text for each skill admitted there
      * ({@link Skill#renderForSystemPrompt}, the text a skill has in the system prompt). The
      * tools and the system prompt the model's earlier thinking was produced under stay as
-     * they were, which a model that checks its thinking requires.
+     * they were, which a model that checks its thinking requires. The definition of a reply
+     * format first asked for in a turn is no part of it: the turn's reply line says the
+     * format is defined above, so the definition is text of the turn, before that line.
      */
     private static MessageParam systemMessageAfter(List<ToolDefinitionBlock> tools, List<SkillBlock> skills) {
         List<Map<String, Object>> content = new ArrayList<>();

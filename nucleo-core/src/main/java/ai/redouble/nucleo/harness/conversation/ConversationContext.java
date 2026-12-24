@@ -129,9 +129,9 @@ public class ConversationContext implements Serializable {
      * instance has no warm provider cache to lose.
      *
      * <p>What freezes is the stored head: the authored slots and the framework's stored
-     * ones. The system content a request carries is that head plus the reply format
-     * definitions, which are written at every render and stored nowhere
-     * ({@link #replyFormatDefinitions}).
+     * ones. The system content a request carries is that head plus the definitions of the
+     * reply formats asked for by the first call, which are written at every render and
+     * stored nowhere ({@link #replyFormatDefinitions}).
      */
     private transient boolean frozen;
     /**
@@ -150,6 +150,13 @@ public class ConversationContext implements Serializable {
      * system prompt's again.
      */
     private transient Set<String> skillsOfTheFrozenHead = Set.of();
+    /**
+     * The names of the reply formats whose definitions the system content carried when the
+     * head froze: those a turn asked for by the first call. A format first asked for later is
+     * none of them and its definition goes into the turn that asks for it
+     * ({@link #placeReplyFormats}). In memory only, like {@link #skillsOfTheFrozenHead}.
+     */
+    private transient Set<String> formatsOfTheFrozenHead = Set.of();
     /**
      * The deferred model binding: minted by the job's {@code requireModel} declaration,
      * wired here via {@link #setModelBinding}, resolved by the harness before execution.
@@ -668,6 +675,7 @@ public class ConversationContext implements Serializable {
         placeLegend(head, notes, at);
         placeDeclaredTools(head, notes, at);
         placeAdmittedSkills(stream, notes);
+        placeReplyFormats(stream, notes);
         if (notes.isEmpty()) {
             return;
         }
@@ -996,6 +1004,52 @@ public class ConversationContext implements Serializable {
         }
     }
 
+    /**
+     * A reply format first asked for after the first call goes into the turn about to be sent,
+     * as a {@link ReplyFormatBlock} added to {@code notes}, exactly like a tool declared late:
+     * the system content the earlier calls were sent with stays as it was. Before the first
+     * call nothing is placed, since the definition of every format asked for by then is system
+     * content. A format is placed once: one a turn already carries is not placed again.
+     */
+    private void placeReplyFormats(List<Message> stream, List<ContentBlock> notes) {
+        if (!frozen) {
+            return;
+        }
+        Set<String> inTurns = formatsInTurns(stream);
+        for (String name : formatsAskedFor(stream)) {
+            if (!formatsOfTheFrozenHead.contains(name) && !inTurns.contains(name)) {
+                notes.add(new ReplyFormatBlock(name, null));
+            }
+        }
+    }
+
+    /** The names of the reply formats the given turns ask for, in the order the names first appear. */
+    private static Set<String> formatsAskedFor(List<Message> stream) {
+        Set<String> names = new LinkedHashSet<>();
+        for (Message message : stream) {
+            if (message instanceof OutgoingMessage<?> outgoing && outgoing.getResponseHandler() != null
+                    && outgoing.getResponseHandler().formatName() != null) {
+                names.add(outgoing.getResponseHandler().formatName());
+            }
+        }
+        return names;
+    }
+
+    /** The names of the reply formats the given turns carry as {@link ReplyFormatBlock}s. */
+    private static Set<String> formatsInTurns(List<Message> stream) {
+        Set<String> names = new HashSet<>();
+        for (Message message : stream) {
+            if (message instanceof OutgoingMessage<?> outgoing) {
+                for (ContentBlock block : outgoing.getContentBlocks()) {
+                    if (block instanceof ReplyFormatBlock carried) {
+                        names.add(carried.name());
+                    }
+                }
+            }
+        }
+        return names;
+    }
+
     /** The names of the skills the given turns carry as {@link SkillBlock}s. */
     private static Set<String> skillsInTurns(List<Message> stream) {
         Set<String> names = new HashSet<>();
@@ -1322,6 +1376,10 @@ public class ConversationContext implements Serializable {
             Set<String> inTurns = skillsInTurns(messages);
             skillsOfTheFrozenHead = loadedSkills.stream().map(ai.redouble.nucleo.prompt.skill.Skill::name)
                     .filter(name -> !inTurns.contains(name)).collect(java.util.stream.Collectors.toUnmodifiableSet());
+            // and every reply format asked for so far that no turn carries
+            Set<String> formats = new HashSet<>(formatsAskedFor(messages));
+            formats.removeAll(formatsInTurns(messages));
+            formatsOfTheFrozenHead = Set.copyOf(formats);
         }
         frozen = true;
         keepShownArtifacts();
@@ -1432,7 +1490,17 @@ public class ConversationContext implements Serializable {
         ContentProcessor processor = new ContentProcessor(this);
         List<ContentBlock> objectiveBlocks = new ArrayList<>(head.values());
         ResponseRequirements requirements = new ResponseRequirements(formatter.supportsNativeToolCalling(), thinkingActive);
-        objectiveBlocks.addAll(replyFormatPosition(head, objectiveBlocks), replyFormatDefinitions(stream, requirements));
+        // The definition of a format asked for by the first call is system content; that of a
+        // format first asked for later is carried by a turn, where renderTurn writes it
+        Map<String, String> definitions = replyFormatDefinitions(stream, requirements);
+        Set<String> carriedByTurns = formatsInTurns(stream);
+        List<ContentBlock> systemDefinitions = new ArrayList<>();
+        for (Map.Entry<String, String> definition : definitions.entrySet()) {
+            if (frozen ? formatsOfTheFrozenHead.contains(definition.getKey()) : !carriedByTurns.contains(definition.getKey())) {
+                systemDefinitions.add(new TextBlock(definition.getValue()));
+            }
+        }
+        objectiveBlocks.addAll(replyFormatPosition(head, objectiveBlocks), systemDefinitions);
         // An object of the objective is its JSON and the artifacts it shows as text: those it
         // showed when it was sent, or, before then, those it shows now
         Map<ContentBlock, String> keptBySlot = new IdentityHashMap<>();
@@ -1472,7 +1540,7 @@ public class ConversationContext implements Serializable {
         }
         List<ProcessedMessageData> result = new ArrayList<>();
         for (Message message : stream) {
-            result.add(renderTurn(message, processor, requirements, currentAsk));
+            result.add(renderTurn(message, processor, requirements, currentAsk, definitions));
         }
         return new PreparedConversation(systemText, cacheMainObjective, palette, result);
     }
@@ -1485,28 +1553,31 @@ public class ConversationContext implements Serializable {
      * handler that carries a name writes its definition and later handlers of that name add
      * nothing, however many turns ask under it.
      *
-     * <p>Nothing here is stored in the head or in a message: a definition exists in a
-     * rendering alone. The text is kept per requirements and name
-     * ({@link #writtenFormatDefinitions}), so a conversation answered by one kind of model
-     * writes each definition once.
+     * <p>No definition's text is stored in the head or in a message: it exists in a
+     * rendering alone, as system content for a format asked for by the first call and in
+     * the {@link ReplyFormatBlock} of a turn for a format first asked for later. The text
+     * is kept per requirements and name ({@link #writtenFormatDefinitions}), so a
+     * conversation answered by one kind of model writes each definition once.
+     *
+     * @return the definitions by format name, in the order the names first appear
      */
-    private List<ContentBlock> replyFormatDefinitions(List<Message> stream, ResponseRequirements requirements) {
+    private Map<String, String> replyFormatDefinitions(List<Message> stream, ResponseRequirements requirements) {
         if (writtenFormatDefinitions == null) {
             writtenFormatDefinitions = new java.util.concurrent.ConcurrentHashMap<>();
         }
         Map<String, String> written = writtenFormatDefinitions.computeIfAbsent(requirements, r -> new java.util.concurrent.ConcurrentHashMap<>());
-        Map<String, ContentBlock> definitions = new LinkedHashMap<>();
+        Map<String, String> definitions = new LinkedHashMap<>();
         for (Message message : stream) {
             if (message instanceof OutgoingMessage<?> outgoing && outgoing.getResponseHandler() != null) {
                 ResponseHandler<?> handler = outgoing.getResponseHandler();
                 String name = handler.formatName();
                 if (name != null && !definitions.containsKey(name)) {
-                    definitions.put(name, new TextBlock(written.computeIfAbsent(name,
-                            n -> REPLY_FORMAT_HEADER.formatted(n) + handler.formatDefinition(requirements))));
+                    definitions.put(name, written.computeIfAbsent(name,
+                            n -> REPLY_FORMAT_HEADER.formatted(n) + handler.formatDefinition(requirements)));
                 }
             }
         }
-        return new ArrayList<>(definitions.values());
+        return definitions;
     }
 
     /**
@@ -1539,12 +1610,23 @@ public class ConversationContext implements Serializable {
      * before the save asks through {@code currentAsk}, the handler the conversation is asked
      * with now, so it renders as it did while the conversation was live.
      */
-    private ProcessedMessageData renderTurn(Message message, ContentProcessor processor, ResponseRequirements requirements, ResponseHandler<?> currentAsk) {
+    private ProcessedMessageData renderTurn(Message message, ContentProcessor processor, ResponseRequirements requirements, ResponseHandler<?> currentAsk,
+            Map<String, String> formatDefinitions) {
         if (message instanceof OutgoingMessage<?> outgoing) {
             List<ContentBlock> blocks = outgoing.getContentBlocks();
             List<ContentBlock> processedBlocks;
             if (!blocks.isEmpty()) {
-                processedBlocks = new ArrayList<>(processor.processForLLM(outgoing));
+                processedBlocks = new ArrayList<>();
+                for (ContentBlock block : processor.processForLLM(outgoing)) {
+                    if (!(block instanceof ReplyFormatBlock format)) {
+                        processedBlocks.add(block);
+                    }
+                    else if (formatDefinitions.containsKey(format.name())) {
+                        // the turn carries the format's name; its definition is written here, for the model this rendering is for
+                        processedBlocks.add(new ReplyFormatBlock(format.name(), formatDefinitions.get(format.name())));
+                    }
+                    // a format no turn asks for any more has no definition to write, in a turn as in the system content
+                }
             }
             else {
                 String rawContent = message.getRawContent();
@@ -1599,6 +1681,7 @@ public class ConversationContext implements Serializable {
         copy.frozen = frozen;
         copy.loadedSkills.addAll(loadedSkills);
         copy.skillsOfTheFrozenHead = skillsOfTheFrozenHead;
+        copy.formatsOfTheFrozenHead = formatsOfTheFrozenHead;
         copy.grade = grade;
         copy.role = role;
         copy.interactive = interactive;

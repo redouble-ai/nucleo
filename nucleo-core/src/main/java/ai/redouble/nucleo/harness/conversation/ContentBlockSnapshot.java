@@ -49,6 +49,8 @@ public class ContentBlockSnapshot  {
     private String data;
     // Skill-block data. Restore looks the skill up by name from SkillRegistry.
     private String skillName;
+    // Reply-format-block data: the name of the format the turn's definition is of.
+    private String formatName;
     // Info-block data. `text` is reused for what the model reads and `json` for the note's details;
     // `humanText` is what a person is shown, when anything.
     private String humanText;
@@ -123,6 +125,11 @@ public class ContentBlockSnapshot  {
                 snapshot.type = "skill";
                 snapshot.skillName = sb.skill().name();
             }
+            case ReplyFormatBlock format -> {
+                // the name alone: a definition is written by each rendering, for the model it is for
+                snapshot.type = "reply_format";
+                snapshot.formatName = format.name();
+            }
             case InfoBlock info -> {
                 snapshot.type = "info";
                 snapshot.text = info.text();
@@ -178,6 +185,7 @@ public class ContentBlockSnapshot  {
                 }
                 yield new SkillBlock(s);
             }
+            case "reply_format" -> new ReplyFormatBlock(formatName, null);
             case "info" -> new InfoBlock(text, json, humanText, UserNotificationEvent.Severity.valueOf(severity), Instant.parse(timestamp));
             default -> throw new IllegalStateException("Unknown block type: " + type);
         };

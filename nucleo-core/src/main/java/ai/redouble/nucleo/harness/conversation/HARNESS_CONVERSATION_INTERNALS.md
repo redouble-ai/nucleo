@@ -49,7 +49,7 @@ A handler whose reply has a schema names its format (`ResponseHandler.formatName
 
 A rendering states a format in two places:
 
-- **Once in the system content.** For every format name the conversation's asking turns carry, in the order the names first appear, the rendering writes `Reply format <name>:` followed by `ResponseHandler.formatDefinition(requirements)`: what to reply with, then the schema, whose root `@type` is the name. The definitions sit after the schema-notation legend; when the head holds no legend, before the tool guidance, and with no tools, at the end.
+- **Once, as a definition.** For every format name the conversation's asking turns carry, the rendering writes `Reply format <name>:` followed by `ResponseHandler.formatDefinition(requirements)`: what to reply with, then the schema, whose root `@type` is the name. A format a turn asked for by the conversation's first call is defined in the system content, in the order the names first appear: after the schema-notation legend; when the head holds no legend, before the tool guidance, and with no tools, at the end. A format first asked for after the first call is defined in the turn that asks for it, in a `ReplyFormatBlock` that stands before the turn's reply line, so the system content the earlier calls were sent with stays as it was. The stored turn holds the block with the format's name alone.
 - **One line after every asking turn.** `ResponseHandler.replyInstructions(requirements)`, for a named format `Reply in the JSON format <name>, defined above.` The line names JSON because a provider's JSON mode refuses a request whose messages do not. A plain-text handler's line is its own. A thinker with tools names both of its moves, because a line that says only "reply" is read by a weaker model as an order to answer at once, without calling a tool: `Call a tool, or reply in the JSON format <name>, defined above.` where the model calls tools natively, and `Reply in the JSON format <name>, defined above: either call tools through it, or give your final answer in it.` where a tool call is a field of the format (`ThinkingResponseHandlerToolUseTest`). A restored turn that the model answered before the save carries no handler (`OutgoingMessage.isAnsweredBeforeRestore()`) and takes the line of the handler the conversation is asked with now, so a restored conversation renders turn for turn as the live one did and a thinker's first turn, which holds only the line, is never empty (`ReplyFormatPlacementTest`).
 
 However many turns ask for a format, a request carries one definition of it (`ReplyFormatPlacementTest`).
@@ -145,12 +145,13 @@ until its own first render - which is also how the framework slots of a restored
 conversation self-heal to the current constants.
 
 What freezes is the stored head. The system content a request carries is that head with
-the reply format definitions in it, and those are written at every render (see The reply
-format). So the system content of a conversation changes in three cases after the first
-render, and each rewrites the stored prompt prefix once:
+the definitions of the reply formats asked for by the first call in it, and those are
+written at every render (see The reply format). A format name first asked for after the
+first render, when one conversation is handed to a thinker with another answer class, is
+defined in the turn that asks for it and leaves the system content as it was. So the
+system content of a conversation changes in two cases after the first render, and each
+rewrites the stored prompt prefix once:
 
-- A format name first asked for after the first render, when one conversation is handed to
-  a thinker with another answer class: its definition joins the system content
 - A compaction or a restore that removes the last turn asking under a name: its definition
   leaves. Both rewrite the conversation anyway
 - A model that requires something else of a reply: it gets its own definition. It could
@@ -343,6 +344,7 @@ public sealed interface ContentBlock
 | `ThinkingBlock` | Anthropic thinking | Text + opaque signature, echoed back VERBATIM on later turns (the provider 400s otherwise) |
 | `RedactedThinkingBlock` | Policy-hidden thinking | Opaque data, replayed verbatim |
 | `SkillBlock` | Admitted skill bundle | A skill admitted after the first call, carried by the turn it was admitted in (one admitted before it lives on `ConversationContext.loadedSkills` alone and is the system prompt's); stored by name, restored into its turn from the registry |
+| `ReplyFormatBlock` | A reply format first asked for after the first call | Carried by the turn that asks for it; stored by the format's name alone, the definition written by each rendering |
 | `InfoBlock` | A note the runtime or the application writes into a user turn | To the model, the text of one JSON object: type, severity, timestamp, text, then details when it has any. Stored under type `info` with both texts, the details, severity and timestamp |
 
 ### Reading a conversation as text
@@ -426,7 +428,7 @@ estimate, `ModelSpec.estimate(conversation)`, a `TokenLedger` the model's provid
 rendering the conversation exactly as its client will send it and counting that rendering
 ([Tokens](../tokens/PACKAGE.md)). The rendering is `render(formatter, thinkingActive)`: the
 same pipeline `prepareMessagesForLLM` runs, PojoBlocks lowered through
-`ContentProcessor.processForLLM`, each reply format defined once in the system content, the
+`ContentProcessor.processForLLM`, each reply format defined once, the
 handler's reply instructions after every turn that asks for a reply, each artifact shown in
 the turn that refers to it, with one difference: it commits
 nothing. The legend and the definitions of tools declared since the last render are rendered

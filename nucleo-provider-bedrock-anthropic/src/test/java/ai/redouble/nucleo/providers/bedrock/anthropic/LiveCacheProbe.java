@@ -127,6 +127,7 @@ public final class LiveCacheProbe {
         run("tool added after the model thought", this::toolAddedAfterThinking);
         run("first tool of a conversation added after the model thought", this::firstToolAddedAfterThinking);
         run("skill admitted after the model thought", this::skillAdmittedAfterThinking);
+        run("reply format first asked for after the model thought", this::replyFormatAskedAfterThinking);
         run("exchange larger than its summary model, compacted after the model thought", this::exchangeLargerThanItsSummaryModel);
     }
 
@@ -730,6 +731,47 @@ public final class LiveCacheProbe {
         reply = answered ? ModelText.render(conversation.getMessages().getLast()) : "no answer";
         check("and the call after that is answered", answered, last);
         check("where the model still acts on the skill", reply.contains(SKILL_MARK), reply);
+    }
+
+    /** The reply the scenario of a late reply format asks for. */
+    public static class ShelfAnswer {
+        private String shelf;
+        public String getShelf() {
+            return shelf;
+        }
+        public void setShelf(String shelf) {
+            this.shelf = shelf;
+        }
+    }
+
+    /**
+     * A reply format first asked for after the model thought. Its definition is written into
+     * the turn that asks for it, so the system prompt the model's thinking was produced under
+     * is sent as it was, and the model answers in the format.
+     */
+    private void replyFormatAskedAfterThinking() throws Exception {
+        ConversationContext conversation = conversation(true, Depth.THOROUGH, 3000);
+        OutgoingMessage<String> ask = turn("the question", 400);
+        ask.addText("Work out the number of letters in the word library and answer with that number alone.");
+        conversation.getMessages().add(ask);
+        sendForTheReply(conversation);
+        if (refused) {
+            check("the model answered the first call", false, "refused");
+            return;
+        }
+        boolean thought = conversation.getMessages().getLast() instanceof IncomingMessage<?> reply
+                && reply.getContentBlocks().stream().anyMatch(block -> block instanceof ThinkingBlock || block instanceof RedactedThinkingBlock);
+        check("the model thought before the reply format is asked for", thought, "without thinking there the scenario shows nothing");
+        OutgoingMessage<ShelfAnswer> structured = client.createOutgoingMessage(new PojoResponseHandler<>(ShelfAnswer.class));
+        structured.setRole("user");
+        structured.setTimestamp(Instant.now());
+        structured.addText("The atlas stands on shelf C4. On which shelf does the atlas stand?");
+        conversation.getMessages().add(structured);
+        Call after = sendForTheReply(conversation);
+        boolean answered = !refused && conversation.getMessages().getLast() instanceof IncomingMessage<?>;
+        String reply = answered ? ModelText.render(conversation.getMessages().getLast()) : "no answer";
+        check("the call that first asks for a reply format is answered, the model's thinking sent back", answered, after);
+        check("the model answers in the format", reply.contains("\"shelf\"") && reply.contains("C4"), reply);
     }
 
     /** The id of the tool call in the model's latest reply, or null when it made none. */

@@ -144,6 +144,8 @@ public class MessageSnapshot  {
                         }
                         // a skill admitted after the first call is carried by its turn, and the restored turn carries it again
                         case SkillBlock sb -> message.addBlocks(List.of(sb));
+                        // and so does a reply format first asked for after the first call
+                        case ReplyFormatBlock format -> message.addBlocks(List.of(format));
                         case InfoBlock info -> message.addInfo(info);
                     }
                 }

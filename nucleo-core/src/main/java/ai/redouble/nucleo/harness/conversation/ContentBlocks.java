@@ -29,7 +29,7 @@ public class ContentBlocks {
      * Sealed to ensure exhaustive pattern matching.
      */
     public sealed interface ContentBlock
-        permits TextBlock, PojoBlock, JsonBlock, ToolDefinitionBlock, ImageBlock, FileBlock, ToolUseBlock, ToolResultBlock, ThinkingBlock, RedactedThinkingBlock, SkillBlock, InfoBlock {}
+        permits TextBlock, PojoBlock, JsonBlock, ToolDefinitionBlock, ImageBlock, FileBlock, ToolUseBlock, ToolResultBlock, ThinkingBlock, RedactedThinkingBlock, SkillBlock, ReplyFormatBlock, InfoBlock {}
     /**
      * Plain text content.
      *
@@ -167,6 +167,19 @@ public class ContentBlocks {
     public record SkillBlock(Skill skill) implements ContentBlock {}
 
     /**
+     * A reply format first asked for after the conversation's first call, carried by the turn
+     * that asks for it. A format asked for at the first call is no block: its definition is
+     * system content. The message holds the block with the format's name alone; a rendering
+     * of the conversation hands a client the block with the definition written for the model
+     * the rendering is for. Every client sends it as text of the turn, where it stands before
+     * the turn's reply line, which says the format is defined above.
+     *
+     * @param name the format's name, its identity in the conversation
+     * @param definition the definition's text in a rendering; null in a stored message
+     */
+    public record ReplyFormatBlock(String name, String definition) implements ContentBlock {}
+
+    /**
      * A note the runtime or the application adds to a user turn for the model to read, which
      * no person typed: that an attempt ended without an answer, that a reply did not parse,
      * that further tools are available. It keeps its own type in a stored conversation, so
@@ -273,6 +286,13 @@ public class ContentBlocks {
                 node.put("type", "skill");
                 node.put("name", sb.skill().name());
                 node.set("skill", parseJsonString(NucleoJsonSerializer.writeSummarized(sb.skill())));
+            }
+            case ReplyFormatBlock format -> {
+                node.put("type", "reply_format");
+                node.put("name", format.name());
+                if (format.definition() != null) {
+                    node.put("definition", format.definition());
+                }
             }
             case InfoBlock ib -> {
                 // what the model is sent, in this order: a later request's cached prefix holds these bytes
