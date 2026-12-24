@@ -79,7 +79,8 @@ limits, and the same identity. An entry from the Anthropic library's shipped cat
   files such as PDFs.
 - `supports_conversation_system_messages` says whether the model's API takes a system
   message between the turns of a conversation (`ModelSpec.supportsConversationSystemMessages`).
-  An entry without it is a model that takes none. The Anthropic clients read it: for a model
+  An entry without it is a model that takes none. The [discovery](discovery/PACKAGE.md)
+  writes it from the model's own answer. The Anthropic clients read it: for a model
   that says so, a tool declared after the first call is added inside the conversation, as
   the [Conversations](../conversation/PACKAGE.md) page describes.
 - `cache_breakpoints` is how many prompt-cache breakpoints one request to the model may

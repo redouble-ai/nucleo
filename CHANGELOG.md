@@ -26,6 +26,17 @@ group `ai.redouble`; a published version is never changed in place.
   the summary of the parts before it, sized by that model's context window and its own
   estimate. A compaction whose requests fit makes the same calls as before. The splitting
   of a text by a model's tokenizer is now the public `TextSplitter`.
+- **The catalog discovery now measures whether a model takes a system message between the
+  turns**, and writes `supports_conversation_system_messages` from the answer. Every open
+  chat entry of an Anthropic provider, new or already in the deployment's file, is sent
+  one in an exchange of two short calls; a model that answers gets the field, one the
+  provider refuses loses it, and the report's new `SYSTEM MESSAGES BETWEEN THE TURNS` block
+  lists each change and each entry it could not check. A catalog written before the field
+  existed gets it at its next discovery run. `ClientProvider.sendsConversationSystemMessages()`
+  is the new method by which a provider says its client sends such a message, and
+  `CatalogDiscovery.Result` has the new component `conversationSystemMessages`. Breaking:
+  code that constructs a `CatalogDiscovery.Result` passes the new list. The shipped entries
+  of Claude Opus 5 on Bedrock now carry the field, as measured.
 - **A catalog entry now says whether its model takes a system message between the turns of
   a conversation**, with `supports_conversation_system_messages`
   (`ModelSpec.supportsConversationSystemMessages()`). For a model that says so, the two

@@ -38,10 +38,12 @@ validated before it is written, so a file the discovery writes always loads.
 
 The deployment's file is the deployment's, and the discovery treats it that way:
 
-- **Nothing you wrote is re-checked or rewritten, except a price the provider publishes and
-  a thinking mode the provider states or shows to be another.**
+- **Nothing you wrote is re-checked or rewritten, except a price the provider publishes, a
+  thinking mode the provider states or shows to be another, and whether the model takes a
+  system message between the turns, which the model itself answers.**
   An entry already in the file keeps its facts exactly as they are and is not pinged again.
-  Your pins are kept and never moved. The thinking mode is described below. The other
+  Your pins are kept and never moved. The thinking mode and the system message are
+  described below. The other
   exception is a price: on Bedrock the discovery
   reads the AWS price list, the public files AWS publishes per region, and every entry it
   prices takes the listed rates, the regional ones for a `us.` or `eu.` profile and the global
@@ -110,7 +112,8 @@ The deployment's file is the deployment's, and the discovery treats it that way:
 - **What a run pays for**: the listings it has not seen, the classification of those that
   need one (below), one call per new entry, and the thinking check of every open chat
   entry, new or already in the file: one call where the model reasons as written, a few
-  where it does not. The checks of the entries already in the file run side by side, and
+  where it does not, and for an entry of an Anthropic provider the two short calls that
+  send it a system message. The checks of the entries already in the file run side by side, and
   one that fails with an error fails the run. A
   provider whose thinking calls run out of time twice is not asked for its remaining
   entries, which the report lists as `NOT CHECKED`.
@@ -125,6 +128,19 @@ The deployment's file is the deployment's, and the discovery treats it that way:
   carries its own `thinking_budgets` loses them when its mode changes, since they were
   written for the mode it had, and the report says so. A model that does not take text and
   answer in text is not asked.
+- **Whether a model takes a system message between the turns is measured on the model.** No
+  provider's listing states it, so every open chat entry of a provider whose client sends
+  such a message (`ClientProvider.sendsConversationSystemMessages`, the Anthropic providers)
+  is sent one: the plain ping's question with one tool declared, and after the answer a
+  second tool declared to the conversation and the question again, two calls of a word
+  each. A model that answers gets `supports_conversation_system_messages`; one that the
+  provider refuses, saying the model does not support it, has the field written false
+  where the entry had it; any other
+  failure leaves the entry as it was. The report's `SYSTEM MESSAGES BETWEEN THE TURNS`
+  block lists each changed entry with the value before and after, and each entry whose
+  exchange failed for an unrelated reason as `NOT CHECKED`. A new entry is asked after its
+  ping, an open entry already in your file on every run, beside its thinking check. An
+  entry of any other provider is never asked.
 
 A listed model with no older relative in the catalog is written, where it can be, by the
 strongest model the run can call, under strict checks: the proposal must name a model the

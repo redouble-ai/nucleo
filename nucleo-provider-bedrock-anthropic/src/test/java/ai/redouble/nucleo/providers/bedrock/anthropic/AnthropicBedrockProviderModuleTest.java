@@ -24,8 +24,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * Mantle providers are discovered by key beside the base's Converse and Cohere embeddings, its
  * fragment's Claude entries come up as Anthropic specs through the anthropic artifact it carries,
  * a Claude entry that needs a provider links to an Anthropic surface (they claim Claude) before
- * Converse, resolving a provider never constructs its client, and Claude on Bedrock or Mantle
- * counts tokens exactly as Claude does on Anthropic's own API.
+ * Converse, resolving a provider never constructs its client, Claude on Bedrock or Mantle
+ * counts tokens exactly as Claude does on Anthropic's own API, and the two Anthropic surfaces
+ * say their client sends a system message between the turns, which Converse does not.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-27)
@@ -37,6 +38,13 @@ class AnthropicBedrockProviderModuleTest {
         assertInstanceOf(AnthropicBedrockProvider.class, ClientProviders.get("anthropic-bedrock"));
         assertInstanceOf(AnthropicBedrockMantleProvider.class, ClientProviders.get("anthropic-bedrock-mantle"));
         assertInstanceOf(BedrockConverseProvider.class, ClientProviders.get("bedrock-converse"));
+    }
+
+    @Test
+    void theAnthropicSurfacesSayTheirClientSendsASystemMessageBetweenTheTurns_andConverseDoesNot() {
+        assertTrue(new AnthropicBedrockProvider().sendsConversationSystemMessages(), "so the discovery asks each of its entries whether the model takes one");
+        assertTrue(new AnthropicBedrockMantleProvider().sendsConversationSystemMessages(), "on Mantle too");
+        assertFalse(new BedrockConverseProvider().sendsConversationSystemMessages(), "a client that sends none has no entry asked");
     }
 
     @Test

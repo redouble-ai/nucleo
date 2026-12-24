@@ -10,6 +10,7 @@ import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.admission.*;
 import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.harness.conversation.*;
+import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.decision.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.errors.retry.*;
@@ -91,6 +92,47 @@ public final class CatalogPing {
         return outcome;
     }
 
+    /**
+     * The tool the system message ping declares after the model's first answer. The model is
+     * not asked to call it: its being offered from inside the conversation is the test.
+     */
+    static final ToolDefinitionBlock TOOL_ADDED_BY_THE_PING = new ToolDefinitionBlock("current_time", "Returns the current time",
+            "{\"type\":\"object\",\"properties\":{}}");
+    /**
+     * The tool the system message ping declares before its first call. A provider refuses a
+     * request all of whose tools are added later, so the conversation the ping adds a tool to
+     * has one from its start, as the conversation of an agent that works with tools has.
+     */
+    static final ToolDefinitionBlock TOOL_OF_THE_PING_FROM_THE_START = new ToolDefinitionBlock("current_date", "Returns the current date",
+            "{\"type\":\"object\",\"properties\":{}}");
+
+    /**
+     * The ping that sends a system message between the turns of a conversation: the plain
+     * ping with one tool declared, then, once the model has answered, a second tool declared to the conversation and the
+     * plain ping's question again. The entry is asked as one that says it takes such a
+     * message ({@code supports_conversation_system_messages}), so its provider's client adds
+     * the tool inside the conversation; a model that takes none refuses the second call. Two
+     * calls of a word each, at {@code Depth.IMMEDIATE}. A failed call is an outcome, never an
+     * exception.
+     */
+    public static ProbeOutcome systemMessagePing(ClientProvider<?> provider, ModelSpec spec) {
+        if (!spec.supportsConversationSystemMessages()) {
+            throw new IllegalArgumentException("a system message ping asks the entry as one that takes a system message between the turns, and "
+                    + spec.getId() + " is not written so");
+        }
+        ProbeOutcome outcome = new ProbeOutcome();
+        outcome.setSpecId(spec.getId());
+        outcome.setProvider(spec.getProviderKey());
+        outcome.setProbedAt(Instant.now());
+        long start = System.currentTimeMillis();
+        ProbeCall call = new ProbeCall(Job.workflow("catalog-discovery", "catalog-ping"), provider, spec,
+                Depth.IMMEDIATE, PING_OUTPUT_BUDGET, PING_PROMPT, PING_CAP);
+        call.setToolAddedAfterTheAnswer(TOOL_OF_THE_PING_FROM_THE_START, TOOL_ADDED_BY_THE_PING, PING_PROMPT);
+        run(call, outcome, PING_CAP);
+        outcome.setLatencyMs(System.currentTimeMillis() - start);
+        return outcome;
+    }
+
     /** The ping under a cap of the caller's. Package-private so a test can observe the timeout without waiting two minutes. */
     static ProbeOutcome ping(ClientProvider<?> provider, ModelSpec spec, Duration cap) {
         ProbeOutcome outcome = new ProbeOutcome();
@@ -112,6 +154,11 @@ public final class CatalogPing {
     private static void pingModel(ClientProvider<?> provider, ModelSpec spec, ProbeOutcome outcome, Duration cap, Depth depth) {
         ProbeCall call = new ProbeCall(Job.workflow("catalog-discovery", "catalog-ping"), provider, spec,
                 depth, PING_OUTPUT_BUDGET, depth == Depth.IMMEDIATE ? PING_PROMPT : THINKING_PROMPT, cap);
+        run(call, outcome, cap);
+    }
+
+    /** Runs a probe call to its end and writes what happened into the outcome: its answer harvested or its failure classified. */
+    private static void run(ProbeCall call, ProbeOutcome outcome, Duration cap) {
         JobHandle<String> handle = JobDispatcher.getInstance().submit(call);
         try {
             handle.get();

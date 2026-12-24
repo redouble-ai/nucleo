@@ -9,6 +9,7 @@ package ai.redouble.nucleo.harness.models.discovery;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.admission.*;
 import ai.redouble.nucleo.harness.conversation.*;
+import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.decision.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.errors.retry.*;
@@ -32,7 +33,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * embeddings or a decision entry, whose client is not a conversation, is called once straight
  * from its client under the same cap, and its failure is classified and reported by the first
  * signal in its cause chain exactly as a chat entry's is. A ping interrupted while it waits is
- * a FAILED outcome classified OTHER, and the interrupt is raised again.
+ * a FAILED outcome classified OTHER, and the interrupt is raised again. The ping that sends a
+ * system message between the turns is two calls on one client, the second with a tool
+ * declared after the first answer, and a model's refusal of it is a FAILED outcome that
+ * carries the provider's words.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-10-13)
@@ -187,6 +191,12 @@ class CatalogPingProbeTest {
         Depth depth;
         OutputDeclaration output;
         String prompt;
+        /** For each call, the names of the tools whose definitions the turn it sent carried. */
+        final List<List<String>> toolsDefinedInTheTurn = new ArrayList<>();
+        /** For each call, the names of the tools declared before the conversation's first call. */
+        final List<List<String>> toolsFromTheStart = new ArrayList<>();
+        /** Raised by a call whose turn carries a tool's definition, as a model that takes no tool addition refuses it. */
+        RuntimeException failureOnALateTool;
 
         ProviderClient(ModelSpec model, RuntimeException failure) {
             this(model, failure, false);
@@ -215,6 +225,13 @@ class CatalogPingProbeTest {
             depth = request.getContext().resolveDepth();
             output = request.getContext().getOutputDeclaration();
             prompt = request.getContext().getLastOutgoingMessage().getRawContent();
+            List<String> defined = prepared.turns().getLast().contentBlocks().stream()
+                    .filter(ToolDefinitionBlock.class::isInstance).map(block -> ((ToolDefinitionBlock) block).name()).toList();
+            toolsDefinedInTheTurn.add(defined);
+            toolsFromTheStart.add(prepared.toolDefinitions().stream().map(ToolDefinitionBlock::name).toList());
+            if (failureOnALateTool != null && !defined.isEmpty()) {
+                throw failureOnALateTool;
+            }
             if (sleeps) {
                 try {
                     Thread.sleep(Duration.ofSeconds(30));
@@ -354,6 +371,41 @@ class CatalogPingProbeTest {
         assertEquals(ProbeOutcome.Classification.OTHER, outcome.getClassification(), "an interruption says nothing about the entry");
         assertEquals("InterruptedException", outcome.getErrorClass());
         assertEquals("interrupted", outcome.getErrorMessage());
+    }
+
+    @Test
+    void aSystemMessagePingIsTwoCallsOnOneClient_theSecondWithAToolDeclaredAfterTheFirstAnswer() {
+        StandardModelSpec spec = entry("ping-system-message");
+        spec.setSupportsConversationSystemMessages(true);
+        ProviderClient client = new ProviderClient(spec, null);
+        ProbeOutcome outcome = CatalogPing.systemMessagePing(new StubProvider(client), spec);
+        assertEquals(ProbeOutcome.Status.OK, outcome.getStatus(), "both calls were answered");
+        assertEquals(2, client.calls, "the plain ping, then the call that follows its answer");
+        assertEquals(List.of(List.of(), List.of(CatalogPing.TOOL_ADDED_BY_THE_PING.name())), client.toolsDefinedInTheTurn,
+                "the tool is declared after the first answer, so its definition stands in the second turn, where a client adds it inside the conversation");
+        List<String> fromTheStart = List.of(CatalogPing.TOOL_OF_THE_PING_FROM_THE_START.name());
+        assertEquals(List.of(fromTheStart, fromTheStart), client.toolsFromTheStart,
+                "one tool is declared before the first call, because a provider refuses a request all of whose tools are added later");
+        assertEquals(Depth.IMMEDIATE, client.depth, "no thinking is asked for");
+        assertTrue(client.prompt.contains(CatalogPing.PING_PROMPT), "the second call asks the plain ping's question: " + client.prompt);
+        assertTrue(client.closed, "the one client of the exchange is closed after it");
+        StandardModelSpec plain = entry("ping-system-message-unwritten");
+        assertThrows(IllegalArgumentException.class, () -> CatalogPing.systemMessagePing(new StubProvider(new ProviderClient(plain, null)), plain),
+                "an entry read as one that takes no such message would be sent none, and the ping would prove nothing");
+    }
+
+    @Test
+    void aSystemMessagePingTheModelRefusesIsAFailedOutcomeWithTheProvidersWords() {
+        StandardModelSpec spec = entry("ping-system-message-refused");
+        spec.setSupportsConversationSystemMessages(true);
+        ProviderClient client = new ProviderClient(spec, null);
+        client.failureOnALateTool = new UncorrectableRuntimeLLMException("400: tool_addition/tool_removal is not supported on this model");
+        ProbeOutcome outcome = CatalogPing.systemMessagePing(new StubProvider(client), spec);
+        assertEquals(ProbeOutcome.Status.FAILED, outcome.getStatus());
+        assertEquals(ProbeOutcome.Classification.OTHER, outcome.getClassification(), "a refusal of the request itself");
+        assertTrue(outcome.getErrorMessage().contains(CatalogDiscovery.SYSTEM_MESSAGE_REFUSALS.getFirst()), "the words the discovery reads: " + outcome.getErrorMessage());
+        assertEquals(2, client.calls);
+        assertTrue(client.closed);
     }
 
     @Test

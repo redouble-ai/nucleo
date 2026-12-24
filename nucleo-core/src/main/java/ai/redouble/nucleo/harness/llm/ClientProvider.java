@@ -128,6 +128,18 @@ public interface ClientProvider<E extends Client> {
     }
 
     /**
+     * Whether this provider's client sends a system message between the turns of a
+     * conversation to a model whose entry says it takes one
+     * ({@link ModelSpec#supportsConversationSystemMessages}). The catalog discovery asks each
+     * entry of such a provider whether its model takes the message and writes the answer, so
+     * the entry's field is measured on the model. False for a provider whose client sends
+     * none, whose entries are never asked.
+     */
+    default boolean sendsConversationSystemMessages() {
+        return false;
+    }
+
+    /**
      * The platform the credential belongs to: {@code bedrock} for every Bedrock surface,
      * {@code openai}, {@code azure}, {@code anthropic}. The scope of a deployment's
      * {@link ModelStatus#DISABLED}: a model disabled on one key of a platform is disabled on

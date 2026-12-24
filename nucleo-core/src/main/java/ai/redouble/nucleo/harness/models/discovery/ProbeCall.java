@@ -17,7 +17,8 @@ import java.time.*;
 
 /**
  * One probe call on one catalog entry, pinned to it: the ping that asks a model for one word
- * ({@link CatalogPing}) and the classification call that asks the strongest model for a new
+ * ({@link CatalogPing}), the same ping followed by a second call with a tool declared
+ * between the two ({@link #setToolAddedAfterTheAnswer}), and the classification call that asks the strongest model for a new
  * entry's shape ({@link ModelClassifier}). A model-dependent tool like every exchange with a
  * model in the runtime, with what is a probe's own: no transparent retries, because the
  * question is "does this succeed right now" and a retry would answer a different question
@@ -36,9 +37,13 @@ final class ProbeCall extends AbstractModelDependentTool<Void, String> {
     private final int outputBudget;
     private final String prompt;
     private LLMClient client;
+    private ConversationContext built;
+    private DeclaredTool toolFromTheStart;
+    private DeclaredTool toolAddedAfterTheAnswer;
+    private String promptAfterTheAnswer;
 
     /**
-     * @param parent       the discovery run the probe belongs to
+     * @param parent      the discovery run the probe belongs to
      * @param provider     the entry's provider, which builds the client for this call
      * @param spec         the entry under probe; the call is pinned to it
      * @param depth        the depth the call runs at
@@ -55,6 +60,20 @@ final class ProbeCall extends AbstractModelDependentTool<Void, String> {
         this.depth = depth;
         this.outputBudget = outputBudget;
         this.prompt = prompt;
+    }
+
+    /**
+     * Makes the probe an exchange of two calls: the first is sent with one tool declared, and
+     * once the model has answered, a second tool is declared to the conversation and the
+     * second prompt is sent. A tool declared after the first call is what a client adds
+     * inside the conversation for a model whose entry says it takes a system message between
+     * the turns, so the second call succeeds only on a model that takes one. The first tool
+     * is there because a provider refuses a request all of whose tools are added later.
+     */
+    void setToolAddedAfterTheAnswer(DeclaredTool declaredFromTheStart, DeclaredTool tool, String prompt) {
+        this.toolFromTheStart = declaredFromTheStart;
+        this.toolAddedAfterTheAnswer = tool;
+        this.promptAfterTheAnswer = prompt;
     }
 
     @Override
@@ -75,8 +94,12 @@ final class ProbeCall extends AbstractModelDependentTool<Void, String> {
         built.setGrade(pinnedModel().getGrade());
         built.setDepth(depth);
         built.setOutputDeclaration(OutputDeclaration.of(outputBudget));
+        if (toolFromTheStart != null) {
+            built.addTool(toolFromTheStart);
+        }
         built.addText(prompt);
         built.setResponseHandler(StringResponseHandler.instance);
+        this.built = built;
         return built;
     }
 
@@ -87,6 +110,10 @@ final class ProbeCall extends AbstractModelDependentTool<Void, String> {
      */
     @Override
     protected LLMClient client(JobResources resources) {
+        if (client != null) {
+            // the second call of an exchange goes on the client of the first
+            return client;
+        }
         ModelSpec spec = pinnedModel();
         Client built = provider.createClient(spec);
         if (!(built instanceof LLMClient llm)) {
@@ -100,6 +127,13 @@ final class ProbeCall extends AbstractModelDependentTool<Void, String> {
     @Override
     public String execute(JobResources resources, JobContext<String> context) throws LLMReadableCheckedException {
         try {
+            String answer = converse(resources);
+            if (toolAddedAfterTheAnswer == null) {
+                return answer;
+            }
+            built.addTool(toolAddedAfterTheAnswer);
+            built.addText(promptAfterTheAnswer);
+            built.setResponseHandler(StringResponseHandler.instance);
             return converse(resources);
         }
         catch (Exception e) {

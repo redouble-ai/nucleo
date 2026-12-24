@@ -36,6 +36,10 @@ public abstract class AnthropicProvider<E extends AnthropicSDKClient> extends Ab
     @Override
     public boolean refusesUnsupportedThinking() {return true;}
 
+    /** The Anthropic clients add a tool declared after the first call in a system message inside the conversation. */
+    @Override
+    public boolean sendsConversationSystemMessages() {return true;}
+
     @Override
     public E createClient(ModelSpec spec) {
         E client = super.createClient(spec);

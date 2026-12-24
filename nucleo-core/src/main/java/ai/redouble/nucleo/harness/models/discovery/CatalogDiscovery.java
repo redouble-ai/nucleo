@@ -154,12 +154,15 @@ public final class CatalogDiscovery {
      * {@code thinkingModes} lists, one line each, the entries whose thinking mode the run set
      * from the provider's listing or from the model's own answer to a request to think, with
      * the mode before and after, and the entries whose mode it could not check.
+     * {@code conversationSystemMessages} lists, one line each, the entries whose
+     * {@code supports_conversation_system_messages} the run set from the model's own answer,
+     * with the value before and after, and the entries it could not check.
      */
     public record Result(ObjectNode catalog, String report, List<ProviderReport> providers, List<EntryReport> entries,
                          Map<String, List<DiscoveredModel>> unknown, List<String> newerThanPinned, List<String> olderLeftOut,
                          List<String> unserved, List<String> nonZdr, String previousSource, String classifiedBy, List<String> classified,
                          List<String> classifiedDropped, String classifierFailure, List<String> pricesThatAreNoOption,
-                         List<String> thinkingModes) {
+                         List<String> thinkingModes, List<String> conversationSystemMessages) {
         /** True when at least one provider was configured, so there was something to write. */
         public boolean anythingConfigured() {
             return providers.stream().anyMatch(p -> p.status() != ProviderStatus.NOT_CONFIGURED && p.status() != ProviderStatus.NOT_ON_CLASSPATH);
@@ -199,6 +202,14 @@ public final class CatalogDiscovery {
         ProbeOutcome ask(ClientProvider<?> provider, ModelSpec spec, Depth depth);
     }
 
+    /** The ping that sends an entry a system message between the turns, null for a run that does not test it; a test scripts it. */
+    SystemMessagePing systemMessagePing;
+
+    /** One exchange that sends an entry a system message between the turns of a conversation. A test scripts it. */
+    interface SystemMessagePing {
+        ProbeOutcome ask(ClientProvider<?> provider, ModelSpec spec);
+    }
+
     /** The depths a reasoning effort is tried at, in turn, when the model refuses the effort a depth sends: medium, then high, then low. */
     private static final List<Depth> EFFORT_DEPTHS = List.of(Depth.STANDARD, Depth.THOROUGH, Depth.QUICK);
     /** The thinking checks of the entries the deployment's file already holds, gathered during the walk and run together after it. */
@@ -207,6 +218,8 @@ public final class CatalogDiscovery {
     private final Map<String, AtomicInteger> thinkingTimeouts = new ConcurrentHashMap<>();
     /** By entry id, the report's line on an entry whose thinking mode the run corrected or could not check. */
     private final Map<String, String> thinkingModes = new ConcurrentSkipListMap<>();
+    /** By entry id, the report's line on an entry whose {@code supports_conversation_system_messages} the run set or could not check. */
+    private final Map<String, String> conversationSystemMessages = new ConcurrentSkipListMap<>();
     /** By entry id, the report's line on an entry whose prices are none of the standard prices its listing offered. */
     private final Map<String, String> pricesThatAreNoOption = new LinkedHashMap<>();
     /** The provider defaults the written catalog carries: the seed's, with the previous file's laid over them. */
@@ -282,6 +295,7 @@ public final class CatalogDiscovery {
                 ClientProviders.all(), CatalogPing::ping, PING_RETRY_DELAY, includeOlder, scope,
                 ModelClassifier::call, JobDispatcher.getInstance().getComplianceEnvelope());
         discovery.thinkingPing = CatalogPing::thinkingPing;
+        discovery.systemMessagePing = CatalogPing::systemMessagePing;
         return discovery.discover();
     }
 
@@ -500,7 +514,10 @@ public final class CatalogDiscovery {
                         if (envelope.permits(kept) && !(kept.requiresLax() && Settings.get(ModelSettings.class).mantleLaxProject == null)) {
                             // run with the others once the walk is done: one call or two per entry, side by side
                             DiscoveredModel stated = listed != null ? listed.get(wireBefore) : null;
-                            keptThinkingChecks.add(() -> learnThinkingMode(provider, kept, entry, stated));
+                            keptThinkingChecks.add(() -> {
+                                learnThinkingMode(provider, kept, entry, stated);
+                                learnConversationSystemMessages(provider, kept, entry);
+                            });
                         }
                     }
                     entryReports.put(id, gone
@@ -659,10 +676,17 @@ public final class CatalogDiscovery {
                 thinking.add(line);
             }
         }
+        List<String> systemMessages = new ArrayList<>();
+        for (JsonNode model : catalog.get("models")) {
+            String line = conversationSystemMessages.get(model.get("id").asText());
+            if (line != null) {
+                systemMessages.add(line);
+            }
+        }
         Result result = new Result(catalog, null, providerReports, ordered, unknown, newerThanPinned, olderLeftOut, unserved, nonZdr,
-                previousSource, classifiedBy, classified, classifiedDropped, classifierFailure, noOption, thinking);
+                previousSource, classifiedBy, classified, classifiedDropped, classifierFailure, noOption, thinking, systemMessages);
         return new Result(catalog, render(result), providerReports, ordered, unknown, newerThanPinned, olderLeftOut, unserved, nonZdr,
-                previousSource, classifiedBy, classified, classifiedDropped, classifierFailure, noOption, thinking);
+                previousSource, classifiedBy, classified, classifiedDropped, classifierFailure, noOption, thinking, systemMessages);
     }
 
     /**
@@ -1043,6 +1067,7 @@ public final class CatalogDiscovery {
         if (outcome.getStatus() == ProbeOutcome.Status.OK) {
             apply(entry, discovered, outcome);
             learnThinkingMode(provider, spec, entry, discovered);
+            learnConversationSystemMessages(provider, spec, entry);
             return new Pinged(outcome, Verdict.REACHABLE);
         }
         if (outcome.getErrorMessage() != null && outcome.getErrorMessage().contains(ZERO_RETENTION_REFUSAL)) {
@@ -1187,6 +1212,65 @@ public final class CatalogDiscovery {
                 ? ofWritten + ", and accepted " + unproven + " with no reasoning in its answer"
                 : candidates.contains(written) ? "the model refused every request to think" : ofWritten + ", and the model refused every way it can ask") + ")"
                 + setMode(entry, ThinkingMode.NONE));
+    }
+
+    /** The catalog field that says a model takes a system message between the turns of a conversation. */
+    static final String CONVERSATION_SYSTEM_MESSAGES = "supports_conversation_system_messages";
+    /**
+     * The provider's wordings when a model takes no system message between the turns: what
+     * Anthropic's API answers, with a 400, to a tool addition sent to such a model. Both were
+     * read off the API, the first from Claude Sonnet 5 and the second from Claude Haiku 4.5.
+     * The run matches them in the failure of its own check, never in serving.
+     */
+    static final List<String> SYSTEM_MESSAGE_REFUSALS = List.of("tool_addition/tool_removal is not supported on this model",
+            "tool_addition/tool_removal requires a model that supports mid-conversation system content");
+
+    /**
+     * Sets a chat entry's {@code supports_conversation_system_messages} to what the model
+     * itself answers, because no provider's listing states it and an entry written without
+     * the field is sent a late tool in a way the newest Claude models refuse. Only an entry
+     * of a provider whose client sends such a message is asked
+     * ({@link ClientProvider#sendsConversationSystemMessages}), with one exchange of two
+     * short calls ({@link CatalogPing#systemMessagePing}), the entry read as one that has the
+     * field. An exchange that is answered sets the field; one the provider refuses in the
+     * words of {@link #SYSTEM_MESSAGE_REFUSALS} writes it false on an entry that had it; any
+     * other failure leaves the entry as it was and is reported as not checked. Runs after a
+     * good ping for an entry the run adds or pings, and beside the thinking check for an
+     * open entry the deployment's file already holds, on every run.
+     */
+    private void learnConversationSystemMessages(ClientProvider<?> provider, ModelSpec spec, ObjectNode entry) {
+        if (systemMessagePing == null || !provider.sendsConversationSystemMessages() || spec.isEmbeddings() || spec.isDecision()) {
+            return;
+        }
+        // a model that does not take text and answer in text has no conversation to add a message to
+        if (spec.getInputModalities() != null && spec.getOutputModalities() != null
+                && !(spec.getInputModalities().contains(DiscoveredModel.TEXT) && spec.getOutputModalities().contains(DiscoveredModel.TEXT))) {
+            return;
+        }
+        boolean written = spec.supportsConversationSystemMessages();
+        String name = String.format("%-28s", spec.getId());
+        // read under the defaults of the file the entry came from, as its own spec was, and as an entry that has the field
+        JsonModelsBackend backend = previous != null && previous.rawEntries().containsKey(spec.getId()) ? previous : seed;
+        ObjectNode trial = entry.deepCopy();
+        trial.put(CONVERSATION_SYSTEM_MESSAGES, true);
+        ProbeOutcome outcome = systemMessagePing.ask(provider, backend.specOf(trial));
+        if (outcome.getStatus() == ProbeOutcome.Status.OK) {
+            if (!written) {
+                entry.put(CONVERSATION_SYSTEM_MESSAGES, true);
+                conversationSystemMessages.put(spec.getId(), name + "  false -> true (the model answered a conversation with a system message between its turns)");
+            }
+            return;
+        }
+        if (outcome.getClassification() == ProbeOutcome.Classification.OTHER && outcome.getErrorMessage() != null
+                && SYSTEM_MESSAGE_REFUSALS.stream().anyMatch(outcome.getErrorMessage()::contains)) {
+            if (written) {
+                entry.put(CONVERSATION_SYSTEM_MESSAGES, false);
+                conversationSystemMessages.put(spec.getId(), name + "  true -> false (the model refused a system message between its turns)");
+            }
+            return;
+        }
+        conversationSystemMessages.put(spec.getId(), name + "  " + written + " NOT CHECKED: the exchange that sends the message failed for another reason: "
+                + oneLine(outcome.getErrorMessage()));
     }
 
     /** How many thinking calls of one provider may run out of time before the run stops asking that provider. */
@@ -1807,6 +1891,12 @@ public final class CatalogDiscovery {
         if (!result.thinkingModes().isEmpty()) {
             sb.append("THINKING MODES (set from what the provider states or the model accepted, in place of the mode inherited from an older model):\n");
             for (String line : result.thinkingModes()) {
+                sb.append("  ").append(line).append('\n');
+            }
+        }
+        if (!result.conversationSystemMessages().isEmpty()) {
+            sb.append("SYSTEM MESSAGES BETWEEN THE TURNS (supports_conversation_system_messages, set from what the model answered when it was sent one):\n");
+            for (String line : result.conversationSystemMessages()) {
                 sb.append("  ").append(line).append('\n');
             }
         }

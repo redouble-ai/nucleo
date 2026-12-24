@@ -26,7 +26,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * reachable ones written with the observed limits; one that cannot list has them pinged
  * blind; an unconfigured one has them left out and the credential named; the previous file's
  * entries and pins survive whatever happened to them; and a listed model no entry names is
- * reported as unknown, never invented.
+ * reported as unknown, never invented. An entry's thinking mode, and whether its model takes
+ * a system message between the turns, are written from what the model answers when asked.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-12)
@@ -75,6 +76,14 @@ class CatalogDiscoveryTest {
 
         @Override
         public List<ThinkingMode> thinkingModes() {return thinkingModes;}
+
+        private boolean sendsConversationSystemMessages;
+
+        /** This provider's client sends a system message between the turns to a model whose entry says it takes one. */
+        void sendsSystemMessagesBetweenTurns() {sendsConversationSystemMessages = true;}
+
+        @Override
+        public boolean sendsConversationSystemMessages() {return sendsConversationSystemMessages;}
 
         private boolean refusesUnsupportedThinking;
 
@@ -1306,6 +1315,112 @@ class CatalogDiscoveryTest {
     }
 
     /** An entry that thinks the way the test names, priced so the catalog loads. */
+    private static final String SYSTEM_MESSAGE_REFUSAL = "400: {\"message\":\"tool_addition/tool_removal is not supported on this model\"}";
+
+    private static String takingSystemMessages(String entry) {
+        return entry.replace("\"grade\"", "\"supports_conversation_system_messages\": true, \"grade\"");
+    }
+
+    /**
+     * Whether a model takes a system message between the turns is measured on the model: an
+     * entry the run adds is sent one after its ping, read as an entry that has the field, and
+     * the field is written from the answer. A model that answers gets it, one that refuses in
+     * the provider's words does not, and each change is reported with the value before and
+     * after.
+     */
+    @Test
+    void aNewEntryIsSentASystemMessageBetweenTheTurns_andItsFieldIsWrittenFromTheAnswer() {
+        JsonModelsBackend seed = pricedCatalog(true, priced("a-takes", "alpha", "wire-takes", 1.0, 5.0, null),
+                priced("a-refuses", "alpha", "wire-refuses", 1.0, 5.0, null), takingSystemMessages(priced("a-stale", "alpha", "wire-stale", 1.0, 5.0, null)),
+                takingSystemMessages(priced("a-right", "alpha", "wire-right", 1.0, 5.0, null)));
+        List<String> asked = new ArrayList<>();
+        Scripted alpha = Scripted.listing("alpha", "wire-takes", "wire-refuses", "wire-stale", "wire-right");
+        alpha.sendsSystemMessagesBetweenTurns();
+        CatalogDiscovery discovery = new CatalogDiscovery(seed, null, Map.of("alpha", alpha), (p, s) -> ok(s, 55000));
+        discovery.systemMessagePing = (p, s) -> {
+            asked.add(s.getId() + " " + s.supportsConversationSystemMessages());
+            if (s.getId().equals("a-stale")) {
+                // the second wording the API refuses in, as Claude Haiku 4.5 answered it
+                return refused(s, "400: {\"message\":\"tool_addition/tool_removal requires a model that supports mid-conversation system content; this model does not\"}");
+            }
+            return s.getId().equals("a-takes") || s.getId().equals("a-right") ? ok(s, 55000) : refused(s, SYSTEM_MESSAGE_REFUSAL);
+        };
+        CatalogDiscovery.Result result = discovery.discover();
+        assertEquals(Set.of("a-takes true", "a-refuses true", "a-stale true", "a-right true"), Set.copyOf(asked),
+                "every entry is asked once, as an entry that has the field, so the client sends the message");
+        assertTrue(written(result, "a-takes").get("supports_conversation_system_messages").booleanValue(), "a model that answered takes the message");
+        assertFalse(written(result, "a-refuses").has("supports_conversation_system_messages"), "a model that refused, on an entry without the field, is left without it");
+        assertFalse(written(result, "a-stale").get("supports_conversation_system_messages").booleanValue(), "an entry that had the field loses it when the model refuses");
+        assertTrue(written(result, "a-right").get("supports_conversation_system_messages").booleanValue());
+        assertEquals(2, result.conversationSystemMessages().size(), "a confirmed value is not news: " + result.conversationSystemMessages());
+        String lines = String.join("\n", result.conversationSystemMessages());
+        assertTrue(lines.lines().anyMatch(line -> line.startsWith("a-stale") && line.contains("true -> false")), lines);
+        assertTrue(lines.lines().anyMatch(line -> line.startsWith("a-takes") && line.contains("false -> true")), lines);
+        assertTrue(result.report().contains("SYSTEM MESSAGES BETWEEN THE TURNS") && result.report().contains("a-takes"), "the report carries the section");
+    }
+
+    /**
+     * An exchange that fails for a reason other than the model refusing the message teaches
+     * nothing: the entry keeps its value and the report says it was not checked, with the
+     * reason. A provider whose client sends no such message has no entry asked, and neither
+     * has a run with no system message ping.
+     */
+    @Test
+    void aSystemMessageExchangeThatFailsForAnotherReasonLeavesTheField_andOnlyAProviderThatSendsTheMessageIsAsked() {
+        JsonModelsBackend seed = pricedCatalog(true, takingSystemMessages(priced("a-new", "alpha", "wire-new", 1.0, 5.0, null)));
+        Scripted alpha = Scripted.listing("alpha", "wire-new");
+        alpha.sendsSystemMessagesBetweenTurns();
+        CatalogDiscovery discovery = new CatalogDiscovery(seed, null, Map.of("alpha", alpha), (p, s) -> ok(s, 55000));
+        discovery.systemMessagePing = (p, s) -> refused(s, "400: max_tokens: 9 is below the minimum");
+        CatalogDiscovery.Result result = discovery.discover();
+        assertTrue(written(result, "a-new").get("supports_conversation_system_messages").booleanValue(), "a failure that is no refusal of the message changes nothing");
+        assertEquals(1, result.conversationSystemMessages().size());
+        assertTrue(result.conversationSystemMessages().get(0).contains("true NOT CHECKED") && result.conversationSystemMessages().get(0).contains("max_tokens: 9 is below the minimum"),
+                result.conversationSystemMessages().get(0));
+        List<String> asked = new ArrayList<>();
+        CatalogDiscovery silent = new CatalogDiscovery(seed, null, Map.of("alpha", Scripted.listing("alpha", "wire-new")), (p, s) -> ok(s, 55000));
+        silent.systemMessagePing = (p, s) -> {
+            asked.add(s.getId());
+            return refused(s, SYSTEM_MESSAGE_REFUSAL);
+        };
+        CatalogDiscovery.Result unasked = silent.discover();
+        assertTrue(asked.isEmpty(), "a provider whose client sends no such message has no entry asked");
+        assertTrue(written(unasked, "a-new").get("supports_conversation_system_messages").booleanValue() && unasked.conversationSystemMessages().isEmpty());
+        CatalogDiscovery untested = new CatalogDiscovery(seed, null, Map.of("alpha", alpha), (p, s) -> ok(s, 55000));
+        assertTrue(untested.discover().conversationSystemMessages().isEmpty(), "a run with no system message ping reports nothing about the field");
+    }
+
+    /**
+     * An open entry the deployment's file already holds is sent the message on every run,
+     * though it is not pinged: a catalog written before the field existed gets it, and a
+     * closed entry is left alone.
+     */
+    @Test
+    void anEntryAlreadyInTheFileIsSentASystemMessageWithoutAPing() {
+        String open = priced("a-kept", "alpha", "wire-kept", 1.0, 5.0, null);
+        String closed = priced("a-closed", "alpha", "wire-closed", 1.0, 5.0, null).replace("\"grade\"", "\"status\": \"DISABLED\", \"grade\"");
+        JsonModelsBackend seed = pricedCatalog(true, open, closed);
+        JsonModelsBackend previous = pricedCatalog(false, open, closed);
+        List<String> pinged = new ArrayList<>();
+        List<String> asked = new ArrayList<>();
+        Scripted alpha = Scripted.listing("alpha", "wire-kept", "wire-closed");
+        alpha.sendsSystemMessagesBetweenTurns();
+        CatalogDiscovery discovery = new CatalogDiscovery(seed, previous, Map.of("alpha", alpha), (p, s) -> {
+            pinged.add(s.getId());
+            return ok(s, 55000);
+        });
+        discovery.systemMessagePing = (p, s) -> {
+            asked.add(s.getId());
+            return ok(s, 55000);
+        };
+        CatalogDiscovery.Result result = discovery.discover();
+        assertTrue(pinged.isEmpty(), "an entry already in the file is not pinged: " + pinged);
+        assertEquals(List.of("a-kept"), asked, "the open entry is sent the message, the closed one is not");
+        assertTrue(written(result, "a-kept").get("supports_conversation_system_messages").booleanValue());
+        assertFalse(written(result, "a-closed").has("supports_conversation_system_messages"), "a closed entry is left as it is");
+        assertEquals(1000, written(result, "a-kept").get("tpm").intValue(), "nothing else of the kept entry is touched");
+    }
+
     private static String thinking(String id, String wire, String mode) {
         return priced(id, "alpha", wire, 1.0, 5.0, null).replace("\"thinking_mode\": \"NONE\"", "\"thinking_mode\": \"" + mode + "\"");
     }
