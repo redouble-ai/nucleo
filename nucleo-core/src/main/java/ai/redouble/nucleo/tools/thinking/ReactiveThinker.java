@@ -10,6 +10,7 @@ import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.conversation.*;
+import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.errors.retry.*;
 import ai.redouble.nucleo.harness.llm.*;
@@ -38,7 +39,9 @@ import java.util.concurrent.*;
  * costs no continuity.
  *
  * <p><b>Note:</b> Reactive thinkers don't use structured input.
- * They process messages added via {@link #addMessage(String)}.
+ * They process messages added via {@link #addMessage(String)}, a person's words, and
+ * {@link #addMessage(ContentBlock)}, one block of any kind that can come from outside the
+ * conversation: a note no person typed, an image, a file.
  *
  * <p><b>The answer.</b> Each exchange ends with an object of the answer class the thinker
  * was constructed with, a {@link ChatAnswer} or a subclass of it. The model selects the
@@ -154,7 +157,7 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
             initializeConversation(conversation, context);
             log.info("Starting turn for conversation {}", getConversationId());
             while (!context.isCancelled()) {
-                String trigger = inbox.pollOrClose();
+                ContentBlock trigger = inbox.pollOrClose();
                 if (trigger == null) {
                     break;
                 }
@@ -222,9 +225,31 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
      */
     public boolean addMessage(String message) {
         if (message != null && !message.trim().isEmpty()) {
-            return inbox.offer(message);
+            return inbox.offer(new TextBlock(message));
         }
         return false;
+    }
+
+    /**
+     * Offers the running turn a message of one block: a note no person typed
+     * ({@link InfoBlock}), an image, a file, text, JSON or an object. It is accepted and
+     * refused as {@link #addMessage(String)} is, and the stored conversation keeps it under
+     * its own type.
+     *
+     * @param message the block to add
+     * @return true if the running turn will process the message
+     * @throws IllegalArgumentException for a block only the conversation itself writes
+     *         ({@link ConversationContext#isMessageBlock}); nothing is offered
+     */
+    public boolean addMessage(ContentBlock message) {
+        if (!ConversationContext.isMessageBlock(message)) {
+            throw new IllegalArgumentException("A " + message.getClass().getSimpleName()
+                                               + " is written by the conversation itself and cannot be a message");
+        }
+        if (message instanceof TextBlock text) {
+            return addMessage(text.text());
+        }
+        return inbox.offer(message);
     }
 
     @Override
@@ -246,12 +271,12 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
     /**
      * Processes a message through LLM iterations with tool support.
      *
-     * @param message      the message to process
+     * @param message      the message to process, the block it came as
      * @param conversation the conversation context
      * @param context      the job context
      * @throws Exception if processing fails
      */
-    protected void processMessage(String message, ConversationContext conversation, JobContext<VoidThinkerOutput> context) throws Exception {
+    protected void processMessage(ContentBlock message, ConversationContext conversation, JobContext<VoidThinkerOutput> context) throws Exception {
         appendUserMessage(conversation, message);
         // the user-message boundary save: the first one of a minted conversation
         // CREATES its durable record, titled and embedded from this very message
@@ -282,9 +307,9 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
                 // iteration boundary, so the model sees them and adjusts course mid-task.
                 // The closing call is exempt - it was instructed to answer NOW, so queued
                 // messages stay in the inbox and open the next exchange instead.
-                List<String> injected = inbox.drainForInjection();
+                List<ContentBlock> injected = inbox.drainForInjection();
                 if (injected != null) {
-                    for (String followUp : injected) {
+                    for (ContentBlock followUp : injected) {
                         appendUserMessage(conversation, followUp);
                     }
                     ai.redouble.nucleo.harness.conversation.ConversationService.getInstance().saveConversation(conversation, this);
@@ -437,13 +462,13 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
     }
 
     /**
-     * Adds one user utterance to the conversation's next turn, verbatim and non-compactable -
-     * the shared shape for exchange triggers and mid-exchange injections alike - and
-     * records that turn as the rollback anchor for an abnormal exchange end.
-     * Package-private for same-package tests of the rollback.
+     * Adds one message, a block from outside the conversation, to the conversation's next
+     * turn, verbatim and non-compactable - the shared shape for exchange triggers and
+     * mid-exchange injections alike - and records that turn as the rollback anchor for an
+     * abnormal exchange end. Package-private for same-package tests of the rollback.
      */
-    void appendUserMessage(ConversationContext conversation, String text) {
-        conversation.addUtterance(text);
+    void appendUserMessage(ConversationContext conversation, ContentBlock message) {
+        conversation.addUtterance(message);
         lastUserUtterance = conversation.getLastOutgoingMessage();
     }
 
@@ -514,11 +539,11 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
      * tests of the handshake.
      */
     static final class Inbox {
-        private final ArrayDeque<String> messages = new ArrayDeque<>();
+        private final ArrayDeque<ContentBlock> messages = new ArrayDeque<>();
         private boolean closed;
 
         /** Accepts the message while the turn is open; false once closed. */
-        synchronized boolean offer(String message) {
+        synchronized boolean offer(ContentBlock message) {
             if (closed) {
                 return false;
             }
@@ -530,8 +555,8 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
          * The next message, or null after committing the close: an empty inbox at an
          * idle boundary IS the end of the turn.
          */
-        synchronized String pollOrClose() {
-            String message = messages.pollFirst();
+        synchronized ContentBlock pollOrClose() {
+            ContentBlock message = messages.pollFirst();
             if (message == null) {
                 closed = true;
             }
@@ -539,11 +564,11 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
         }
 
         /** Drains queued messages mid-exchange without closing, or null when empty. */
-        synchronized List<String> drainForInjection() {
+        synchronized List<ContentBlock> drainForInjection() {
             if (messages.isEmpty()) {
                 return null;
             }
-            List<String> drained = new ArrayList<>(messages);
+            List<ContentBlock> drained = new ArrayList<>(messages);
             messages.clear();
             return drained;
         }

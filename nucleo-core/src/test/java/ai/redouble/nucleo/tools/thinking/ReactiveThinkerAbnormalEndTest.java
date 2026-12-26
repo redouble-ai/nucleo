@@ -42,9 +42,9 @@ public class ReactiveThinkerAbnormalEndTest {
     void rollsBackToTheUtteranceAndAddsTheMarkerToItsTurn() {
         ProbeReactive thinker = new ProbeReactive(root());
         ConversationContext conversation = TestModels.conversation(TestModels.small());
-        thinker.appendUserMessage(conversation, "first question");
+        thinker.appendUserMessage(conversation, new TextBlock("first question"));
         conversation.getMessages().add(reply("first answer"));
-        thinker.appendUserMessage(conversation, "second question");
+        thinker.appendUserMessage(conversation, new TextBlock("second question"));
         conversation.getMessages().add(reply("partial tool_use turn"));
         conversation.getMessages().add(debris("half-written results"));
         Instant before = Instant.now();
@@ -67,7 +67,7 @@ public class ReactiveThinkerAbnormalEndTest {
     void aCancelledEndLeavesANoteWithNothingForAPerson() {
         ProbeReactive thinker = new ProbeReactive(root());
         ConversationContext conversation = TestModels.conversation(TestModels.small());
-        thinker.appendUserMessage(conversation, "the question");
+        thinker.appendUserMessage(conversation, new TextBlock("the question"));
         thinker.saveAbnormalEnd(conversation, "MARKER-TEXT", UserNotificationEvent.Severity.WARNING, null);
         InfoBlock note = (InfoBlock) ((OutgoingMessage<?>) conversation.getMessages().getFirst()).getContentBlocks().get(1);
         assertNull(note.humanText(), "nothing is published to a person for a cancellation, so nothing is stored for one");
@@ -88,10 +88,10 @@ public class ReactiveThinkerAbnormalEndTest {
     void theNextUtteranceJoinsTheTurnOfTheUnansweredOne() {
         ProbeReactive thinker = new ProbeReactive(root());
         ConversationContext conversation = TestModels.conversation(TestModels.small());
-        thinker.appendUserMessage(conversation, "the question");
+        thinker.appendUserMessage(conversation, new TextBlock("the question"));
         conversation.getMessages().add(reply("partial tool_use turn"));
         thinker.saveAbnormalEnd(conversation, "MARKER-TEXT", UserNotificationEvent.Severity.ERROR, "HUMAN-TEXT");
-        thinker.appendUserMessage(conversation, "the next question");
+        thinker.appendUserMessage(conversation, new TextBlock("the next question"));
         List<Message> messages = conversation.getMessages();
         assertEquals(1, messages.size(), "one user turn: what went unanswered, why, and what is asked now");
         OutgoingMessage<?> turn = (OutgoingMessage<?>) messages.getFirst();
@@ -104,10 +104,10 @@ public class ReactiveThinkerAbnormalEndTest {
     void injectedUtteranceAdvancesTheRollbackAnchor() {
         ProbeReactive thinker = new ProbeReactive(root());
         ConversationContext conversation = TestModels.conversation(TestModels.small());
-        thinker.appendUserMessage(conversation, "trigger");
+        thinker.appendUserMessage(conversation, new TextBlock("trigger"));
         // an injection lands at an iteration boundary, after the model's turn: it opens a user turn of its own
         conversation.getMessages().add(reply("iteration one"));
-        thinker.appendUserMessage(conversation, "steering injection");
+        thinker.appendUserMessage(conversation, new TextBlock("steering injection"));
         conversation.getMessages().add(reply("iteration two"));
         thinker.saveAbnormalEnd(conversation, "MARKER-TEXT", UserNotificationEvent.Severity.ERROR, "HUMAN-TEXT");
         List<Message> messages = conversation.getMessages();
@@ -115,6 +115,32 @@ public class ReactiveThinkerAbnormalEndTest {
         assertEquals(List.of("steering injection", "note:MARKER-TEXT"),
                 written((OutgoingMessage<?>) messages.getLast()),
                 "the injected utterance is the anchor - it survives, and the marker joins its turn");
+    }
+
+    @Test
+    void aNoteThatStartsAnExchangeIsTheRollbackAnchorAndStaysANote() {
+        ProbeReactive thinker = new ProbeReactive(root());
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        thinker.appendUserMessage(conversation, new TextBlock("the question"));
+        conversation.getMessages().add(reply("the answer"));
+        InfoBlock note = new InfoBlock("PAGE-NOTE", null, "The page found a broken link", UserNotificationEvent.Severity.WARNING, Instant.now());
+        thinker.appendUserMessage(conversation, note);
+        conversation.getMessages().add(reply("partial tool_use turn"));
+        thinker.saveAbnormalEnd(conversation, "MARKER-TEXT", UserNotificationEvent.Severity.ERROR, "HUMAN-TEXT");
+        List<Message> messages = conversation.getMessages();
+        assertEquals(3, messages.size(), "the conversation rolls back to the note, the message that started the failed exchange");
+        OutgoingMessage<?> anchored = (OutgoingMessage<?>) messages.getLast();
+        assertEquals(List.of("note:PAGE-NOTE", "note:MARKER-TEXT"), written(anchored), "the note stays a note, never a person's text");
+        assertFalse(anchored.isCompactable(), "a turn started by a note stays verbatim through compaction, as a person's words do");
+    }
+
+    @Test
+    void aBlockOnlyTheConversationWritesIsRefusedAsAMessage() {
+        ProbeReactive thinker = new ProbeReactive(root());
+        assertThrows(IllegalArgumentException.class, () -> thinker.addMessage(new ToolResultBlock("call-1", "{}", false, false)));
+        assertThrows(IllegalArgumentException.class, () -> thinker.addMessage(new ThinkingBlock("thought", "signature")));
+        assertTrue(thinker.addMessage(new ImageBlock("aGk=", "image/png", "a picture")), "an open turn accepts a message of any block from outside the conversation");
+        assertFalse(thinker.addMessage(new TextBlock("   ")), "a blank text block is refused as blank words are");
     }
 
     @Test

@@ -273,6 +273,48 @@ public class ConversationContext implements Serializable {
     }
 
     /**
+     * Adds one block that comes from outside the conversation to the turn about to be sent, kept
+     * verbatim through compaction as a person's words are: a note no person typed, an image, a
+     * file, text, JSON or an object ({@link #isMessageBlock}). The block keeps its own type in
+     * the stored conversation, so a note is never taken for the person's words.
+     *
+     * @throws IllegalArgumentException for a block only the conversation itself writes; nothing is added
+     */
+    public void addUtterance(ContentBlock block) {
+        if (!isMessageBlock(block)) {
+            throw new IllegalArgumentException("A " + block.getClass().getSimpleName()
+                                               + " is written by the conversation itself and cannot be a message");
+        }
+        OutgoingMessage<?> turn = pendingTurn();
+        turn.addBlocks(List.of(block));
+        turn.setCompactable(false);
+    }
+
+    /**
+     * Whether the block can come from outside the conversation as a message: text, a note, an
+     * image, a file, JSON or an object. A tool's use or result, thinking, a tool definition, a
+     * skill and a reply format are written by the conversation itself, and a tool result with no
+     * use before it would make a provider refuse the whole history.
+     */
+    public static boolean isMessageBlock(ContentBlock block) {
+        return switch (block) {
+            case TextBlock ignored -> true;
+            case InfoBlock ignored -> true;
+            case ImageBlock ignored -> true;
+            case FileBlock ignored -> true;
+            case JsonBlock ignored -> true;
+            case PojoBlock ignored -> true;
+            case ToolDefinitionBlock ignored -> false;
+            case ToolUseBlock ignored -> false;
+            case ToolResultBlock ignored -> false;
+            case ThinkingBlock ignored -> false;
+            case RedactedThinkingBlock ignored -> false;
+            case SkillBlock ignored -> false;
+            case ReplyFormatBlock ignored -> false;
+        };
+    }
+
+    /**
      * Adds a note to the turn about to be sent: text the runtime or the application writes for
      * the model to read, which no person typed ({@link InfoBlock}). The note is stamped with
      * the time of this call. The model is sent it as a JSON object in its place among the

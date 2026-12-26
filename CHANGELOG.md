@@ -5,6 +5,14 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A chat's exchange can now start with a block of any kind that comes from outside the
+  conversation:** `ReactiveThinker.addMessage(ContentBlock)` takes a note no person typed
+  (`InfoBlock`), an image, a file, text, JSON or an object, beside `addMessage(String)` for a
+  person's words. The block keeps its type in the stored conversation, is kept verbatim through
+  compaction, and is the point an abnormal end rolls back to. A block only the conversation
+  writes, such as a tool result, is refused with `IllegalArgumentException`. Breaking: a
+  subclass that overrides `processMessage` now receives the message as a `ContentBlock`.
+
 - **Fixed: the estimate of a conversation on an OpenAI reasoning model no longer counts an
   encrypted reasoning item as text.** A reasoning item the Responses API returned is sent
   back on every later call, and `OpenAIContextEstimator` ran its encrypted content through

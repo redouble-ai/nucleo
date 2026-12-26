@@ -62,6 +62,9 @@ with one line naming it, so a conversation of many turns carries one definition.
 handler set is the one that parses, and a turn with none is refused before anything is sent.
 `setRequestedOutputTokens` caps this one call's answer. `addUtterance` adds a person's own
 words: a turn carrying them is kept verbatim through compaction, whatever else it carries.
+`addUtterance(ContentBlock)` does the same for a message of one block from outside the
+conversation (a note, an image, a file, text, JSON or an object, as `isMessageBlock` says),
+and refuses a block only the conversation itself writes.
 
 `addInfo(text, humanText, severity)` adds a note: text for the model to read that no person
 typed, such as "the message above got no answer". Use it, and never `addText`, for anything

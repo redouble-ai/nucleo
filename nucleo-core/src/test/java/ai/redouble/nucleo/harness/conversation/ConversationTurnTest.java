@@ -6,10 +6,13 @@
 
 package ai.redouble.nucleo.harness.conversation;
 
+import ai.redouble.nucleo.events.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.models.*;
 import org.junit.jupiter.api.*;
+
+import java.time.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -19,7 +22,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * outgoing user-role one and opens a new one otherwise, so a tool's results and the ask that
  * follows them are one message; the response handler and the output request set through the
  * conversation land on that same turn, the last one set winning; an utterance keeps its turn
- * verbatim through compaction; the model's reply closes the turn, so the next add opens the
+ * verbatim through compaction, and so does a message of one block from outside the conversation,
+ * which keeps its type through the store while a block only the conversation writes is refused
+ * as a message; the model's reply closes the turn, so the next add opens the
  * next one; a cache policy on the conversation renders every outgoing turn with a cache
  * breakpoint; and a turn with no handler is refused at the exchange, before anything is sent.
  *
@@ -67,6 +72,46 @@ class ConversationTurnTest {
         OutgoingMessage<?> turn = conversation.getLastOutgoingMessage();
         assertFalse(turn.isCompactable(), "a turn carrying a person's words is never summarized away");
         assertEquals(1, conversation.getMessages().size(), "the utterance joined the turn already open");
+    }
+
+    @Test
+    void aMessageOfOneBlockKeepsItsTurnVerbatimAndItsTypeThroughTheStore() {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        conversation.addText("Context the application wrote.");
+        InfoBlock note = new InfoBlock("a link in the last answer names nothing on the page", null, "The page found a broken link", UserNotificationEvent.Severity.WARNING, Instant.now());
+        conversation.addUtterance(note);
+        OutgoingMessage<?> turn = conversation.getLastOutgoingMessage();
+        assertFalse(turn.isCompactable(), "a message that starts an exchange is never summarized away, whatever block it is");
+        assertEquals(1, conversation.getMessages().size(), "the message joined the turn already open");
+        assertSame(note, turn.getContentBlocks().getLast(), "the block is added as it is: a note stays a note, never a person's text");
+        ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);
+        assertEquals(turn.getContentBlocks(), ((OutgoingMessage<?>) restored.getMessages().getFirst()).getContentBlocks(),
+                "the stored conversation keeps the note under its own type");
+    }
+
+    @Test
+    void everyBlockFromOutsideTheConversationCanBeAMessage_andNoneTheConversationWrites() {
+        assertTrue(ConversationContext.isMessageBlock(new TextBlock("words")));
+        assertTrue(ConversationContext.isMessageBlock(new InfoBlock("a note", null, null, UserNotificationEvent.Severity.INFO, Instant.now())));
+        assertTrue(ConversationContext.isMessageBlock(new ImageBlock("aGk=", "image/png", "a picture")));
+        assertTrue(ConversationContext.isMessageBlock(new FileBlock("aGk=", "application/pdf", "a.pdf")));
+        assertTrue(ConversationContext.isMessageBlock(new JsonBlock("{}")));
+        assertTrue(ConversationContext.isMessageBlock(new PojoBlock(new Probe())));
+        assertFalse(ConversationContext.isMessageBlock(new ToolUseBlock("call-1", "a_tool", "{}", false)));
+        assertFalse(ConversationContext.isMessageBlock(new ToolResultBlock("call-1", "{}", false, false)));
+        assertFalse(ConversationContext.isMessageBlock(new ThinkingBlock("thought", "signature")));
+        assertFalse(ConversationContext.isMessageBlock(new RedactedThinkingBlock("data")));
+        assertFalse(ConversationContext.isMessageBlock(new ToolDefinitionBlock("a_tool", "does a thing", "{}")));
+        assertFalse(ConversationContext.isMessageBlock(new ReplyFormatBlock("a_format", "a definition")));
+    }
+
+    @Test
+    void aBlockOnlyTheConversationWritesIsRefusedAsAMessage_andNothingIsAdded() {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> conversation.addUtterance(new ToolResultBlock("call-1", "{}", false, false)));
+        assertTrue(refused.getMessage().contains("ToolResultBlock"), "the refusal names the block: " + refused.getMessage());
+        assertTrue(conversation.getMessages().isEmpty(), "a tool result with no use before it would make a provider refuse the whole history");
     }
 
     @Test

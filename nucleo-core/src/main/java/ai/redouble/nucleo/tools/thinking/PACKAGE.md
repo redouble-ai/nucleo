@@ -79,6 +79,20 @@ step, so a person can steer an answer in progress. A message that arrives after 
 closed is refused (`addMessage` returns false), and the caller starts a new turn, which
 resumes the saved conversation.
 
+A message can also be one block: `addMessage(ContentBlock)` takes an `InfoBlock` for a note
+that no person typed, an `ImageBlock`, a `FileBlock`, a `TextBlock`, a `JsonBlock` or a
+`PojoBlock`, and is accepted and refused as `addMessage(String)` is. A note that a page sends
+about the last answer, for instance, starts an exchange of its own, and the stored conversation
+keeps it as a note, never as the person's words. A block that only the conversation itself
+writes (a tool's use or result, thinking, a tool definition, a skill, a reply format) is refused
+with `IllegalArgumentException`. Whatever block starts an exchange is kept verbatim through
+compaction, and an exchange that ends abnormally rolls the conversation back to it.
+
+```java
+chat.addMessage(new InfoBlock("The link to 'the events' in your last answer names no table on the page.",
+        null, "The page found a broken link", UserNotificationEvent.Severity.WARNING, Instant.now()));
+```
+
 A chat's answer is an object, like every other thinker's. The class is `ChatAnswer`, and a
 chat names its answer class to the constructor: `ChatAnswer` itself, or a subclass when the
 application's answer has fields of its own.

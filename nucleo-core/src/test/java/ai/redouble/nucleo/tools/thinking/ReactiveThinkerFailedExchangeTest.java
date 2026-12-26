@@ -123,7 +123,7 @@ public class ReactiveThinkerFailedExchangeTest {
         }
 
         @Override
-        protected void processMessage(String message, ConversationContext conversation, JobContext<VoidThinkerOutput> context) throws Exception {
+        protected void processMessage(ContentBlocks.ContentBlock message, ConversationContext conversation, JobContext<VoidThinkerOutput> context) throws Exception {
             exchanges.incrementAndGet();
             submitInIteration(1, new FaultingCall(this)).get();
         }
@@ -144,7 +144,7 @@ public class ReactiveThinkerFailedExchangeTest {
         }
 
         @Override
-        protected void processMessage(String message, ConversationContext conversation, JobContext<VoidThinkerOutput> context) {
+        protected void processMessage(ContentBlocks.ContentBlock message, ConversationContext conversation, JobContext<VoidThinkerOutput> context) {
             throw new UncorrectableRuntimeLLMException("the exchange is refused for this test");
         }
     }

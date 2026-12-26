@@ -6,8 +6,11 @@
 
 package ai.redouble.nucleo.tools.thinking;
 
+import ai.redouble.nucleo.events.*;
+import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
 import org.junit.jupiter.api.*;
 
+import java.time.*;
 import java.util.*;
 import java.util.concurrent.atomic.*;
 
@@ -18,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * the turn processes it) or refused (and the caller starts a new turn) - never
  * silently lost. The close commits atomically against concurrent offers and is
  * permanent, so there is no window in which two turns both believe they own the
- * conversation's inbox.
+ * conversation's inbox. A message is a block, and the inbox hands each one back as
+ * the block it was offered as.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-08-25)
@@ -26,33 +30,36 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ReactiveThinkerInboxTest {
 
     @Test
-    void offersDrainInOrder() {
+    void offersDrainInOrderEachAsTheBlockItWasOfferedAs() {
         ReactiveThinker.Inbox inbox = new ReactiveThinker.Inbox();
-        assertTrue(inbox.offer("first"));
-        assertTrue(inbox.offer("second"));
-        assertEquals("first", inbox.pollOrClose());
-        assertEquals("second", inbox.pollOrClose());
+        InfoBlock note = new InfoBlock("a note for the model", null, "a note for a person", UserNotificationEvent.Severity.INFO, Instant.now());
+        assertTrue(inbox.offer(text("first")));
+        assertTrue(inbox.offer(note));
+        assertTrue(inbox.offer(text("third")));
+        assertEquals(text("first"), inbox.pollOrClose());
+        assertSame(note, inbox.pollOrClose(), "a note comes out of the inbox as the note it went in as");
+        assertEquals(text("third"), inbox.pollOrClose());
     }
 
     @Test
     void emptyPollCommitsCloseAndOffersAreRefusedForever() {
         ReactiveThinker.Inbox inbox = new ReactiveThinker.Inbox();
         assertNull(inbox.pollOrClose());
-        assertFalse(inbox.offer("late"));
+        assertFalse(inbox.offer(text("late")));
         assertNull(inbox.pollOrClose());
-        assertFalse(inbox.offer("later still"));
+        assertFalse(inbox.offer(text("later still")));
     }
 
     @Test
     void explicitCloseIsIdempotentAndRefusesOffers() {
         ReactiveThinker.Inbox inbox = new ReactiveThinker.Inbox();
-        assertTrue(inbox.offer("queued before close"));
+        assertTrue(inbox.offer(text("queued before close")));
         inbox.close();
         inbox.close();
-        assertFalse(inbox.offer("after close"));
+        assertFalse(inbox.offer(text("after close")));
         // a message accepted before the close is still delivered, then the poll
         // confirms the committed close with null
-        assertEquals("queued before close", inbox.pollOrClose());
+        assertEquals(text("queued before close"), inbox.pollOrClose());
         assertNull(inbox.pollOrClose());
     }
 
@@ -60,14 +67,14 @@ public class ReactiveThinkerInboxTest {
     void drainForInjectionTakesEverythingWithoutClosing() {
         ReactiveThinker.Inbox inbox = new ReactiveThinker.Inbox();
         assertNull(inbox.drainForInjection());
-        assertTrue(inbox.offer("a"));
-        assertTrue(inbox.offer("b"));
-        List<String> drained = inbox.drainForInjection();
-        assertEquals(List.of("a", "b"), drained);
+        assertTrue(inbox.offer(text("a")));
+        assertTrue(inbox.offer(text("b")));
+        List<ContentBlock> drained = inbox.drainForInjection();
+        assertEquals(List.of(text("a"), text("b")), drained);
         assertNull(inbox.drainForInjection());
         // the drain must not close the inbox: the exchange is still running
-        assertTrue(inbox.offer("c"));
-        assertEquals("c", inbox.pollOrClose());
+        assertTrue(inbox.offer(text("c")));
+        assertEquals(text("c"), inbox.pollOrClose());
     }
 
     /**
@@ -83,7 +90,7 @@ public class ReactiveThinkerInboxTest {
             AtomicInteger accepted = new AtomicInteger();
             Thread offerer = new Thread(() -> {
                 for (int i = 0; i < 20; i++) {
-                    if (inbox.offer("m" + i)) {
+                    if (inbox.offer(text("m" + i))) {
                         accepted.incrementAndGet();
                     }
                     else {
@@ -97,8 +104,12 @@ public class ReactiveThinkerInboxTest {
                 polled++;
             }
             offerer.join();
-            assertFalse(inbox.offer("straggler"), "the close must be permanent");
+            assertFalse(inbox.offer(text("straggler")), "the close must be permanent");
             assertEquals(accepted.get(), polled, "every accepted message is polled, every refused one is not");
         }
+    }
+
+    private static TextBlock text(String words) {
+        return new TextBlock(words);
     }
 }
