@@ -15,7 +15,10 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Pins the catalog's translation of the seat vocabulary into numbers: the framework tables
  * for output rungs and thinking depths, the per-entry overrides, their all-or-none
- * validation at load, and the comfort window declaration.
+ * validation at load, the comfort window declaration, and the two declarations a provider's
+ * counting reads, {@code token_density} and {@code strips_earlier_thinking}: read from the
+ * entry, null and false on an entry that states neither, a density of 0 or below refused at
+ * load.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-06)
@@ -97,6 +100,23 @@ class OutputTranslationCatalogTest {
         assertLoadFails("/models-thinking-none.json", "thinking_mode NONE");
         assertLoadFails("/models-output-partial.json", "output_budgets");
         assertLoadFails("/models-comfort-over.json", "comfort_context_tokens");
+    }
+
+    @Test
+    void anEntryStatesItsTokenDensityAndWhetherEarlierThinkingIsStripped_andOneThatStatesNeitherHasNone() {
+        ModelsBackend backend = new JsonModelsBackend("/models-tokenizer.json");
+        ModelSpec stated = backend.spec("stated");
+        assertEquals(1.1, stated.getTokenDensity(), "token_density is read from the entry as it is written");
+        assertTrue(stated.stripsEarlierThinking(), "strips_earlier_thinking is read from the entry");
+        ModelSpec unstated = backend.spec("unstated");
+        assertNull(unstated.getTokenDensity(), "an entry that states no token_density has none: its provider's counter decides");
+        assertFalse(unstated.stripsEarlierThinking(), "an entry that does not declare strips_earlier_thinking keeps the thinking of every turn");
+    }
+
+    @Test
+    void aTokenDensityOfZeroOrBelow_failsAtLoad() {
+        assertLoadFails("/models-density-zero.json", "'token_density' must be above 0");
+        assertLoadFails("/models-density-negative.json", "'token_density' must be above 0");
     }
 
     @Test

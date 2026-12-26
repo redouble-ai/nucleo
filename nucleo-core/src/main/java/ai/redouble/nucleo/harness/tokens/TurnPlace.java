@@ -8,8 +8,9 @@ package ai.redouble.nucleo.harness.tokens;
 
 /**
  * Where a block sits in the rendered conversation, for the billing rules that depend on it.
- * Anthropic bills a thinking block only on the newest assistant turn; the place is what lets
- * a provider's estimator say so.
+ * On a model whose catalog entry declares {@code strips_earlier_thinking} Anthropic bills a
+ * thinking block only on the newest assistant turn; the place is what lets a provider's
+ * estimator say so.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-10-09)

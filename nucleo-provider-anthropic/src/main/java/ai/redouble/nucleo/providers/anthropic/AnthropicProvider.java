@@ -47,15 +47,15 @@ public abstract class AnthropicProvider<E extends AnthropicSDKClient> extends Ab
         return client;
     }
 
-    /** Claude's counting rules, the same on every channel the Anthropic SDK reaches. */
+    /** Claude's counting rules, the same on every channel the Anthropic SDK reaches, at the density of the entry's tokenizer. */
     @Override
     public ContextEstimator contextEstimator(ModelSpec spec) {
-        return AnthropicContextEstimator.INSTANCE;
+        return AnthropicContextEstimator.forSpec(spec);
     }
 
     @Override
     public TokenCounter tokenCounter(ModelSpec spec) {
-        return AnthropicContextEstimator.COUNTER;
+        return AnthropicTokenCounter.forSpec(spec);
     }
 
     /** The channel suffix of this provider's catalog ids: {@code direct}, {@code bedrock}, {@code mantle}. */

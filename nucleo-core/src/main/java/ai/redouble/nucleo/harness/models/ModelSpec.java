@@ -334,6 +334,25 @@ public interface ModelSpec {
     String getTopEffort();
 
     /**
+     * The density of this model's tokenizer over the encoding its provider counts text with,
+     * declared in the catalog ({@code token_density}): the tokens the provider meters for a
+     * text, over the tokens that encoding gives it. A provider changes tokenizers between
+     * generations of a family, so the density is a fact of the model. Null on an entry that
+     * declares none, which is counted at the density of its provider's current tokenizer.
+     * Read by the counters of a family whose tokenizer is not public, Claude's; a provider
+     * that counts with the model's own encoding has no density to state.
+     */
+    Double getTokenDensity();
+
+    /**
+     * Whether the provider drops the thinking of every turn but the newest before it meters a
+     * request, declared in the catalog ({@code strips_earlier_thinking}). Where it does, an
+     * estimate counts thinking on the newest turn alone; where it does not, the thinking of
+     * every turn is input and is counted.
+     */
+    boolean stripsEarlierThinking();
+
+    /**
      * How many prompt-cache breakpoints one request to this endpoint may carry, declared in
      * the catalog ({@code cache_breakpoints}). Zero is an endpoint that takes none: it caches
      * by itself or not at all, and its client marks nothing. A client whose provider writes

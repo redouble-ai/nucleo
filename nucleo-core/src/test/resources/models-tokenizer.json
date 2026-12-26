@@ -1,0 +1,10 @@
+{
+  "provider_defaults": {
+    "anthropic-direct": { "cache_read_multiplier": 0.10, "cache_write_multiplier": 1.25 }
+  },
+  "models": [
+    { "id": "stated", "identity": "stated", "grade": "MEDIUM", "provider_key": "anthropic-direct", "wire_model_id": "stated", "max_context_tokens": 200000, "max_output_tokens": 64000, "supports_vision": false, "thinking_mode": "EXTENDED", "tpm": 5000, "rpm": 100,
+      "token_density": 1.1, "strips_earlier_thinking": true },
+    { "id": "unstated", "identity": "unstated", "grade": "MEDIUM", "provider_key": "anthropic-direct", "wire_model_id": "unstated", "max_context_tokens": 200000, "max_output_tokens": 64000, "supports_vision": false, "thinking_mode": "EXTENDED", "tpm": 5000, "rpm": 100 }
+  ]
+}

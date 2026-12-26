@@ -11,6 +11,23 @@ group `ai.redouble`; a published version is never changed in place.
   compile time and `TypeAliasRegistry` at registration; an artifact whose reference the
   application set is refused when registered; only a well-formed reference is read in text.
   Breaking: an alias with a hyphen no longer starts. Rename it with underscores.
+- **Fixed: the estimate of a conversation on a Claude model from Opus 4.7 on no longer runs
+  about a third under what Anthropic bills.** One density, 1.10 over `cl100k_base`, served
+  every Claude model, and Anthropic introduced a denser tokenizer with Claude Opus 4.7. The
+  density is now the catalog entry's `token_density`, and 1.50 when the entry states none, on
+  the Anthropic providers and for Claude on Bedrock Converse. The thinking of earlier turns,
+  which Anthropic bills as input, is now counted on every assistant turn, except on an entry
+  that declares `strips_earlier_thinking`, where it is counted on the newest turn only. The
+  shipped Claude Haiku 4.5 entries state both. Breaking: `AnthropicContextEstimator.INSTANCE`,
+  `AnthropicContextEstimator.COUNTER` and `BedrockContextEstimator.CLAUDE_COUNTER` are
+  removed; use `AnthropicContextEstimator.forSpec`, `AnthropicTokenCounter.forSpec` and
+  `BedrockClaudeTokenCounter.forSpec`. The no-argument constructors of
+  `AnthropicTokenCounter`, `BedrockClaudeTokenCounter` and `AnthropicContextEstimator` are
+  replaced by ones that take the density, a counter and whether earlier thinking is stripped
+  for the estimator. `ModelSpec` has the two new methods `getTokenDensity()` and
+  `stripsEarlierThinking()`, which an implementation of the interface must provide. A catalog
+  entry of a Claude model before Opus 4.7 should state `"token_density": 1.1`, and one of
+  Claude Haiku 4.5 also `"strips_earlier_thinking": true`.
 - **Fixed: a conversation that was compacted is no longer refused by a Claude model that
   checks its thinking.** Claude Sonnet 5.6, Opus 5.6 and Fable 5.2 answer 400, "bound to a
   different conversation", when a thinking block comes back after content that has changed

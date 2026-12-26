@@ -755,6 +755,10 @@ public class JsonModelsBackend implements ModelsBackend {
         if (comfort != null) {
             requireWithin(comfort, 1, spec.getMaxContextTokens(), "comfort_context_tokens", source);
         }
+        Double density = spec.getTokenDensity();
+        if (density != null && !(density > 0)) {
+            throw new UncorrectableRuntimeLLMException("Model catalog entry 'token_density' must be above 0: " + source);
+        }
     }
 
     private void requireWithin(Integer value, int min, int max, String field, JsonNode source) {

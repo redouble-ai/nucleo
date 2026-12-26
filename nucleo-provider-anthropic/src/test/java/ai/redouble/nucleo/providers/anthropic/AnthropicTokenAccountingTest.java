@@ -20,8 +20,10 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Anthropic's counting as the provider module states it: the usage ledger sums the three
  * additive input counters into the total the model read; the estimator counts a thinking block,
- * redacted or not, on the newest assistant turn and on no earlier one; text counts at
- * {@code cl100k_base} times 1.10 and an image by Anthropic's rule, its pixels over 750 after
+ * redacted or not, on every assistant turn, and on the newest one alone for an entry that
+ * declares {@code strips_earlier_thinking}; text counts at {@code cl100k_base} times the
+ * entry's {@code token_density}, 1.50 when it states none, one counter serving every entry of
+ * a density; an image counts by Anthropic's rule, its pixels over 750 after
  * scaling to 1568 on the long side, capped at 1600, with 1600 or four tokens per KB, whichever
  * is more, when its size cannot be read, and a PDF at 450 per KB; a tool call and a tool result
  * count as their text form; what it counts is the rendering the Anthropic client sends,
@@ -42,6 +44,27 @@ class AnthropicTokenAccountingTest {
         spec.setMaxOutputTokens(8_000);
         spec.setGrade(Grade.SMALL);
         return spec;
+    }
+
+    /** An entry of a model on the earlier tokenizer: it states its density and that Anthropic strips earlier thinking. */
+    private static StandardModelSpec earlierTokenizer() {
+        StandardModelSpec spec = claude();
+        spec.setId("claude-earlier-test-direct");
+        spec.setIdentity("claude-earlier-test");
+        spec.setWireModelId("claude-earlier-test");
+        spec.setTokenDensity(1.1);
+        spec.setStripsEarlierThinking(true);
+        return spec;
+    }
+
+    /** A conversation of two assistant turns, each with the thinking given for it, null for none. */
+    private static ConversationContext twoTurns(ModelSpec spec, IncomingMessage<String> first, IncomingMessage<String> second) {
+        ConversationContext conversation = conversation(spec);
+        conversation.getMessages().add(first);
+        conversation.getMessages().add(user("go on"));
+        conversation.getMessages().add(second);
+        conversation.getMessages().add(user("and then"));
+        return conversation;
     }
 
     private static ConversationContext conversation(ModelSpec spec) {
@@ -89,55 +112,95 @@ class AnthropicTokenAccountingTest {
     }
 
     @Test
-    void aThinkingBlockCountsOnTheNewestAssistantTurnOnly() {
+    void aThinkingBlockCountsOnEveryAssistantTurn() {
         ModelSpec claude = claude();
-        AnthropicContextEstimator estimator = AnthropicContextEstimator.INSTANCE;
+        AnthropicContextEstimator estimator = AnthropicContextEstimator.forSpec(claude);
         String thought = "weighing the options ".repeat(300);
-        ConversationContext earlierThinking = conversation(claude);
-        earlierThinking.getMessages().add(assistant("step one", thought));
-        earlierThinking.getMessages().add(user("go on"));
-        earlierThinking.getMessages().add(assistant("step two", null));
-        earlierThinking.getMessages().add(user("and then"));
-        ConversationContext noThinking = conversation(claude);
-        noThinking.getMessages().add(assistant("step one", null));
-        noThinking.getMessages().add(user("go on"));
-        noThinking.getMessages().add(assistant("step two", null));
-        noThinking.getMessages().add(user("and then"));
-        assertEquals(estimator.estimate(noThinking, claude).inputTokens(), estimator.estimate(earlierThinking, claude).inputTokens(),
-                "Anthropic strips an earlier turn's thinking from billing, so it costs nothing");
-        ConversationContext newestThinking = conversation(claude);
-        newestThinking.getMessages().add(assistant("step one", null));
-        newestThinking.getMessages().add(user("go on"));
-        newestThinking.getMessages().add(assistant("step two", thought));
-        newestThinking.getMessages().add(user("and then"));
-        int difference = estimator.estimate(newestThinking, claude).inputTokens() - estimator.estimate(noThinking, claude).inputTokens();
-        assertTrue(difference > 500, "the newest assistant turn's thinking is replayed and billed: " + difference);
+        int thoughtTokens = AnthropicTokenCounter.forSpec(claude).countTokens(thought);
+        int noThinking = estimator.estimate(twoTurns(claude, assistant("step one", null), assistant("step two", null)), claude).inputTokens();
+        int earlierThinking = estimator.estimate(twoTurns(claude, assistant("step one", thought), assistant("step two", null)), claude).inputTokens();
+        int newestThinking = estimator.estimate(twoTurns(claude, assistant("step one", null), assistant("step two", thought)), claude).inputTokens();
+        int bothThinking = estimator.estimate(twoTurns(claude, assistant("step one", thought), assistant("step two", thought)), claude).inputTokens();
+        assertTrue(thoughtTokens > 500, "the thinking is large enough to show in an estimate: " + thoughtTokens);
+        assertEquals(thoughtTokens, earlierThinking - noThinking,
+                "on an entry that does not declare strips_earlier_thinking Anthropic keeps an earlier turn's thinking and bills it as input, so it adds its tokens to the estimate");
+        assertEquals(thoughtTokens, newestThinking - noThinking, "the newest assistant turn's thinking is replayed and billed");
+        assertEquals(2 * thoughtTokens, bothThinking - noThinking, "thinking on two turns counts on both");
     }
 
     @Test
-    void aRedactedThinkingBlockCountsLikeThinking_onTheNewestAssistantTurnOnly() {
+    void aRedactedThinkingBlockCountsLikeThinking_onEveryAssistantTurn() {
         ModelSpec claude = claude();
-        AnthropicContextEstimator estimator = AnthropicContextEstimator.INSTANCE;
+        AnthropicContextEstimator estimator = AnthropicContextEstimator.forSpec(claude);
         String opaque = "redacted-payload-".repeat(300);
-        ConversationContext noThinking = conversation(claude);
-        noThinking.getMessages().add(assistant("step one", null));
-        noThinking.getMessages().add(user("go on"));
-        noThinking.getMessages().add(assistant("step two", null));
-        noThinking.getMessages().add(user("and then"));
-        ConversationContext earlierRedacted = conversation(claude);
-        earlierRedacted.getMessages().add(redacted("step one", opaque));
-        earlierRedacted.getMessages().add(user("go on"));
-        earlierRedacted.getMessages().add(assistant("step two", null));
-        earlierRedacted.getMessages().add(user("and then"));
-        assertEquals(estimator.estimate(noThinking, claude).inputTokens(), estimator.estimate(earlierRedacted, claude).inputTokens(),
-                "an earlier turn's redacted thinking is stripped from billing");
-        ConversationContext newestRedacted = conversation(claude);
-        newestRedacted.getMessages().add(assistant("step one", null));
-        newestRedacted.getMessages().add(user("go on"));
-        newestRedacted.getMessages().add(redacted("step two", opaque));
-        newestRedacted.getMessages().add(user("and then"));
-        assertTrue(estimator.estimate(newestRedacted, claude).inputTokens() - estimator.estimate(noThinking, claude).inputTokens() > 500,
-                "the newest turn's redacted thinking is replayed and billed");
+        int opaqueTokens = AnthropicTokenCounter.forSpec(claude).countTokens(opaque);
+        int noThinking = estimator.estimate(twoTurns(claude, assistant("step one", null), assistant("step two", null)), claude).inputTokens();
+        int earlierRedacted = estimator.estimate(twoTurns(claude, redacted("step one", opaque), assistant("step two", null)), claude).inputTokens();
+        int newestRedacted = estimator.estimate(twoTurns(claude, assistant("step one", null), redacted("step two", opaque)), claude).inputTokens();
+        assertTrue(opaqueTokens > 500, "the redacted payload is large enough to show in an estimate: " + opaqueTokens);
+        assertEquals(opaqueTokens, earlierRedacted - noThinking,
+                "on an entry that does not declare strips_earlier_thinking an earlier turn's redacted thinking is billed as input and adds its tokens to the estimate");
+        assertEquals(opaqueTokens, newestRedacted - noThinking, "the newest turn's redacted thinking is replayed and billed");
+    }
+
+    @Test
+    void onAnEntryThatDeclaresStripsEarlierThinking_aThinkingBlockCountsOnTheNewestAssistantTurnOnly() {
+        ModelSpec stripping = earlierTokenizer();
+        AnthropicContextEstimator estimator = AnthropicContextEstimator.forSpec(stripping);
+        String thought = "weighing the options ".repeat(300);
+        int thoughtTokens = AnthropicTokenCounter.forSpec(stripping).countTokens(thought);
+        int noThinking = estimator.estimate(twoTurns(stripping, assistant("step one", null), assistant("step two", null)), stripping).inputTokens();
+        int earlierThinking = estimator.estimate(twoTurns(stripping, assistant("step one", thought), assistant("step two", null)), stripping).inputTokens();
+        int newestThinking = estimator.estimate(twoTurns(stripping, assistant("step one", null), assistant("step two", thought)), stripping).inputTokens();
+        int bothThinking = estimator.estimate(twoTurns(stripping, assistant("step one", thought), assistant("step two", thought)), stripping).inputTokens();
+        assertEquals(noThinking, earlierThinking,
+                "on an entry that declares strips_earlier_thinking Anthropic drops an earlier turn's thinking before it meters the request, so it adds nothing to the estimate");
+        assertEquals(thoughtTokens, newestThinking - noThinking, "the newest assistant turn's thinking is replayed and billed there too");
+        assertEquals(thoughtTokens, bothThinking - noThinking, "of thinking on two turns only the newest turn's counts");
+    }
+
+    @Test
+    void onAnEntryThatDeclaresStripsEarlierThinking_aRedactedThinkingBlockCountsOnTheNewestAssistantTurnOnly() {
+        ModelSpec stripping = earlierTokenizer();
+        AnthropicContextEstimator estimator = AnthropicContextEstimator.forSpec(stripping);
+        String opaque = "redacted-payload-".repeat(300);
+        int opaqueTokens = AnthropicTokenCounter.forSpec(stripping).countTokens(opaque);
+        int noThinking = estimator.estimate(twoTurns(stripping, assistant("step one", null), assistant("step two", null)), stripping).inputTokens();
+        int earlierRedacted = estimator.estimate(twoTurns(stripping, redacted("step one", opaque), assistant("step two", null)), stripping).inputTokens();
+        int newestRedacted = estimator.estimate(twoTurns(stripping, assistant("step one", null), redacted("step two", opaque)), stripping).inputTokens();
+        assertEquals(noThinking, earlierRedacted,
+                "on an entry that declares strips_earlier_thinking an earlier turn's redacted thinking is dropped before metering and adds nothing to the estimate");
+        assertEquals(opaqueTokens, newestRedacted - noThinking, "the newest turn's redacted thinking is replayed and billed");
+    }
+
+    @Test
+    void theDensityIsTheEntrys_andOneCounterServesEveryEntryOfADensity() {
+        String text = "The quick brown fox jumps over the lazy dog. ".repeat(20);
+        int neutral = TiktokenCounter.DEFAULT.countTokens(text);
+        ModelSpec unstated = claude();
+        StandardModelSpec stated = earlierTokenizer();
+        assertEquals(1.50, AnthropicTokenCounter.CLAUDE_DENSITY, "the density of the tokenizer Anthropic introduced with Claude Opus 4.7");
+        assertEquals((int)(neutral * 1.50), AnthropicTokenCounter.forSpec(unstated).countTokens(text),
+                "an entry that states no token_density is counted at cl100k_base times 1.50");
+        assertEquals((int)(neutral * 1.10), AnthropicTokenCounter.forSpec(stated).countTokens(text),
+                "an entry that states a token_density of 1.1 is counted at cl100k_base times 1.10");
+        assertEquals((int)(neutral * 1.10), new AnthropicTokenCounter(1.1).countTokens(text), "a counter built for a density counts at it");
+        StandardModelSpec sameDensity = claude();
+        sameDensity.setId("claude-other-test-direct");
+        sameDensity.setTokenDensity(1.1);
+        assertSame(AnthropicTokenCounter.forSpec(stated), AnthropicTokenCounter.forSpec(sameDensity), "two entries of the same density get the same counter");
+        assertSame(AnthropicTokenCounter.forSpec(unstated), AnthropicTokenCounter.forSpec(claude()), "two entries that state none get the same counter");
+        assertNotSame(AnthropicTokenCounter.forSpec(unstated), AnthropicTokenCounter.forSpec(stated), "entries of different densities get different counters");
+        StandardModelSpec statesTheDefault = claude();
+        statesTheDefault.setTokenDensity(AnthropicTokenCounter.CLAUDE_DENSITY);
+        assertSame(AnthropicTokenCounter.forSpec(unstated), AnthropicTokenCounter.forSpec(statesTheDefault), "an entry that states 1.5 shares the counter of one that states none");
+        assertSame(AnthropicContextEstimator.forSpec(stated), AnthropicContextEstimator.forSpec(earlierTokenizer()),
+                "one estimator serves every entry that shares a density and a way with earlier thinking");
+        assertSame(AnthropicTokenCounter.forSpec(stated), AnthropicContextEstimator.forSpec(stated).counter(), "the estimator counts with the counter of the entry's density");
+        assertNotSame(AnthropicContextEstimator.forSpec(sameDensity), AnthropicContextEstimator.forSpec(stated),
+                "entries of one density that differ in strips_earlier_thinking get different estimators");
+        assertSame(AnthropicContextEstimator.forSpec(sameDensity).counter(), AnthropicContextEstimator.forSpec(stated).counter(), "which count with the same counter");
+        assertNotSame(AnthropicContextEstimator.forSpec(unstated), AnthropicContextEstimator.forSpec(sameDensity), "entries of different densities get different estimators");
     }
 
     private static String png(int width, int height) {
@@ -157,24 +220,30 @@ class AnthropicTokenAccountingTest {
     @Test
     void theDensityAndTheImageFloorAreAsStated_andTheSpecReachesThemByKey() {
         String text = "The quick brown fox jumps over the lazy dog. ".repeat(20);
-        assertEquals((int)(TiktokenCounter.DEFAULT.countTokens(text) * 1.10), AnthropicContextEstimator.COUNTER.countTokens(text),
-                "cl100k_base at 1.10");
-        String noHeader = Base64.getEncoder().encodeToString(new byte[2 * 1024]);
-        assertEquals(1600, AnthropicContextEstimator.COUNTER.countImageTokens(new ImageBlock(noHeader, "image/png", null)),
-                "an image whose size cannot be read is estimated at Anthropic's ceiling as a floor");
-        assertEquals(2000, AnthropicContextEstimator.COUNTER.countImageTokens(new ImageBlock(Base64.getEncoder().encodeToString(new byte[500 * 1024]), "image/png", null)),
-                "or at four tokens per KB of its bytes when that is more, erring high");
-        assertEquals(4500, AnthropicContextEstimator.COUNTER.countFileTokens(new FileBlock(Base64.getEncoder().encodeToString(new byte[10 * 1024]), "application/pdf", "brief.pdf")),
-                "a PDF costs 450 tokens per KB");
-        assertEquals(14, AnthropicContextEstimator.COUNTER.countImageTokens(new ImageBlock(png(100, 100), "image/png", null)), "pixels over 750, rounded up");
-        assertEquals(1334, AnthropicContextEstimator.COUNTER.countImageTokens(new ImageBlock(png(1000, 1000), "image/png", null)));
-        assertEquals(1600, AnthropicContextEstimator.COUNTER.countImageTokens(new ImageBlock(png(2000, 2000), "image/png", null)),
-                "scaled to 1568 on the long side and capped at 1600, as Anthropic scales");
-        assertEquals(820, AnthropicContextEstimator.COUNTER.countImageTokens(new ImageBlock(png(4000, 1000), "image/png", null)),
-                "a wide image is scaled to 1568 x 392 first, then priced by its pixels");
         ModelSpec claude = claude();
-        assertSame(AnthropicContextEstimator.INSTANCE, claude.contextEstimator(), "the spec finds the anthropic-direct provider by key");
-        assertSame(AnthropicContextEstimator.COUNTER, claude.tokenCounter());
+        AnthropicTokenCounter counter = AnthropicTokenCounter.forSpec(claude);
+        assertEquals((int)(TiktokenCounter.DEFAULT.countTokens(text) * 1.50), counter.countTokens(text),
+                "cl100k_base at 1.50 for an entry that states no token_density");
+        String noHeader = Base64.getEncoder().encodeToString(new byte[2 * 1024]);
+        assertEquals(1600, counter.countImageTokens(new ImageBlock(noHeader, "image/png", null)),
+                "an image whose size cannot be read is estimated at Anthropic's ceiling as a floor");
+        assertEquals(2000, counter.countImageTokens(new ImageBlock(Base64.getEncoder().encodeToString(new byte[500 * 1024]), "image/png", null)),
+                "or at four tokens per KB of its bytes when that is more, erring high");
+        assertEquals(4500, counter.countFileTokens(new FileBlock(Base64.getEncoder().encodeToString(new byte[10 * 1024]), "application/pdf", "brief.pdf")),
+                "a PDF costs 450 tokens per KB");
+        assertEquals(14, counter.countImageTokens(new ImageBlock(png(100, 100), "image/png", null)), "pixels over 750, rounded up");
+        assertEquals(1334, counter.countImageTokens(new ImageBlock(png(1000, 1000), "image/png", null)));
+        assertEquals(1600, counter.countImageTokens(new ImageBlock(png(2000, 2000), "image/png", null)),
+                "scaled to 1568 on the long side and capped at 1600, as Anthropic scales");
+        assertEquals(820, counter.countImageTokens(new ImageBlock(png(4000, 1000), "image/png", null)),
+                "a wide image is scaled to 1568 x 392 first, then priced by its pixels");
+        assertEquals(1600, AnthropicTokenCounter.forSpec(earlierTokenizer()).countImageTokens(new ImageBlock(png(2000, 2000), "image/png", null)),
+                "the image rule is the same at every density");
+        assertSame(AnthropicContextEstimator.forSpec(claude), claude.contextEstimator(), "the spec finds the anthropic-direct provider by key");
+        assertSame(counter, claude.tokenCounter());
+        ModelSpec earlier = earlierTokenizer();
+        assertSame(AnthropicContextEstimator.forSpec(earlier), earlier.contextEstimator(), "and reaches the estimator of its own density and way with earlier thinking");
+        assertSame(AnthropicTokenCounter.forSpec(earlier), earlier.tokenCounter(), "and the counter of its own density");
     }
 
     @Test
@@ -200,7 +269,7 @@ class AnthropicTokenAccountingTest {
         result.setRole("user");
         result.addToolResult("t1", "{\"hits\":3}", false);
         conversation.getMessages().add(result);
-        AnthropicTokenCounter counter = AnthropicContextEstimator.COUNTER;
+        AnthropicTokenCounter counter = AnthropicTokenCounter.forSpec(claude);
         PreparedConversation rendered = conversation.render(new AnthropicContentFormatter(), ThinkingMode.thinkingActive(claude, conversation.declaredDepth()));
         int textForms = 0;
         int toolBlocks = 0;
@@ -213,7 +282,7 @@ class AnthropicTokenAccountingTest {
             }
         }
         assertEquals(2, toolBlocks, "the rendered turns carry the call and its result as native blocks");
-        assertEquals(textForms, AnthropicContextEstimator.INSTANCE.estimate(conversation, claude).inputByPart().get(ContextPart.MESSAGES),
+        assertEquals(textForms, AnthropicContextEstimator.forSpec(claude).estimate(conversation, claude).inputByPart().get(ContextPart.MESSAGES),
                 "the call, name and input, and the result, id and payload, count as the text a model reads for them");
         assertTrue(counter.countTokens(ModelText.render(new ToolUseBlock("t1", "search", "{\"q\":\"ports\"}"))) > counter.countTokens("search"),
                 "the text form carries the JSON, so a call costs more than its name");
@@ -222,10 +291,13 @@ class AnthropicTokenAccountingTest {
     @Test
     void theProviderSuppliesItsCounterAndEstimator() {
         AnthropicProvider<?> provider = new AnthropicDirectProvider();
-        assertSame(AnthropicContextEstimator.INSTANCE, provider.contextEstimator(claude()));
-        assertSame(AnthropicContextEstimator.COUNTER, provider.tokenCounter(claude()));
-        assertTrue(AnthropicContextEstimator.COUNTER.countTokens("The quick brown fox jumps over the lazy dog. ".repeat(20))
+        assertSame(AnthropicContextEstimator.forSpec(claude()), provider.contextEstimator(claude()), "the provider hands out the estimator of the entry");
+        assertSame(AnthropicTokenCounter.forSpec(claude()), provider.tokenCounter(claude()), "and the counter of the entry's density");
+        assertSame(AnthropicContextEstimator.forSpec(earlierTokenizer()), provider.contextEstimator(earlierTokenizer()), "an entry that states its density and strips earlier thinking gets its own estimator");
+        assertSame(AnthropicTokenCounter.forSpec(earlierTokenizer()), provider.tokenCounter(earlierTokenizer()), "and its own counter");
+        assertNotSame(provider.tokenCounter(claude()), provider.tokenCounter(earlierTokenizer()), "which is another counter than the one of an entry that states none");
+        assertTrue(provider.tokenCounter(earlierTokenizer()).countTokens("The quick brown fox jumps over the lazy dog. ".repeat(20))
                         > TiktokenCounter.DEFAULT.countTokens("The quick brown fox jumps over the lazy dog. ".repeat(20)),
-                "Claude's density is above the neutral encoding's");
+                "Claude's density is above the neutral encoding's on either tokenizer");
     }
 }

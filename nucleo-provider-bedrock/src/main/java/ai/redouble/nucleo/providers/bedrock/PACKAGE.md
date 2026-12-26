@@ -56,7 +56,9 @@ own choices included, to ones that run at zero data retention.
 ## How it counts tokens
 
 Converse serves every vendor, so the count follows the family the entry's wire id names:
-Claude at `cl100k_base` times 1.10 with Anthropic's image rule (pixels over 750 after scaling
+Claude at `cl100k_base` times the entry's `token_density`, 1.50 when the entry states none
+(the tokenizer of Claude Opus 4.7 and every later model; an entry of an earlier model states
+`1.1`), with Anthropic's image rule (pixels over 750 after scaling
 to 1568 on the long side, at most 1600, and 1600 or four tokens per KB of its bytes, whichever
 is more, for an image whose size cannot be read), Cohere at 1.20, anything else at the neutral
 encoding. Tool calls, tool results and definitions reach Converse as text and are counted as

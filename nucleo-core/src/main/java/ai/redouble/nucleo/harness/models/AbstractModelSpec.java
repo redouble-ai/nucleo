@@ -47,6 +47,8 @@ public abstract class AbstractModelSpec implements ModelSpec {
     private boolean requiresLax;
     private boolean toolsSuspendReasoning;
     private String topEffort;
+    private Double tokenDensity;
+    private boolean stripsEarlierThinking;
     private int cacheBreakpoints;
     private int tpm;
     private int rpm;
@@ -228,6 +230,16 @@ public abstract class AbstractModelSpec implements ModelSpec {
     public String getTopEffort() {return topEffort;}
 
     public void setTopEffort(String topEffort) {this.topEffort = topEffort;}
+
+    @Override
+    public Double getTokenDensity() {return tokenDensity;}
+
+    public void setTokenDensity(Double tokenDensity) {this.tokenDensity = tokenDensity;}
+
+    @Override
+    public boolean stripsEarlierThinking() {return stripsEarlierThinking;}
+
+    public void setStripsEarlierThinking(boolean stripsEarlierThinking) {this.stripsEarlierThinking = stripsEarlierThinking;}
 
     @Override
     public int getCacheBreakpoints() {return cacheBreakpoints;}

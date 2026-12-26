@@ -85,7 +85,7 @@ sends and counts:
 | Tool call, tool result | text form, counted | native, counted as their text form | native, counted as their text form |
 | Image | the counter's image rule, floor 85; Claude on Converse by Anthropic's rule | pixels over 750 after scaling, at most 1600 | 85 plus 170 per 512-pixel tile after scaling |
 | File | the counter's file rule | same | same |
-| Thinking | not sent, not counted | replayed on every assistant turn, counted on the newest only | not sent, not counted |
+| Thinking | not sent, not counted | replayed and counted on every assistant turn; counted on the newest only for an entry that declares `strips_earlier_thinking` | not sent, not counted |
 | Redacted thinking | not sent, not counted | as thinking | replayed as a reasoning item, counted as its JSON |
 | Skill | rendered body, counted | same | same |
 
@@ -94,11 +94,15 @@ The text form of a tool definition, call or result is what the generic encoders 
 the block natively counts the same text, a few tokens of bracketing apart from the native
 framing.
 
-Densities: Anthropic counts text with `cl100k_base` at 1.10, since Claude's tokenizer is not
-public and that is what Anthropic's usage reports show; OpenAI's own endpoints count on
+Densities: Anthropic counts text with `cl100k_base` at the density of the model's tokenizer,
+since Claude's tokenizer is not public and Anthropic changed it between generations: the
+catalog entry's `token_density`, and 1.50 for an entry that states none, the density
+Anthropic's billed input shows for the tokenizer of Claude Opus 4.7 and every later model. An
+entry of an earlier model states 1.1. OpenAI's own endpoints count on
 `o200k_base` at 1.0, exactly; an OpenAI-compatible endpoint and every other provider count on
-`cl100k_base` at 1.0; Bedrock Converse follows the family the wire id names, Claude at 1.10,
-Cohere at 1.20, anything else neutral. `TiktokenCounter` is the counter class behind all of
+`cl100k_base` at 1.0; Bedrock Converse follows the family the wire id names, Claude at the
+entry's `token_density` or 1.50 as on Anthropic, Cohere at 1.20, anything else neutral. One
+counter serves every entry of a density. `TiktokenCounter` is the counter class behind all of
 them; `CharBasedTokenCounter` is the fallback with no encoding at all, a quarter of a token
 per character with an image floor of 1000.
 

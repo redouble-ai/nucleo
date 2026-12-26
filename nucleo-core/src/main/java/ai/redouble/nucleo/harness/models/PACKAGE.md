@@ -97,6 +97,17 @@ limits, and the same identity. An entry from the Anthropic library's shipped cat
   `max`. A call at `Depth.ULTRA_THOROUGH` sends it. An entry without it sends `high` at that
   depth, the same word as `Depth.THOROUGH`. State only a word the provider documents for that
   model on that endpoint: a word it refuses comes back as the provider's error.
+- `token_density` is the density of the model's tokenizer: the tokens the provider meters for
+  a text, over the tokens the encoding it is counted with gives it. Claude's tokenizer is not
+  public and Anthropic changed it between generations, so a Claude entry may state its own. An
+  entry without it is counted at the density of the provider's current tokenizer, 1.50 for
+  Claude, the tokenizer of Claude Opus 4.7 and every later model. State `1.1` on an entry of
+  a Claude model before Opus 4.7. A density of 0 or below is refused at load, and no other
+  family's counter reads the field.
+- `strips_earlier_thinking` says the provider drops the thinking of every turn but the newest
+  before it meters a request, so an estimate counts thinking on the newest turn alone. An
+  entry without it has the thinking of every turn counted, which is what Anthropic bills on
+  its current models. State `true` on an entry of Claude Haiku 4.5.
 
 **Where the file comes from.** Every provider library ships a small catalog of its own: the
 current model of each family, with its public facts, list prices and the provider's
