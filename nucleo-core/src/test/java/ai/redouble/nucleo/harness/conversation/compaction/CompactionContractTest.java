@@ -367,18 +367,43 @@ public class CompactionContractTest {
     }
 
     @Test
-    void theMessagesACompactionWritesStateNothingAboutTheCache() {
-        for (CompactionLevel level : List.of(CompactionLevel.MODERATE, CompactionLevel.AGGRESSIVE)) {
+    void theLastMessageACompactionWritesAheadOfTheAnsweredExchangePrefersToEndAStoredPrefix() {
+        for (CompactionLevel level : List.of(CompactionLevel.LIGHT, CompactionLevel.MODERATE, CompactionLevel.AGGRESSIVE)) {
             ConversationContext context = conversation();
             List<Message> before = List.copyOf(context.getMessages());
+            Set<Message> given = Collections.newSetFromMap(new IdentityHashMap<>());
+            given.addAll(before);
             new CannedCompactor().compact(context, level);
-            List<Message> written = context.getMessages().stream().filter(message -> !before.contains(message)).toList();
-            assertFalse(written.isEmpty(), level + " wrote summaries");
+            List<Message> after = context.getMessages();
+            List<Message> written = after.stream().filter(message -> !given.contains(message)).toList();
+            assertFalse(written.isEmpty(), level + " wrote messages");
+            // AGGRESSIVE replaces the answered exchange by one message, the last: it is the end of the conversation, which the provider's client marks itself
+            List<Message> settled = level == CompactionLevel.AGGRESSIVE ? written.subList(0, written.size() - 1) : written;
+            Message last = settled.getLast();
+            assertEquals(Cacheability.PREFERRED, last.getCacheability(),
+                    level + ": everything up to the last message the compaction wrote is settled, so a stored prefix ending there is read again whatever becomes of the later turns");
             for (Message message : written) {
-                assertNull(message.getCacheability(),
-                        "a summary takes its conversation's default like any message; where a stored"
-                                + " prefix ends is the provider client's decision (" + level + ")");
+                if (message != last) {
+                    assertNull(message.getCacheability(), level + ": every other message it wrote takes its conversation's default");
+                }
             }
+            for (Message message : after) {
+                if (given.contains(message)) {
+                    assertNull(message.getCacheability(), level + ": a message the compaction was given keeps what it states, here nothing");
+                }
+            }
+        }
+    }
+
+    @Test
+    void aCompactionThatChangesNothingMarksNothing() {
+        ConversationContext context = TestModels.conversation(TestModels.small());
+        context.getMessages().add(user("USER-QUESTION", false));
+        context.getMessages().add(assistant("answer", false));
+        context.getMessages().add(user("FOLLOW-UP", false));
+        new CannedCompactor().compact(context, CompactionLevel.LIGHT);
+        for (Message message : context.getMessages()) {
+            assertNull(message.getCacheability(), "no tool result to summarize, so nothing was written and nothing is marked");
         }
     }
 

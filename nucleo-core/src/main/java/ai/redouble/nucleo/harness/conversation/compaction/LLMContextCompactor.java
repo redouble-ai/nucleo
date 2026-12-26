@@ -213,6 +213,9 @@ public class LLMContextCompactor implements ContextCompactor {
         }
         requirePaired(compacted);
         boolean changed = changedAnything(messages, compacted);
+        if (changed) {
+            preferPrefixEndingOnTheLastWritten(messages, compacted, exchanges.getLast());
+        }
         messages.clear();
         messages.addAll(compacted);
         // read before the thinking is dropped: a turn that stays has no summary to carry its reasoning on
@@ -293,6 +296,33 @@ public class LLMContextCompactor implements ContextCompactor {
      */
     SummaryPrompt buildReasoningPrompt(List<String> material) {
         return new SummaryPrompt(REASONING_SUMMARY_REQUEST + "=".repeat(50) + "\n", material, "=".repeat(50) + "\nProvide the summary:");
+    }
+
+    /**
+     * States {@link Cacheability#PREFERRED} on the last message this compaction wrote ahead of
+     * the exchange being answered: everything up to it is what the compaction settled, so a
+     * stored prefix that ends there is read again by every later request, whatever becomes of
+     * the turns after it. Only a message the compaction wrote is marked; one it was given
+     * keeps what it states. The answered exchange is found by its first message, or is the
+     * last message where the level replaced it by one.
+     */
+    private static void preferPrefixEndingOnTheLastWritten(List<Message> before, List<Message> compacted, Exchange answered) {
+        Message first = answered.all().getFirst();
+        int at = compacted.size() - 1;
+        for (int i = 0; i < compacted.size(); i++) {
+            if (compacted.get(i) == first) {
+                at = i;
+                break;
+            }
+        }
+        Set<Message> given = Collections.newSetFromMap(new IdentityHashMap<>());
+        given.addAll(before);
+        for (int i = at - 1; i >= 0; i--) {
+            if (!given.contains(compacted.get(i))) {
+                compacted.get(i).setCacheability(Cacheability.PREFERRED);
+                return;
+            }
+        }
     }
 
     /** Whether a level changed anything: it returns the very message it was given wherever it left one as it was. */

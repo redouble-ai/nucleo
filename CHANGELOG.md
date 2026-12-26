@@ -5,6 +5,13 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A compaction now asks for a stored prefix that ends on what it wrote.** The last
+  message a compaction writes ahead of the exchange being answered states
+  `Cacheability.PREFERRED`, so on a provider that takes cache breakpoints the compacted
+  part of the conversation is read from the cache by later requests even when the turns
+  after it change. Before, a summary stated nothing and the only moving breakpoint was the
+  one at the end of the conversation.
+
 - **Fixed: the discovery no longer adds a shipped model a second time when the deployment's
   file names it under an id of its own.** A shipped entry was matched to the file by id alone,
   so a file whose entry for the same wire id on the same provider key had another id gained

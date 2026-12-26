@@ -156,6 +156,14 @@ recorded and costed like any other call. Which model writes it depends on the su
   provider refuses as too long although the estimate admitted it is sent again with less.
   A model that cannot hold the instruction and one character of the material fails the
   summary with an `UncorrectableRuntimeLLMException` that names it and both sizes.
+- **The compacted part of the conversation stays in the provider's cache.** A compaction
+  that changed the conversation states `Cacheability.PREFERRED` on the last message it
+  wrote ahead of the exchange being answered: the last summarized tool results at `LIGHT`,
+  the last summary at `MODERATE`, the one summary at `AGGRESSIVE` and `MAXIMUM`. A
+  provider's client that marks where a stored prefix ends
+  ([Conversation](../PACKAGE.md)) spends a mark there, so later requests read everything
+  up to the summary from the cache even when the turns after it change. No message the
+  compaction was given is marked, and a compaction that changed nothing marks nothing.
 
 ## How it works inside
 
