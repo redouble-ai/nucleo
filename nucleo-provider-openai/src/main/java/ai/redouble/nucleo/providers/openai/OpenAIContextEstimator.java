@@ -20,8 +20,9 @@ import com.knuddels.jtokkit.api.*;
  * scaling ({@link OpenAITokenCounter}).
  *
  * <p>A thinking block is never sent, so it costs nothing. A reasoning item the Responses API
- * returned ({@link RedactedThinkingBlock}) is replayed on later turns and counted as the JSON it
- * carries, which errs on the side of reserving too much.
+ * returned ({@link RedactedThinkingBlock}) is replayed on later turns. Its content is encrypted,
+ * so no encoding says what it costs: it is counted by its length, at the characters OpenAI
+ * bills as one token ({@link #REASONING_ITEM_CHARS_PER_TOKEN}).
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-10-09)
@@ -34,6 +35,17 @@ public class OpenAIContextEstimator extends AbstractContextEstimator {
     /** For an OpenAI-compatible endpoint serving models of unknown tokenization. */
     public static final OpenAIContextEstimator COMPATIBLE = new OpenAIContextEstimator(TiktokenCounter.DEFAULT);
 
+    /**
+     * The characters of a replayed reasoning item, as the JSON it is sent in, that OpenAI bills
+     * as one input token. The item's content is base64 of ciphertext, which an encoding counts
+     * at about one token per 1.3 characters, while OpenAI bills the reasoning it stands for.
+     * Measured against billed input on recorded requests of two reasoning models, 147 and 183
+     * requests that carry such items, with the rest of each request counted exactly: 28.48 and
+     * 28.67 characters per billed token. The lower of the two is not taken: an estimate leans
+     * under what is billed, and the higher divisor gives the lower count.
+     */
+    public static final double REASONING_ITEM_CHARS_PER_TOKEN = 28.67;
+
     public OpenAIContextEstimator(TokenCounter counter) {
         super(new OpenAIContentFormatter(), counter);
     }
@@ -41,7 +53,7 @@ public class OpenAIContextEstimator extends AbstractContextEstimator {
     @Override
     protected int countBlock(ContentBlock block, TurnPlace place) {
         return switch (block) {
-            case RedactedThinkingBlock rt -> counter().countTokens(rt.data());
+            case RedactedThinkingBlock rt -> (int) (rt.data().length() / REASONING_ITEM_CHARS_PER_TOKEN);
             default -> super.countBlock(block, place);
         };
     }

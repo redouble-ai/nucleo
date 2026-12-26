@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * OpenAI's counting as the provider module states it: the usage ledger takes the prompt count
  * as the total and the cached count as its subset, with cache writes at zero; the estimator
- * counts a replayed reasoning item and nothing for a thinking block; OpenAI's own endpoints
+ * counts a replayed reasoning item by its length and nothing for a thinking block; OpenAI's own endpoints
  * count on {@code o200k_base} while a compatible endpoint, on either dialect, counts on the
  * neutral encoding; an image costs OpenAI's tile price; a tool call and a tool result count as
  * their text form; and what is counted is the rendering the OpenAI client sends.
@@ -80,11 +80,14 @@ class OpenAITokenAccountingTest {
         int base = OpenAIContextEstimator.OPENAI.estimate(plain, gpt).inputTokens();
         ConversationContext reasoning = conversation(gpt);
         IncomingMessage<String> reasoned = new IncomingMessage<>(StringResponseHandler.instance);
-        reasoned.setContentBlocks(List.of(new RedactedThinkingBlock("{\"type\":\"reasoning\",\"encrypted_content\":\"" + "x".repeat(4_000) + "\"}"), new TextBlock("done")));
+        String item = "{\"type\":\"reasoning\",\"encrypted_content\":\"" + "x".repeat(4_000) + "\"}";
+        reasoned.setContentBlocks(List.of(new RedactedThinkingBlock(item), new TextBlock("done")));
         reasoned.overwriteRawContent("done");
         reasoning.getMessages().add(reasoned);
-        assertTrue(OpenAIContextEstimator.OPENAI.estimate(reasoning, gpt).inputTokens() > base + 100,
-                "the reasoning item is replayed on the next turn, so it is counted");
+        assertEquals(base + (int) (item.length() / OpenAIContextEstimator.REASONING_ITEM_CHARS_PER_TOKEN), OpenAIContextEstimator.OPENAI.estimate(reasoning, gpt).inputTokens(),
+                "the reasoning item is replayed on the next turn, so it is counted, by its length at the characters OpenAI bills as one token");
+        assertTrue(OpenAIContextEstimator.O200K_COUNTER.countTokens(item) > 3 * (int) (item.length() / OpenAIContextEstimator.REASONING_ITEM_CHARS_PER_TOKEN),
+                "and not as text: the encoding gives encrypted content several times what OpenAI bills for it");
         ConversationContext thinking = conversation(gpt);
         IncomingMessage<String> thought = new IncomingMessage<>(StringResponseHandler.instance);
         thought.setContentBlocks(List.of(new ThinkingBlock("x".repeat(4_000), "sig"), new TextBlock("done")));

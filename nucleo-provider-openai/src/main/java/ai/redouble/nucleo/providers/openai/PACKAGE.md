@@ -102,7 +102,9 @@ An image is priced by OpenAI's published rule: scaled to fit 2048 pixels on its 
 side and 768 on its short side, cut into 512-pixel tiles, 85 tokens plus 170 per tile; an
 image whose size cannot be read from its header costs 85 or four tokens per KB of its bytes,
 whichever is more. A thinking block is never sent and costs nothing; a reasoning item the
-Responses API returned is replayed and counted as the JSON it carries. A response's usage takes the
+Responses API returned is replayed, and since its content is encrypted it is counted by the
+length of its JSON, at the 28.67 characters OpenAI bills as one token
+(`OpenAIContextEstimator.REASONING_ITEM_CHARS_PER_TOKEN`). A response's usage takes the
 provider's prompt total as the input, its cached count as the cache reads, null when the
 response carries no cached detail, and its cache-write count as the cache writes, zero when
 the response carries none, as on a model that caches by itself. How the

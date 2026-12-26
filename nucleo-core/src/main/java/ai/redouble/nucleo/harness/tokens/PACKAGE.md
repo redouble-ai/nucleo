@@ -86,7 +86,7 @@ sends and counts:
 | Image | the counter's image rule, floor 85; Claude on Converse by Anthropic's rule | pixels over 750 after scaling, at most 1600 | 85 plus 170 per 512-pixel tile after scaling |
 | File | the counter's file rule | same | same |
 | Thinking | not sent, not counted | replayed and counted on every assistant turn; counted on the newest only for an entry that declares `strips_earlier_thinking` | not sent, not counted |
-| Redacted thinking | not sent, not counted | as thinking | replayed as a reasoning item, counted as its JSON |
+| Redacted thinking | not sent, not counted | as thinking | replayed as a reasoning item, counted by the length of its JSON at 28.67 characters a token, what OpenAI bills for encrypted reasoning |
 | Skill | rendered body, counted | same | same |
 
 The text form of a tool definition, call or result is what the generic encoders send and

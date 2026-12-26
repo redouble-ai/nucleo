@@ -5,6 +5,14 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Fixed: the estimate of a conversation on an OpenAI reasoning model no longer counts an
+  encrypted reasoning item as text.** A reasoning item the Responses API returned is sent
+  back on every later call, and `OpenAIContextEstimator` ran its encrypted content through
+  the encoding, which gave it up to twenty times what OpenAI bills, so an agent that reasons
+  between tool calls was estimated up to four times high and compacted early. The item is
+  now counted by its length, at `OpenAIContextEstimator.REASONING_ITEM_CHARS_PER_TOKEN`, the
+  characters OpenAI bills as one token.
+
 - **An artifact reference is now written only in ASCII letters, digits and underscores, with
   `:` between an alias's segments and `-` between an id's**, so it stands in a markdown link,
   an address or a file name as it is. `nucleo-processor` refuses any other `@TypeAlias` at
