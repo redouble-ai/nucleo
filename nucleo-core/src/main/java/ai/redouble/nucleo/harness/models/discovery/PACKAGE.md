@@ -51,6 +51,11 @@ The deployment's file is the deployment's, and the discovery treats it that way:
   goes stale. The report shows each such entry's rates before and after. An entry the list
   does not price, and every entry of a provider that publishes no list, keeps the prices a
   person typed.
+- **A model you named under an id of your own stays one entry.** The shipped catalogs carry
+  an entry for many models, under ids of their own. When your file already has an entry on
+  the same provider key with the same wire id, that entry is the model's, whatever its id,
+  and the shipped entry is left out. A shipped model your file does not name on that provider
+  arrives as before.
 - **Every rate the provider lists for a model is kept on its entry.** Beside the four prices
   the discovery writes `listed_rates`: each row the provider's price list states for the
   model, under the name the provider gives the row and per million tokens, in the entry's

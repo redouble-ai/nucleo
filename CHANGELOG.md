@@ -5,6 +5,19 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Fixed: the discovery no longer adds a shipped model a second time when the deployment's
+  file names it under an id of its own.** A shipped entry was matched to the file by id alone,
+  so a file whose entry for the same wire id on the same provider key had another id gained
+  the shipped entry beside it on every run. The file's entry is now the model's entry and
+  the shipped one is left out.
+- **The shipped catalogs now carry the newest model of each family.** Added beside the
+  entries already shipped: `claude-fable-5-2-direct`, `claude-opus-5-6-direct`,
+  `claude-sonnet-5-6-direct` and `claude-haiku-5-5-direct` on Anthropic's API, the same four
+  on Bedrock (`claude-fable-5-2-bedrock`, `claude-opus-5-6-bedrock`,
+  `claude-sonnet-5-6-bedrock`, `claude-haiku-5-5-bedrock`), and `gpt-6.3-astra`,
+  `gpt-6.2-sol`, `gpt-6.1-terra` and `gpt-6-luna` on OpenAI. Fable 5.2 and Opus 5.6 are
+  marked `requires_lax`: their providers serve them only with data retention.
+
 - **Fixed: the estimate of a conversation on OpenAI's own endpoints no longer counts a tool
   definition at the whole of its JSON.** OpenAI rewrites the definitions into a shorter form
   before a model reads them and bills that, so a request that is a quarter tool definitions

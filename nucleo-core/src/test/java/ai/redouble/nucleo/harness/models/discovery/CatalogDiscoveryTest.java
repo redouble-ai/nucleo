@@ -292,6 +292,21 @@ class CatalogDiscoveryTest {
     }
 
     @Test
+    void aShippedModelTheFileNamesUnderItsOwnIdIsNotAddedASecondTime() {
+        JsonModelsBackend seed = catalog(true, null, entry("a-shipped-id", "alpha", "wire-a", 1000), entry("a-other", "alpha", "wire-b", 1000));
+        JsonModelsBackend previous = catalog(false, null, entry("a.own.id", "alpha", "wire-a", 9000));
+        Map<String, ClientProvider<?>> providers = Map.of("alpha", Scripted.listing("alpha", "wire-a", "wire-b"));
+        CatalogDiscovery.Result result = new CatalogDiscovery(seed, previous, providers, (p, s) -> ok(s, 55000)).discover();
+        assertEquals(Set.of("a.own.id", "a-other"), ids(result.catalog()),
+                "the file's entry is the model's entry on that provider: the shipped entry of the same wire id is left out, and a shipped model the file does not name still arrives");
+        assertEquals(9000, result.catalog().get("models").get(0).get("tpm").intValue(), "and the file's entry keeps its own numbers");
+        JsonModelsBackend elsewhere = catalog(false, null, entry("b-own-id", "beta", "wire-a", 9000));
+        Map<String, ClientProvider<?>> both = Map.of("alpha", Scripted.listing("alpha", "wire-a", "wire-b"), "beta", Scripted.listing("beta", "wire-a"));
+        assertTrue(ids(new CatalogDiscovery(seed, elsewhere, both, (p, s) -> ok(s, 55000)).discover().catalog()).contains("a-shipped-id"),
+                "the same wire id on another provider is another entry, so the shipped one arrives");
+    }
+
+    @Test
     void thePreviousFileIsNeverShrunkAndKeepsItsPins() {
         JsonModelsBackend seed = catalog(true, null, entry("a-listed", "alpha", "wire-a", 1000));
         JsonModelsBackend previous = catalog(false, "{ \"SMALL\": [\"a-old\", \"a-listed\"] }",

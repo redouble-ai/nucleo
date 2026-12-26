@@ -362,7 +362,17 @@ public final class CatalogDiscovery {
     Result discover() {
         Map<String, ObjectNode> entries = previous != null ? previous.rawEntries() : new LinkedHashMap<>();
         Set<String> fromPrevious = new HashSet<>(entries.keySet());
-        seed.rawEntries().forEach(entries::putIfAbsent);
+        // the deployment's file may name a shipped model under an id of its own: its entry is
+        // the model's entry, and the seed's would be the same model a second time
+        Set<String> servedByPrevious = new HashSet<>();
+        for (ObjectNode entry : entries.values()) {
+            servedByPrevious.add(servedModel(entry));
+        }
+        seed.rawEntries().forEach((id, entry) -> {
+            if (!servedByPrevious.contains(servedModel(entry))) {
+                entries.putIfAbsent(id, entry);
+            }
+        });
         Set<String> pinnedIds = pinnedIds();
         // a first pull keeps one entry per family and key, the newest, unless asked otherwise
         Set<String> older = previous == null && !includeOlder ? olderVersions(entries) : Set.of();
@@ -1647,6 +1657,11 @@ public final class CatalogDiscovery {
             }
         }
         return false;
+    }
+
+    /** What an entry serves: its provider key and the model its wire id names there, whatever the entry's own id. */
+    private static String servedModel(ObjectNode entry) {
+        return entry.get("provider_key").asText() + "|" + bare(entry.get("wire_model_id").asText());
     }
 
     private static boolean names(ObjectNode entry, String bareId, String identity) {
