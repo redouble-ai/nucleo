@@ -131,8 +131,15 @@ public class ContentBlocks {
      * @param resultJson Tool output as JSON string; after LIGHT compaction, the summary prose that
      *                   replaced it inside this same block, so the id and the pairing with the call survive
      * @param isError Whether this result represents an error
+     * @param summarized Whether {@code resultJson} is the summary a compaction wrote in place of the
+     *                   tool's output; a later compaction leaves such a result as it is
      */
-    public record ToolResultBlock(String toolUseId, String resultJson, boolean isError) implements ContentBlock {}
+    public record ToolResultBlock(String toolUseId, String resultJson, boolean isError, boolean summarized) implements ContentBlock {
+        /** A result as its tool returned it. */
+        public ToolResultBlock(String toolUseId, String resultJson, boolean isError) {
+            this(toolUseId, resultJson, isError, false);
+        }
+    }
 
     /**
      * Anthropic extended / adaptive thinking block. {@code text} carries the model's

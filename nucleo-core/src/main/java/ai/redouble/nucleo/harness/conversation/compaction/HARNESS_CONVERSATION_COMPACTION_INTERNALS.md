@@ -64,7 +64,9 @@ original messages - the conversation is never left worse than it arrived, the fa
 lands in the log with its cause, and the ladder moves on to the next level; the absolute
 fit check above is the guard behind all of them. The compactor's internal rule that an
 empty summary is a failed compaction (not a summary) exists so failed output never
-REPLACES content.
+REPLACES content. One summary is outside this: the summary of the reasoning of the turns a
+level keeps is written after their thinking is dropped, so its failure propagates as an
+LLM-readable exception from every level.
 
 MAXIMUM is not best-effort: it is the last line before the overflow refusal, so its
 failures propagate as LLM-readable exceptions - a runtime `LLMReadable` cause travels
@@ -90,8 +92,12 @@ orphan on either side is a compactor bug, thrown as `IllegalStateException` nami
 
 - **LIGHT** summarizes each tool result of a compactable exchange before the anchor on its
   own, one `ToolResultTask` per `ToolResultBlock`, and the summary replaces the payload
-  inside a copy of the block that keeps its id (`OutgoingMessage.copyWithBlocks`). Nothing
-  moves; every pairing holds by construction.
+  inside a copy of the block that keeps its id (`OutgoingMessage.copyWithBlocks`) and is
+  marked `ToolResultBlock.summarized`. A block that carries the mark is given no task, so a
+  compaction summarizes only the results added since the one before it; the mark is stored
+  with the conversation (`ContentBlockSnapshot`). The request shows the call with the
+  reasoning of its turn (`LLMContextCompactor.withReasoning`). Nothing moves; every pairing
+  holds by construction.
 - **MODERATE** summarizes each compactable exchange before the anchor as one `ExchangeTask`:
   the assistant turn with its calls and the turns that answered it become one summary
   message. The opening keeps its non-compactable messages in place and collapses the rest
@@ -174,7 +180,15 @@ model renders it through `LLMContextCompactor.withReasoning`: the turn's
 `IncomingMessage.thinkingText` under `LLMContextCompactor.REASONING_HEADER`, read from the
 turn itself, or from the turn of the same message id in the copy the compactor was given
 (`LLMContextCompactor.setUncompacted`, which `ContextWindowManager` and the forced
-compaction both set) when an earlier step already dropped it. Every summary prompt carries
+compaction both set) when an earlier step already dropped it. A turn that stays has no
+summary to carry its reasoning, so `LLMContextCompactor.compact` reads the reasoning of
+every message before it drops the thinking and then runs one `CompactionType.REASONING`
+summary (`LLMContextCompactor.buildReasoningPrompt`, opening with
+`LLMContextCompactor.REASONING_SUMMARY_REQUEST`) over the turns that are left without it,
+and adds the result to the pending turn as an `InfoBlock`. `ensureFits` calls
+`ContextCompactor.noteDroppedReasoning` right after the removal of the shown artifacts,
+which is the one step that drops thinking outside a level. The compactor remembers the
+message ids it noted, so the levels of one ladder note a turn once. Every summary prompt carries
 `LLMContextCompactor.KEEP_REFERENCES`: keep the reference of each artifact the summary
 relies on. After each level
 `ContextWindowManager` calls `ConversationContext.releaseUnnamedArtifacts`, which rebuilds

@@ -119,6 +119,9 @@ class ContentBlockSnapshotRoundTripTest {
         assertEquals(new ToolResultBlock("toolu_01", "{\"hits\":3}", true),
                 roundTrip(new ToolResultBlock("toolu_01", "{\"hits\":3}", true)),
                 "result payload and the error flag survive");
+        assertEquals(new ToolResultBlock("toolu_02", "the tool found three ports", false, true),
+                roundTrip(new ToolResultBlock("toolu_02", "the tool found three ports", false, true)),
+                "a result a compaction summarized stays marked as such, so a compaction of the restored conversation does not summarize it again");
     }
 
     @Test

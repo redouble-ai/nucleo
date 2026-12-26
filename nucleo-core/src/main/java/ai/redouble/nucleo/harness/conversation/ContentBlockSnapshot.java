@@ -41,6 +41,8 @@ public class ContentBlockSnapshot  {
     private String toolInputJson;
     private String toolResultJson;
     private Boolean isError;
+    // Set on a tool result whose payload is the summary a compaction wrote in its place; absent on a result as its tool returned it
+    private Boolean summarized;
     // Set on a tool call that was parsed out of the turn's own text; absent on a call the provider returned as a block
     private Boolean fromText;
     // Thinking-block data. `text` is reused for ThinkingBlock.text; `signature` and `data` are
@@ -111,6 +113,7 @@ public class ContentBlockSnapshot  {
                 snapshot.toolUseId = tr.toolUseId();
                 snapshot.toolResultJson = tr.resultJson();
                 snapshot.isError = tr.isError();
+                snapshot.summarized = tr.summarized() ? Boolean.TRUE : null;
             }
             case ThinkingBlock th -> {
                 snapshot.type = "thinking";
@@ -174,7 +177,7 @@ public class ContentBlockSnapshot  {
             case "image" -> new ImageBlock(base64, mimeType, description);
             case "file" -> new FileBlock(base64, mimeType, filename);
             case "tool_use" -> new ToolUseBlock(toolUseId, toolName, toolInputJson, fromText != null && fromText);
-            case "tool_result" -> new ToolResultBlock(toolUseId, toolResultJson, isError != null && isError);
+            case "tool_result" -> new ToolResultBlock(toolUseId, toolResultJson, isError != null && isError, summarized != null && summarized);
             case "thinking" -> new ThinkingBlock(text, signature);
             case "redacted_thinking" -> new RedactedThinkingBlock(data);
             case "skill" -> {
@@ -321,6 +324,12 @@ public class ContentBlockSnapshot  {
     }
     public void setIsError(Boolean isError) {
         this.isError = isError;
+    }
+    public Boolean getSummarized() {
+        return summarized;
+    }
+    public void setSummarized(Boolean summarized) {
+        this.summarized = summarized;
     }
     public Boolean getFromText() {
         return fromText;

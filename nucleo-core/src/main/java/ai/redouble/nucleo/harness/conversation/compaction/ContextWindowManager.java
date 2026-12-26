@@ -131,12 +131,14 @@ public class ContextWindowManager {
         // The artifacts go first: the registry holds them, a model reads them by reference,
         // and no summary is written from them. Often nothing more is needed.
         current.removeShownArtifacts();
+        ContextCompactor compactor = newCompactor(uncompacted);
+        // the removal dropped the thinking of the turns it left changed, and wrote no summary: their reasoning continues in a note
+        compactor.noteDroppedReasoning(current);
         TokenLedger measured = estimate(current);
         if (!needsCompaction(current, measured)) {
             log.info("Context fits without the artifacts its messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
             return current;
         }
-        ContextCompactor compactor = newCompactor(uncompacted);
         for (CompactionLevel level : levels) {
             current = compactor.compact(current, level);
             // the artifacts the compacted text no longer names leave with the text that showed them

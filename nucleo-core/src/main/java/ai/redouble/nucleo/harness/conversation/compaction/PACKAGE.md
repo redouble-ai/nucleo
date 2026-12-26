@@ -43,7 +43,7 @@ level after which the conversation is back under the trigger:
 
 | Level | What is summarized |
 |-------|--------------------|
-| `LIGHT` | Only tool results: each result's payload becomes a summary inside the result itself, so every call keeps its result; everything else stays as it was |
+| `LIGHT` | Only tool results: each result's payload becomes a summary inside the result itself, so every call keeps its result; a result an earlier compaction summarized stays as that summary; everything else stays as it was |
 | `MODERATE` | Each exchange becomes one summary, the call and what it returned together; the older the exchange, the shorter its summary |
 | `AGGRESSIVE` | Everything that may be compacted becomes one summary of the whole conversation |
 | `MAXIMUM` | The last level before the conversation is refused |
@@ -94,17 +94,27 @@ everything it contains, and the model reads it whole with `read_artifacts`.
   it called stay word for word. The thinking it returns afterwards is kept as before. A
   compaction that changed nothing keeps the thinking.
 - **What the model reasoned is shown to the model that writes a summary.** A summary that
-  replaces a turn reads the text of that turn's thinking as one more part of the turn; a
+  replaces a turn reads the text of that turn's thinking as one more part of the turn, and
+  the summary of a tool result at `LIGHT` reads it with the call that asked for the result; a
   turn whose thinking an earlier step of the compaction dropped is read from the copy taken
   before the compaction began. No prompt says what to do with it: the summary model decides
   what of it the summary keeps. The conversation's own model, when it writes the summary of
   the whole history, reads its thinking as it stands in the conversation. Redacted thinking
   has no readable text and is shown nowhere.
-- **A turn that is kept keeps none of its thinking, as blocks or as text.** Claude Sonnet 5.6
-  refuses, with the category `reasoning_extraction`, a request that carries the text of the
-  model's own thinking as text of a turn, and a request that asks the model to state its
-  reasoning. So the text is never written back into the conversation, and the request to the
-  conversation's own model names neither thinking nor reasoning.
+- **The reasoning of a turn that is kept continues in a note.** No summary replaces such a
+  turn, so when its thinking is dropped, by the removal of the artifacts or at any level, a
+  model of the compactor's grade is sent the kept turns with their reasoning and writes one
+  summary of that reasoning: what the model concluded, decided, planned and doubted. The
+  summary is added to the turn about to be sent as a note the model reads
+  (`ConversationContext.addInfo`), under `LLMContextCompactor.REASONING_NOTE`. So no
+  thinking leaves a conversation before a summary model was sent its text. A turn is noted
+  once in a compaction, and a turn that still holds its thinking is not noted. When that
+  summary fails the compaction fails, at every level: the thinking is gone by then.
+- **The thinking's own text is never written back.** Claude Sonnet 5.6 refuses, with the
+  category `reasoning_extraction`, a request that carries the text of the model's own
+  thinking as text of a turn, and a request that asks the model to state its reasoning. The
+  note carries a summary in another model's words, and the request to the conversation's
+  own model names neither thinking nor reasoning.
 - **A conversation marked `setCompactable(false)`** on its `ConversationContext` is never
   compacted, at any level and on any path. When such a conversation does not fit the model,
   the call fails with `NonCompactableContextException`, which says that compaction was not
