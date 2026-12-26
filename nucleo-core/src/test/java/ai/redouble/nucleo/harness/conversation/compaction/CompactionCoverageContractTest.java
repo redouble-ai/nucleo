@@ -291,71 +291,22 @@ class CompactionCoverageContractTest {
 
     /**
      * A turn of the model that stays in the conversation loses its thinking when the level
-     * changes anything, and no summary replaces it. Its reasoning is summarized on its own
-     * and the summary is added, as a note the model reads, to the turn about to be sent.
+     * changes anything, and nothing is written in its place: no model is asked to restate
+     * the reasoning, and the turn about to be sent gains no block.
      */
     @Test
-    void aTurnThatStaysWithoutItsThinking_hasItsReasoningSummarizedIntoANoteOfTheTurnAboutToBeSent() {
+    void aTurnThatStaysContinuesWithoutItsThinkingAndNothingIsWrittenInItsPlace() {
         ConversationContext context = conversation();
+        List<ContentBlock> pending = List.copyOf(blocksOf(context.getMessages().getLast()));
         ReadingCompactor compactor = new ReadingCompactor();
         compactor.setUncompacted(context.copy());
         compactor.compact(context, CompactionLevel.LIGHT);
         IncomingMessage<?> kept = (IncomingMessage<?>) context.getMessages().get(1);
         assertEquals("msg-A", kept.getMessageId(), "LIGHT keeps the model's turn");
         assertNull(kept.thinkingText(), "the turn's thinking is dropped: the result it was tied to has changed");
-        List<String> ofTheReasoning = compactor.prompts.stream().filter(prompt -> prompt.startsWith(LLMContextCompactor.REASONING_SUMMARY_REQUEST)).toList();
-        assertEquals(1, ofTheReasoning.size(), "one summary is asked for the reasoning of the turns that stay");
-        assertTrue(ofTheReasoning.getFirst().contains(LLMContextCompactor.REASONING_HEADER + marker(ThinkingBlock.class)), "the summary model is sent the reasoning that is dropped");
-        assertFalse(ofTheReasoning.getFirst().contains(marker(RedactedThinkingBlock.class)), "redacted thinking has no text to send");
-        assertEquals(List.of(LLMContextCompactor.REASONING_NOTE + CANNED), notesOf(context.getMessages().getLast()), "the summary is a note of the turn about to be sent");
-        // a second level of the same compactor finds the turn already noted
-        compactor.compact(context, CompactionLevel.LIGHT);
-        assertEquals(1, compactor.prompts.stream().filter(prompt -> prompt.startsWith(LLMContextCompactor.REASONING_SUMMARY_REQUEST)).count(), "a turn's reasoning is noted once by a compactor");
-    }
-
-    /**
-     * The removal of the artifacts the messages show drops the thinking and writes no summary.
-     * The compactor notes the reasoning afterwards, read from the copy taken before.
-     */
-    @Test
-    void theReasoningDroppedApartFromALevel_isNotedFromTheUncompactedConversation() {
-        ConversationContext context = conversation();
-        ReadingCompactor compactor = new ReadingCompactor();
-        compactor.setUncompacted(context.copy());
-        // what removeShownArtifacts does to the thinking when it changes a message that was sent
-        context.dropThinking();
-        compactor.noteDroppedReasoning(context);
-        assertEquals(1, compactor.prompts.size(), "one summary is asked, of the reasoning");
-        assertTrue(compactor.prompts.getFirst().contains(LLMContextCompactor.REASONING_HEADER + marker(ThinkingBlock.class)), "the summary model is sent the reasoning the uncompacted copy holds");
-        assertEquals(List.of(LLMContextCompactor.REASONING_NOTE + CANNED), notesOf(context.getMessages().getLast()), "the summary is a note of the turn about to be sent");
-        compactor.noteDroppedReasoning(context);
-        assertEquals(1, compactor.prompts.size(), "a turn's reasoning is noted once by a compactor");
-    }
-
-    /** The thinking is gone when the summary of its reasoning is written, so a failure of that summary fails the compaction at a level that is otherwise best-effort. */
-    @Test
-    void aFailedSummaryOfTheDroppedReasoningFailsTheCompaction_atABestEffortLevel() {
-        ConversationContext context = conversation();
-        ReadingCompactor compactor = new ReadingCompactor() {
-            @Override
-            String summarize(SummaryPrompt prompt, CompactionType type) {
-                throw new UncorrectableRuntimeLLMException("no summary of the reasoning");
-            }
-        };
-        compactor.setUncompacted(context.copy());
-        UncorrectableRuntimeLLMException failure = assertThrows(UncorrectableRuntimeLLMException.class, () -> compactor.compact(context, CompactionLevel.LIGHT));
-        assertEquals("no summary of the reasoning", failure.getMessage(), "the failure travels as itself");
-    }
-
-    /** A turn that still holds its thinking has nothing dropped, so nothing is noted. */
-    @Test
-    void aTurnThatStillHoldsItsThinkingIsNotNoted() {
-        ConversationContext context = conversation();
-        ReadingCompactor compactor = new ReadingCompactor();
-        compactor.setUncompacted(context.copy());
-        compactor.noteDroppedReasoning(context);
-        assertTrue(compactor.prompts.isEmpty(), "no summary is asked while the thinking is in the conversation");
-        assertTrue(notesOf(context.getMessages().getLast()).isEmpty(), "and no note is added");
+        assertTrue(compactor.prompts.stream().allMatch(prompt -> prompt.contains("The result to summarize")),
+                "a summary was asked that is not of a tool result: " + compactor.prompts);
+        assertEquals(pending, blocksOf(context.getMessages().getLast()), "the turn about to be sent holds what it held before the compaction");
     }
 
     /** A tool result LIGHT summarized is marked, and a later LIGHT compaction leaves it as it is. */
@@ -372,11 +323,6 @@ class CompactionCoverageContractTest {
         later.compact(context, CompactionLevel.LIGHT);
         assertTrue(later.prompts.isEmpty(), "a later LIGHT compaction asks for no summary of a result that is one already: " + later.prompts);
         assertTrue(holds(context, summarized), "and leaves the result as it is");
-    }
-
-    private static List<String> notesOf(Message message) {
-        return blocksOf(message).stream().filter(block -> block instanceof InfoBlock info && info.text().startsWith(LLMContextCompactor.REASONING_NOTE))
-                .map(block -> ((InfoBlock) block).text()).toList();
     }
 
     /**

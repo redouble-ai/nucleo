@@ -46,10 +46,12 @@ import java.util.concurrent.*;
  * conversation is never left worse than it arrived, and the ladder above decides what
  * to try next. MAXIMUM is the last line before an overflow refusal, so its failures are
  * not degradable: they propagate as LLM-readable exceptions. An interrupt is never
- * best-effort - a dying turn must stop compacting, so it propagates from every level. The
- * summary of the reasoning of the turns a level keeps ({@link #noteDroppedReasoning}) is not
- * best-effort either: their thinking is dropped by then, so its failure propagates from
- * every level.
+ * best-effort - a dying turn must stop compacting, so it propagates from every level.
+ *
+ * <p>A turn of the model that a compaction keeps continues without its thinking, and nothing
+ * is written in its place: the model goes on from what its turns say and what the tools
+ * answered. The reasoning is shown only to the model that writes a summary of the content it
+ * belongs to ({@link #withReasoning}).
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2025-11-15)
@@ -83,26 +85,8 @@ public class LLMContextCompactor implements ContextCompactor {
             + "Write it: how the work progressed, what was found, what was decided and what remains to be done, in enough detail to continue without the history. "
             + "Your latest turn and the results that answered it are kept apart from this summary, so leave them out. " + KEEP_REFERENCES
             + " Call no tool. Reply with the summary as plain text and nothing else.";
-    /**
-     * What a summary model is asked about the reasoning of the turns that stay in the
-     * conversation while their thinking is dropped ({@link #buildReasoningPrompt}).
-     */
-    static final String REASONING_SUMMARY_REQUEST = "The assistant in a long conversation reasoned privately before some of its turns. "
-            + "The conversation is being shortened: the turns below stay in it as they are, and the reasoning shown under each of them is removed.\n"
-            + "Write a summary of that reasoning for the assistant to continue from: what it concluded, what it decided, what it planned to do next and what it was unsure of. "
-            + "The turns are in the order they were taken, the oldest first. A plan that a later turn carried out is done: state it as done. "
-            + "The assistant reads the summary after the results of the tools the last turn called have arrived: state those calls as made, and as the next step only what the reasoning of the last turn leaves to do after them. "
-            + "State as unsure only what no later turn settled. "
-            + "Leave out what the turns themselves say.\n" + KEEP_REFERENCES + "\n\nThe turns, each with its reasoning:\n";
-    /**
-     * What precedes, in the note the model reads, the summary of the reasoning a compaction
-     * dropped from the turns it kept.
-     */
-    static final String REASONING_NOTE = "[Summary of the assistant's reasoning in its turns above. This conversation was shortened: the turns were kept and their reasoning was replaced by this summary. The reasoning of a turn was written before the results of the tools that turn called]: ";
     private final Grade compactionGrade;
     private final Identifiable parent;
-    /** The message ids of the turns whose dropped reasoning this compactor already wrote into a note. */
-    private final Set<String> notedTurns = new HashSet<>();
     private Integer declaredWindow;
     private ModelSpec ownModel;
     private ConversationContext uncompacted;
@@ -218,84 +202,12 @@ public class LLMContextCompactor implements ContextCompactor {
         }
         messages.clear();
         messages.addAll(compacted);
-        // read before the thinking is dropped: a turn that stays has no summary to carry its reasoning on
-        List<String> reasoning = reasoningByTurn(messages);
         if (changed) {
             // thinking is compacted with the rest: it is tied to the content it followed, and that content has changed
             context.dropThinking();
         }
-        try {
-            noteDroppedReasoning(context, reasoning);
-        }
-        catch (Exception e) {
-            throw compactionFailure(level, e);
-        }
         log.info("Compaction complete. Messages: {} -> {}", exchanges.stream().mapToInt(Exchange::size).sum(), messages.size());
         return context;
-    }
-
-    /** The reasoning of each message, by its place in the list: a turn's own thinking, else what the uncompacted conversation holds for it; null where there is none. */
-    private List<String> reasoningByTurn(List<Message> messages) {
-        List<String> reasoning = new ArrayList<>(messages.size());
-        for (Message message : messages) {
-            reasoning.add(reasoningOf(message, uncompacted));
-        }
-        return reasoning;
-    }
-
-    @Override
-    public void noteDroppedReasoning(ConversationContext context) {
-        try {
-            noteDroppedReasoning(context, reasoningByTurn(context.getMessages()));
-        }
-        catch (Exception e) {
-            Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
-            if (cause instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            if (cause instanceof RuntimeException runtime && runtime instanceof LLMReadable) {
-                throw runtime;
-            }
-            throw new UncorrectableRuntimeLLMException("The summary of the reasoning a compaction dropped failed: " + cause.getMessage(), cause);
-        }
-    }
-
-    /**
-     * Keeps the reasoning of the turns that stay in the conversation without their thinking:
-     * one summary of it, written by a model of the compactor's grade
-     * ({@link #buildReasoningPrompt}), is added to the turn about to be sent as a note the
-     * model reads ({@link ConversationContext#addInfo}). A turn a summary replaced is not
-     * here to be noted, its reasoning went into that summary. A turn is noted once by this
-     * compactor, whatever number of levels it runs.
-     *
-     * @param reasoning the reasoning of each message of the conversation, by its place, as it was before the thinking was dropped
-     */
-    private void noteDroppedReasoning(ConversationContext context, List<String> reasoning) throws Exception {
-        List<Message> messages = context.getMessages();
-        List<String> material = new ArrayList<>();
-        for (int i = 0; i < messages.size(); i++) {
-            if (!(messages.get(i) instanceof IncomingMessage<?> turn) || turn.thinkingText() != null || reasoning.get(i) == null) {
-                continue;
-            }
-            if (turn.getMessageId() != null && !notedTurns.add(turn.getMessageId())) {
-                continue;
-            }
-            material.add("[" + turn.getRole() + "]: " + withReasoning(ModelText.render(turn), reasoning.get(i)) + "\n\n");
-        }
-        if (material.isEmpty()) {
-            return;
-        }
-        String summary = summarize(buildReasoningPrompt(material), CompactionType.REASONING);
-        context.addInfo(REASONING_NOTE + summary, null, UserNotificationEvent.Severity.INFO);
-    }
-
-    /**
-     * Builds the prompt for the summary of the reasoning of the turns that stay: each turn as
-     * the model read it with its reasoning under it, one piece of the material. Package-private
-     * so tests can pin the prompt contract without an LLM.
-     */
-    SummaryPrompt buildReasoningPrompt(List<String> material) {
-        return new SummaryPrompt(REASONING_SUMMARY_REQUEST + "=".repeat(50) + "\n", material, "=".repeat(50) + "\nProvide the summary:");
     }
 
     /**
@@ -1122,8 +1034,6 @@ public class LLMContextCompactor implements ContextCompactor {
         /** AGGRESSIVE: one narrative of every compactable message before the anchor. */
         AGGRESSIVE_SUMMARY,
         /** AGGRESSIVE: the anchor exchange, call and results together, on its own. */
-        RECENT_EXCHANGE,
-        /** Every level: the reasoning of the turns that stay while their thinking is dropped. */
-        REASONING
+        RECENT_EXCHANGE
     }
 }

@@ -181,14 +181,8 @@ model renders it through `LLMContextCompactor.withReasoning`: the turn's
 turn itself, or from the turn of the same message id in the copy the compactor was given
 (`LLMContextCompactor.setUncompacted`, which `ContextWindowManager` and the forced
 compaction both set) when an earlier step already dropped it. A turn that stays has no
-summary to carry its reasoning, so `LLMContextCompactor.compact` reads the reasoning of
-every message before it drops the thinking and then runs one `CompactionType.REASONING`
-summary (`LLMContextCompactor.buildReasoningPrompt`, opening with
-`LLMContextCompactor.REASONING_SUMMARY_REQUEST`) over the turns that are left without it,
-and adds the result to the pending turn as an `InfoBlock`. `ensureFits` calls
-`ContextCompactor.noteDroppedReasoning` right after the removal of the shown artifacts,
-which is the one step that drops thinking outside a level. The compactor remembers the
-message ids it noted, so the levels of one ladder note a turn once. Every summary prompt carries
+summary to carry its reasoning and gets none: its thinking is dropped and nothing is added
+to the conversation for it. Every summary prompt carries
 `LLMContextCompactor.KEEP_REFERENCES`: keep the reference of each artifact the summary
 relies on. After each level
 `ContextWindowManager` calls `ConversationContext.releaseUnnamedArtifacts`, which rebuilds

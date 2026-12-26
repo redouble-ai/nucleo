@@ -1492,9 +1492,8 @@ public class ConversationContext implements Serializable {
      * <p>The text of the dropped thinking is not written back into the conversation. Claude
      * Sonnet 5.6 answers a request that carries the text of its own thinking as text of a
      * turn with a refusal, category {@code reasoning_extraction}, whatever words introduce it.
-     * What a compaction adds for the turns it keeps is a summary of their reasoning, written
-     * by another model, as a note of the turn about to be sent
-     * ({@code ContextCompactor.noteDroppedReasoning}).
+     * Nothing is written in its place either: a turn that stays continues from what it says
+     * and from what its tools answered.
      */
     public void dropThinking() {
         messages.replaceAll(message -> message instanceof IncomingMessage<?> incoming ? incoming.withoutThinking() : message);

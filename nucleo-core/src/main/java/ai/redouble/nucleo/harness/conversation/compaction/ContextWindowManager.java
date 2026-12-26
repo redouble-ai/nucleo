@@ -132,8 +132,6 @@ public class ContextWindowManager {
         // and no summary is written from them. Often nothing more is needed.
         current.removeShownArtifacts();
         ContextCompactor compactor = newCompactor(uncompacted);
-        // the removal dropped the thinking of the turns it left changed, and wrote no summary: their reasoning continues in a note
-        compactor.noteDroppedReasoning(current);
         TokenLedger measured = estimate(current);
         if (!needsCompaction(current, measured)) {
             log.info("Context fits without the artifacts its messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));

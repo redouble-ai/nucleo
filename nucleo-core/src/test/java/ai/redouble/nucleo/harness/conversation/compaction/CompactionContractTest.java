@@ -717,10 +717,6 @@ public class CompactionContractTest {
             invocations++;
             return context;
         }
-
-        @Override
-        public void noteDroppedReasoning(ConversationContext context) {
-        }
     }
 
     private ConversationContext hugeConversation(int approxTokens) {
@@ -769,10 +765,6 @@ public class CompactionContractTest {
 
         RecordingCompactor(CompactionLevel shrinksAt) {
             this.shrinksAt = shrinksAt;
-        }
-
-        @Override
-        public void noteDroppedReasoning(ConversationContext context) {
         }
 
         @Override

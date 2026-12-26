@@ -101,20 +101,16 @@ everything it contains, and the model reads it whole with `read_artifacts`.
   what of it the summary keeps. The conversation's own model, when it writes the summary of
   the whole history, reads its thinking as it stands in the conversation. Redacted thinking
   has no readable text and is shown nowhere.
-- **The reasoning of a turn that is kept continues in a note.** No summary replaces such a
-  turn, so when its thinking is dropped, by the removal of the artifacts or at any level, a
-  model of the compactor's grade is sent the kept turns with their reasoning and writes one
-  summary of that reasoning: what the model concluded, decided, planned and doubted. The
-  summary is added to the turn about to be sent as a note the model reads
-  (`ConversationContext.addInfo`), under `LLMContextCompactor.REASONING_NOTE`. So no
-  thinking leaves a conversation before a summary model was sent its text. A turn is noted
-  once in a compaction, and a turn that still holds its thinking is not noted. When that
-  summary fails the compaction fails, at every level: the thinking is gone by then.
+- **A turn that is kept continues without its thinking, and nothing is written in its
+  place.** When the thinking of such a turn is dropped, by the removal of the artifacts or
+  at any level, the model goes on from what its turns say and what the tools answered, as
+  a model whose reasoning cannot be read always does. No model is asked to restate that
+  reasoning: a restatement would be read by the model as its own earlier conclusions, with
+  nothing left to check it against.
 - **The thinking's own text is never written back.** Claude Sonnet 5.6 refuses, with the
   category `reasoning_extraction`, a request that carries the text of the model's own
   thinking as text of a turn, and a request that asks the model to state its reasoning. The
-  note carries a summary in another model's words, and the request to the conversation's
-  own model names neither thinking nor reasoning.
+  request to the conversation's own model names neither thinking nor reasoning.
 - **A conversation marked `setCompactable(false)`** on its `ConversationContext` is never
   compacted, at any level and on any path. When such a conversation does not fit the model,
   the call fails with `NonCompactableContextException`, which says that compaction was not

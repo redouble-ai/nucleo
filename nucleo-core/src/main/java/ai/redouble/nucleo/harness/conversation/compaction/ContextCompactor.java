@@ -37,19 +37,4 @@ public interface ContextCompactor {
      * @return the same context, its message list compacted
      */
     ConversationContext compact(ConversationContext context, CompactionLevel level);
-
-    /**
-     * Keeps the reasoning of the turns of the model that are in the conversation without
-     * their thinking: a summary of it is added to the turn about to be sent, as a note the
-     * model reads. {@link #compact} does this itself for the turns it keeps. It is called
-     * apart from a level after a step that dropped thinking and wrote no summary, the removal
-     * of the artifacts the messages show
-     * ({@link ConversationContext#removeShownArtifacts()}). A turn that still holds its
-     * thinking, and a turn this compactor already noted, are left alone. A failure
-     * propagates as an LLM-readable exception at every level: the thinking is gone by then,
-     * and a missing note would lose it silently.
-     *
-     * @param context the conversation, as it stands after the step that dropped the thinking
-     */
-    void noteDroppedReasoning(ConversationContext context);
 }

@@ -85,14 +85,10 @@ group `ai.redouble`; a published version is never changed in place.
   what of it to keep. A turn that is kept keeps none of its thinking as text: Claude Sonnet
   5.6 refuses, with `reasoning_extraction`, a request that carries it.
   `LLMContextCompactor.setUncompacted(ConversationContext)` is new.
-- **Fixed: no thinking now leaves a conversation before a summary model was sent its
-  text.** The removal of the artifacts the messages show, `LIGHT`, and `MODERATE` for the
-  newest turn used to drop thinking that no summary was written from. The summary of a
-  tool result at `LIGHT` is now shown the reasoning of the call's turn, and the reasoning
-  of every turn a compaction keeps is now summarized into a note the model reads on its
-  next call. Breaking: `ContextCompactor` has the new method
-  `noteDroppedReasoning(ConversationContext)`, which an implementation of the interface
-  must provide, and a failure of that summary fails the compaction at every level.
+- **Fixed: the summary of a tool result at `LIGHT` is now shown the reasoning of the
+  call's turn.** It used to be written from the call and its result alone, and the
+  thinking was then dropped unread. A turn a compaction keeps now continues without its
+  thinking and nothing is written in its place.
 - **Fixed: a `LIGHT` compaction no longer summarizes again a tool result an earlier
   compaction summarized.** Each compaction used to ask for one summary per tool result the
   conversation had ever held, 22, 45 and 69 requests over three compactions of one run;
