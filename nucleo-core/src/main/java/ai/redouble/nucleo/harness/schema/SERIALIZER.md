@@ -255,7 +255,9 @@ temporal, or anything under `java.*`, `javax.*` and `jakarta.*` is a leaf.
 ## Type aliases
 
 An artifact class declares `@TypeAlias("link:cite:pubmed")`: colons are IS-A levels,
-hyphens join words, and the alias is unique. The alias travels in every reference to an
+underscores join words, and the alias is unique. A segment between colons is made of ASCII
+letters, digits and underscores (`TypeAliasRegistry.ALIAS`); an alias with any other character
+is refused at compile time by `nucleo-processor` and at registration by `TypeAliasRegistry`. The alias travels in every reference to an
 instance (`«artifact:link:cite:pubmed~uuid»`) and is what resolves the concrete class on the
 way back, so no `@type` field is needed in the JSON.
 

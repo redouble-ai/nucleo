@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class ListArtifactSerializationTest {
 
-    @TypeAlias("test:ser-item")
+    @TypeAlias("test:ser_item")
     public static class SerItem extends AbstractArtifact {
         private String name;
 
@@ -40,7 +40,7 @@ public class ListArtifactSerializationTest {
         }
     }
 
-    @TypeAlias("test:ser-holder")
+    @TypeAlias("test:ser_holder")
     public static class HolderArtifact extends AbstractArtifact {
         private List<SerItem> embedded;
 
@@ -81,7 +81,7 @@ public class ListArtifactSerializationTest {
         }
         ListArtifact<SerItem> list = new ListArtifact<>();
         list.setIterands(iterands);
-        list.setIterandTypeAlias("test:ser-item");
+        list.setIterandTypeAlias("test:ser_item");
         return list;
     }
 
@@ -102,7 +102,7 @@ public class ListArtifactSerializationTest {
         String json = NucleoJsonSerializer.writeSummarized(list);
         assertTrue(json.contains("\"count\" : 5") || json.contains("\"count\":5"), "digest must carry the count: " + json);
         assertTrue(json.contains("iterand_type"), "digest must carry the iterand type field");
-        assertTrue(json.contains("test:ser-item"), "digest must carry the iterand type alias");
+        assertTrue(json.contains("test:ser_item"), "digest must carry the iterand type alias");
         assertTrue(json.contains("\"sample\""), "digest must carry a sample");
         assertTrue(json.contains("member-0"));
         assertTrue(json.contains("member-2"));
@@ -146,7 +146,7 @@ public class ListArtifactSerializationTest {
         String json = NucleoJsonSerializer.write(list);
         ListArtifact<?> rehydrated = NucleoJsonSerializer.parse(json, ListArtifact.class);
         assertEquals(3, rehydrated.getIterands().size());
-        assertEquals("test:ser-item", rehydrated.getIterandTypeAlias());
+        assertEquals("test:ser_item", rehydrated.getIterandTypeAlias());
         for (int i = 0; i < 3; i++) {
             Artifact iterand = rehydrated.getIterands().get(i);
             assertInstanceOf(SerItem.class, iterand, "iterands must rehydrate to their concrete type");

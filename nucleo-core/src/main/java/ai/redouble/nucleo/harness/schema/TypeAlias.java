@@ -19,9 +19,14 @@ import java.lang.annotation.*;
  * <ul>
  *   <li>Colons = IS-A hierarchy: {@code "link:cite:pubmed"} means PubMedArticle IS-A link:cite IS-A link</li>
  *   <li>No colons = root type: {@code "compound"}, {@code "person"}</li>
- *   <li>Hyphens for multi-word names: {@code "clinical-trial"}, {@code "drug-interaction"}</li>
+ *   <li>Underscores for multi-word names: {@code "clinical_trial"}, {@code "drug_interaction"}</li>
  *   <li>Aliases are unique globally</li>
  * </ul>
+ *
+ * <p>A segment between colons is made of ASCII letters, digits and underscores and of nothing
+ * else, so a reference can stand in a link, an address or a file name as it is. An alias with
+ * any other character is refused when the code is compiled with {@code nucleo-processor}, and
+ * otherwise by {@link TypeAliasRegistry} when its class registers.
  *
  * <p>Required on every concrete class that implements
  * {@link ai.redouble.nucleo.harness.artifacts.Artifact}; {@link TypeAliasRegistry#init} refuses

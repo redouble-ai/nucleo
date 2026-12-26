@@ -177,7 +177,18 @@ that fetched it nor that tool's permissions, because the runtime carried the dat
 ## References
 
 A reference has the form `«artifact:type~id»`, with the guillemets: the artifact's
-`@TypeAlias`, then a short random id. The delimiters make a reference stand out from the prose
+`@TypeAlias`, then an id. The rules a reference keeps (`ArtifactRegistry.REFERENCE`):
+
+1. The alias is one or more segments joined by `:`, and the id one or more segments joined by
+   `-`. A segment is made of ASCII letters, digits and underscores and of nothing else, so `:`
+   and `-` are only ever separators, and a reference stands in a markdown link, an address or
+   a file name as it is
+2. An id Nucleo mints is one segment of six lowercase letters and digits. An application that
+   sets the reference itself keeps to rule 1, or the artifact is refused when it is registered
+3. In text, only what keeps rule 1 is read as a reference; anything else between the same
+   marks stays text
+
+The delimiters make a reference stand out from the prose
 around it, so it survives the model's context intact, and the type tells a reader, person or
 model, what it points at without looking it up. The same form is used everywhere: in the
 note that shows a result's artifacts, in the `{"@ref": ...}` placeholders, in `artifact_refs` lists and in tool

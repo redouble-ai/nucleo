@@ -44,8 +44,13 @@ public class ArtifactRegistry {
      * this, so it lives once here rather than as a literal in each of them.
      */
     public static final String REF_FIELD = "artifact_ref";
-    /** The wire shape of an artifact mention inside prose: {@code «artifact:...»} up to the closing guillemet. */
-    private static final Pattern MENTION = Pattern.compile("«artifact:([^»]+)»");
+    /** What a reference's id is: segments joined by hyphens, each made of ASCII letters, digits and underscores. */
+    private static final String ID = TypeAliasRegistry.SEGMENT + "(?:-" + TypeAliasRegistry.SEGMENT + ")*";
+    /**
+     * What a reference is: {@code «artifact:<alias>~<id>»}, the alias a {@link TypeAliasRegistry#ALIAS}.
+     * Its one group is the reference without the guillemets and the {@code artifact:} prefix.
+     */
+    public static final Pattern REFERENCE = Pattern.compile("«artifact:(" + TypeAliasRegistry.ALIAS.pattern() + "~" + ID + ")»");
     // In the order registered: what is listed from here reaches a model, and two runs of the same work must list alike
     private final Map<String, Artifact> artifacts = new LinkedHashMap<>();
     private final Map<String, Artifact> reachableArtifacts = new LinkedHashMap<>();
@@ -213,6 +218,11 @@ public class ArtifactRegistry {
         if (ref == null || ref.trim().isEmpty()) {
             ref = generateReference(artifact);
             artifact.setArtifactRef(ref);
+        }
+        else if (!REFERENCE.matcher(normalizeToKey(ref)).matches()) {
+            throw new IllegalStateException("The reference " + ref + " of " + artifact.getClass().getName()
+                    + " is no reference: it reads «artifact:<alias>~<id>», the alias segments joined by colons and the id"
+                    + " segments joined by hyphens, each segment made of ASCII letters, digits and underscores");
         }
         return ref;
     }
@@ -469,15 +479,16 @@ public class ArtifactRegistry {
      * Every artifact reference mentioned in a text, normalized to the canonical key,
      * deduplicated, in first-mention order. The single authority for recognizing a ref in
      * prose: {@link #refsWrittenIn} reads each string value of a reply through here, so the
-     * wire shape lives once. A text with no mentions yields an empty list - that is an
-     * answer, not an error.
+     * wire shape lives once. Only a {@link #REFERENCE} is read: anything else between the same
+     * marks stays text. A text with no mentions yields an empty list - that is an answer, not
+     * an error.
      */
     public static List<String> refsMentionedIn(String text) {
         List<String> refs = new ArrayList<>();
         if (text == null) {
             return refs;
         }
-        Matcher matcher = MENTION.matcher(text);
+        Matcher matcher = REFERENCE.matcher(text);
         while (matcher.find()) {
             String normalized = normalizeToKey(matcher.group(1));
             if (!refs.contains(normalized)) {

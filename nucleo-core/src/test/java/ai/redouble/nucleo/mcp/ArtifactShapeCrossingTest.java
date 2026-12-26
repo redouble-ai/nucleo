@@ -49,7 +49,7 @@ public class ArtifactShapeCrossingTest {
     }
 
     /** Holds another artifact by the INTERFACE, which Jackson cannot instantiate on its own. */
-    @TypeAlias("shape:abstract-holder")
+    @TypeAlias("shape:abstract_holder")
     public static class AbstractHolder extends AbstractArtifact {
         @LLMDescription("The one inside, declared only as an artifact")
         private Artifact inner;
@@ -109,7 +109,7 @@ public class ArtifactShapeCrossingTest {
 
     @Test
     void anInterfaceFieldNamingAnUnknownTypeFailsRatherThanArrivingEmpty() {
-        String wire = "{\"artifact_ref\":\"«artifact:shape:abstract-holder~e1»\","
+        String wire = "{\"artifact_ref\":\"«artifact:shape:abstract_holder~e1»\","
                 + "\"inner\":{\"artifact_ref\":\"«artifact:shape:unheld~e2»\",\"title\":\"newer\"}}";
         // Degrading the whole result is the right answer: an AbstractHolder whose inner came
         // back null would be a result quietly missing the thing it was about.

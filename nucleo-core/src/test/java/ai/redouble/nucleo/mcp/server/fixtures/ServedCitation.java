@@ -16,7 +16,7 @@ import ai.redouble.nucleo.harness.schema.*;
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-04)
  */
-@TypeAlias("link:cite:served-fixture")
+@TypeAlias("link:cite:served_fixture")
 public class ServedCitation extends LinkArtifact {
     @LLMDescription("Digital object identifier - one wrong digit points at nothing")
     private String doi;

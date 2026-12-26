@@ -22,7 +22,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * canonical entry, a written artifact survives a declared duplicate, order is
  * declared-then-first-mention, and {@code ArtifactRegistry.refsMentionedIn} is the one
  * authority for recognizing a ref in prose. {@code ArtifactRegistry.refsWrittenIn} finds the
- * written refs in a parsed reply: every string value at any depth, and no field name.
+ * written refs in a parsed reply: every string value at any depth, and no field name. Only a
+ * reference whose alias is segments joined by colons and whose id is segments joined by
+ * hyphens, each of ASCII letters, digits and underscores, is read in prose, and an artifact
+ * whose reference the application set is registered only when it keeps that rule.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-17)
@@ -148,5 +151,30 @@ public class ArtifactRefCanonicalizationTest {
 
         assertEquals(List.of("«artifact:code~both1»"), answer.getArtifactRefs(),
                 "the declared spelling and the written one are one artifact, kept once");
+    }
+
+    @Test
+    void onlyAReferenceOfLettersDigitsUnderscoresAndItsSeparatorsIsReadInProse() {
+        List<String> refs = ArtifactRegistry.refsMentionedIn("the lamp «artifact:seacore:eldrei:log_event~381-k2p», "
+                + "the note «artifact:Note_2~ab_C9», and what only looks like one: «artifact:clinical-trial~a1», "
+                + "«artifact:link~a.b», «artifact:link~a b», «artifact:link~-a», «artifact:link::cite~a1», «artifact:link~»");
+        assertEquals(List.of("«artifact:seacore:eldrei:log_event~381-k2p»", "«artifact:Note_2~ab_C9»"), refs,
+                "an alias of segments joined by colons and an id of segments joined by hyphens are read; anything else stays text");
+    }
+
+    @Test
+    void anArtifactWhoseReferenceTheApplicationSetIsRegisteredOnlyWhenTheReferenceKeepsTheRule() {
+        ArtifactRegistry registry = new ArtifactRegistry();
+        LinkArtifact kept = new LinkArtifact();
+        kept.setArtifactRef("«artifact:link~381-k2p»");
+        assertEquals("«artifact:link~381-k2p»", registry.register(kept), "an id of two segments joined by a hyphen is a reference");
+        for (String ref : List.of("«artifact:link~a.b»", "«artifact:clinical-trial~a1»", "«artifact:link~a b»", "link~a,b")) {
+            LinkArtifact refused = new LinkArtifact();
+            refused.setArtifactRef(ref);
+            IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> registry.register(refused), ref);
+            assertTrue(refusal.getMessage().contains(ref), "the refusal names the reference: " + refusal.getMessage());
+        }
+        LinkArtifact minted = new LinkArtifact();
+        assertTrue(ArtifactRegistry.REFERENCE.matcher(registry.register(minted)).matches(), "a reference Nucleo mints keeps the rule");
     }
 }

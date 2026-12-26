@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class GenericMCPToolAdapterTest {
 
-    @TypeAlias("mcp-adapter-fixture")
+    @TypeAlias("mcp_adapter_fixture")
     public static class AdapterThing extends AbstractArtifact {
         @LLMDescription("What it is called")
         private String label;
@@ -119,7 +119,7 @@ public class GenericMCPToolAdapterTest {
 
     @Test
     void anUnresolvableAliasFallsBackRatherThanFailing() throws Exception {
-        MCPToolResult result = callWith("{\"artifact_ref\":\"«artifact:nothing-we-know~a7f3b2»\",\"title\":\"x\"}");
+        MCPToolResult result = callWith("{\"artifact_ref\":\"«artifact:nothing_we_know~a7f3b2»\",\"title\":\"x\"}");
         assertInstanceOf(MCPArtifact.class, result.getResultArtifact());
     }
 }

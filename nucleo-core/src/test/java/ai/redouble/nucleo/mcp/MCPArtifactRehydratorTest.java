@@ -21,14 +21,15 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>The degradation ladder is the interesting part: a consumer holding an ancestor but not
  * the exact class still gets a typed artifact, and a consumer holding neither gets null so
- * the caller keeps the generic {@link MCPArtifact} path.
+ * the caller keeps the generic {@link MCPArtifact} path. A payload carrying a reference that
+ * breaks the rule of references, at any depth, takes the generic path too.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-04)
  */
 public class MCPArtifactRehydratorTest {
 
-    @TypeAlias("mcp-rehydrate-fixture")
+    @TypeAlias("mcp_rehydrate_fixture")
     public static class ServedThing extends AbstractArtifact {
         @LLMDescription("What it is called")
         private String label;
@@ -100,8 +101,18 @@ public class MCPArtifactRehydratorTest {
 
     @Test
     void anUnknownRootAliasKeepsTheGenericPath() {
-        String wire = "{\"artifact_ref\":\"«artifact:nothing-we-know~a7f3b2»\",\"title\":\"x\"}";
+        String wire = "{\"artifact_ref\":\"«artifact:nothing_we_know~a7f3b2»\",\"title\":\"x\"}";
         assertNull(MCPArtifactRehydrator.rehydrate(wire));
+    }
+
+    @Test
+    void aPayloadCarryingAReferenceThatBreaksTheRuleKeepsTheGenericPathAtAnyDepth() {
+        String atTheRoot = "{\"artifact_ref\":\"«artifact:link~a7.f3»\",\"title\":\"x\"}";
+        assertNull(MCPArtifactRehydrator.rehydrate(atTheRoot), "a root reference with a dot in its id is no reference");
+        TypeAliasRegistry.register(ListArtifact.class);
+        String deeper = "{\"artifact_ref\":\"«artifact:list~a1»\",\"iterand_type\":\"link\","
+                + "\"iterands\":[{\"artifact_ref\":\"«artifact:link~b 2»\",\"title\":\"y\"}]}";
+        assertNull(MCPArtifactRehydrator.rehydrate(deeper), "a member's reference with a space in its id is no reference either");
     }
 
     @Test
@@ -112,7 +123,7 @@ public class MCPArtifactRehydratorTest {
         second.setLabel("two");
         ListArtifact<ServedThing> sent = new ListArtifact<>();
         sent.setIterands(List.of(first, second));
-        sent.setIterandTypeAlias("mcp-rehydrate-fixture");
+        sent.setIterandTypeAlias("mcp_rehydrate_fixture");
         TypeAliasRegistry.register(ListArtifact.class);
 
         Artifact received = MCPArtifactRehydrator.rehydrate(served(sent));

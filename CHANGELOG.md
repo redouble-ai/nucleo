@@ -5,6 +5,12 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **An artifact reference is now written only in ASCII letters, digits and underscores, with
+  `:` between an alias's segments and `-` between an id's**, so it stands in a markdown link,
+  an address or a file name as it is. `nucleo-processor` refuses any other `@TypeAlias` at
+  compile time and `TypeAliasRegistry` at registration; an artifact whose reference the
+  application set is refused when registered; only a well-formed reference is read in text.
+  Breaking: an alias with a hyphen no longer starts. Rename it with underscores.
 - **Fixed: a conversation that was compacted is no longer refused by a Claude model that
   checks its thinking.** Claude Sonnet 5.6, Opus 5.6 and Fable 5.2 answer 400, "bound to a
   different conversation", when a thinking block comes back after content that has changed

@@ -69,6 +69,11 @@ public final class MCPArtifactRehydrator {
         if (ref == null || !ref.isTextual()) {
             return null;
         }
+        // a reference that breaks the rule of references would be refused when the artifact is
+        // registered here, so a payload carrying one, at any depth, keeps the generic path
+        if (!referencesAreWellFormed(root)) {
+            return null;
+        }
         String alias = ArtifactRegistry.extractAliasFromRef(ref.asText());
         if (alias == null) {
             return null;
@@ -89,5 +94,21 @@ public final class MCPArtifactRehydrator {
                     e.getMessage());
             return null;
         }
+    }
+
+    /** Whether every {@code artifact_ref} in the payload, at any depth, is an {@link ArtifactRegistry#REFERENCE}. */
+    private static boolean referencesAreWellFormed(JsonNode node) {
+        if (node.isObject()) {
+            JsonNode ref = node.get(ARTIFACT_REF);
+            if (ref != null && ref.isTextual() && !ArtifactRegistry.REFERENCE.matcher(ArtifactRegistry.normalizeToKey(ref.asText())).matches()) {
+                return false;
+            }
+        }
+        for (JsonNode child : node) {
+            if (!referencesAreWellFormed(child)) {
+                return false;
+            }
+        }
+        return true;
     }
 }

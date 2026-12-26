@@ -25,6 +25,11 @@ import java.util.regex.*;
  * naming where colons denote IS-A relationships (e.g. {@code "link:cite:pubmed"}
  * means PubMedArticle IS-A CitationArtifact IS-A LinkArtifact).
  *
+ * <p>An alias is one or more segments joined by colons, each segment made of ASCII letters,
+ * digits and underscores ({@link #ALIAS}). An alias with any other character is refused when
+ * its class registers, so a reference that carries it can stand in a link, an address or a
+ * file name as it is.
+ *
  * <p>Initialization scans the named packages for all {@code @TypeAlias}-annotated classes,
  * validates uniqueness, and ensures every concrete {@link Artifact} implementor in them carries
  * the annotation. It runs once per process: a later call is a no-op.
@@ -33,6 +38,10 @@ import java.util.regex.*;
  * @since 0.1 (2026-02-19)
  */
 public class TypeAliasRegistry {
+    /** One segment of an alias, or of an artifact reference's id: ASCII letters, digits and underscores. */
+    public static final String SEGMENT = "[A-Za-z0-9_]+";
+    /** What an alias is: segments joined by colons. {@code nucleo-processor} holds the same pattern for the compile-time check. */
+    public static final Pattern ALIAS = Pattern.compile(SEGMENT + "(?::" + SEGMENT + ")*");
     private static final Logger log = LoggerFactory.getLogger(TypeAliasRegistry.class);
     private static final Map<String, Class<?>> aliasToClass = new ConcurrentHashMap<>();
     private static final Map<Class<?>, String> classToAlias = new ConcurrentHashMap<>();
@@ -94,7 +103,7 @@ public class TypeAliasRegistry {
      * Classes without the annotation are silently ignored.
      *
      * @param clazz the class to register
-     * @throws IllegalStateException if the alias is already registered to a different class
+     * @throws IllegalStateException if the alias is no {@link #ALIAS}, or is already registered to a different class
      */
     public static void register(Class<?> clazz) {
         TypeAlias annotation = clazz.getAnnotation(TypeAlias.class);
@@ -102,6 +111,10 @@ public class TypeAliasRegistry {
             return;
         }
         String alias = annotation.value();
+        if (!ALIAS.matcher(alias).matches()) {
+            throw new IllegalStateException("@TypeAlias(\"" + alias + "\") on " + clazz.getName()
+                    + " is no alias: an alias is segments of ASCII letters, digits and underscores joined by colons");
+        }
         Class<?> existing = aliasToClass.get(alias);
         if (existing != null && existing != clazz) {
             throw new IllegalStateException(

@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class TextFormatterRegistryTest {
 
-    @TypeAlias("test:fmt-note")
+    @TypeAlias("test:fmt_note")
     public static class Note extends AbstractArtifact {
         private String text;
 
@@ -37,7 +37,7 @@ public class TextFormatterRegistryTest {
         }
     }
 
-    @TypeAlias("test:fmt-special-note")
+    @TypeAlias("test:fmt_special_note")
     public static class SpecialNote extends Note {
     }
 
@@ -93,10 +93,10 @@ public class TextFormatterRegistryTest {
         TextFormatterRegistry.register(Note.class, n -> "NOTE: " + n.getText());
         ListArtifact<Note> list = new ListArtifact<>();
         list.setIterands(List.of(note("x"), note("y")));
-        list.setIterandTypeAlias("test:fmt-note");
+        list.setIterandTypeAlias("test:fmt_note");
         String text = TextFormatterRegistry.format(list);
         assertEquals(text, TextFormatterRegistry.format(list), "list formatting is deterministic");
-        assertTrue(text.startsWith("2 test:fmt-note results"), text);
+        assertTrue(text.startsWith("2 test:fmt_note results"), text);
         assertTrue(text.contains("1. NOTE: x"), text);
         assertTrue(text.contains("2. NOTE: y"), text);
         assertTrue(text.indexOf("NOTE: x") < text.indexOf("NOTE: y"), "iterand order is list order");
@@ -107,7 +107,7 @@ public class TextFormatterRegistryTest {
         TextFormatterRegistry.register(Note.class, n -> "NOTE: " + n.getText());
         ListArtifact<Note> inner = new ListArtifact<>();
         inner.setIterands(List.of(note("deep")));
-        inner.setIterandTypeAlias("test:fmt-note");
+        inner.setIterandTypeAlias("test:fmt_note");
         ListArtifact<ListArtifact<Note>> outer = new ListArtifact<>();
         outer.setIterands(List.of(inner));
         outer.setIterandTypeAlias("list");

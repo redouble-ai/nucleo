@@ -8,9 +8,13 @@ package ai.redouble.nucleo.harness.schema;
 
 import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.harness.schema.unaliased.*;
+import ai.redouble.nucleo.processor.*;
 import org.junit.jupiter.api.*;
 
+import javax.tools.*;
 import java.io.*;
+import java.net.*;
+import java.nio.file.*;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,7 +22,9 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * {@link TypeAliasRegistry}: a class registers under its {@code @TypeAlias}, lazily on the first
  * {@code getAlias} if nothing registered it before; a class without the annotation registers as
- * nothing and has no alias; one alias on two classes is refused; {@code resolveAlias} is exact,
+ * nothing and has no alias; an alias with a character other than ASCII letters, digits,
+ * underscores and the colons between its segments is refused, by the same pattern the
+ * compile-time check holds; one alias on two classes is refused; {@code resolveAlias} is exact,
  * {@code resolveAliasWithFallback} climbs the colon hierarchy to the nearest registered parent
  * and answers null past the root; {@code init} scans the named packages and no more, refuses a
  * package with a concrete {@link Artifact} implementor that carries no annotation by naming it,
@@ -29,11 +35,11 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class TypeAliasRegistryTest {
 
-    @TypeAlias("registry-test:parent")
+    @TypeAlias("registry_test:parent")
     public static class Parent extends AbstractArtifact {
     }
 
-    @TypeAlias("registry-test:parent:child")
+    @TypeAlias("registry_test:parent:child")
     public static class Child extends Parent {
     }
 
@@ -59,8 +65,8 @@ class TypeAliasRegistryTest {
 
     @Test
     void aClassRegistersUnderItsAliasLazilyAndBothWays() {
-        assertEquals("registry-test:parent", TypeAliasRegistry.getAlias(Parent.class), "the first lookup registers the class");
-        assertSame(Parent.class, TypeAliasRegistry.resolveAlias("registry-test:parent"), "and the alias resolves back to it");
+        assertEquals("registry_test:parent", TypeAliasRegistry.getAlias(Parent.class), "the first lookup registers the class");
+        assertSame(Parent.class, TypeAliasRegistry.resolveAlias("registry_test:parent"), "and the alias resolves back to it");
     }
 
     @Test
@@ -75,19 +81,19 @@ class TypeAliasRegistryTest {
         Class<?> twin = new TwinLoader().twinOf(Parent.class);
         assertNotSame(Parent.class, twin, "a second class object carrying the same alias");
         IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> TypeAliasRegistry.register(twin));
-        assertTrue(refusal.getMessage().contains("registry-test:parent"), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("registry_test:parent"), refusal.getMessage());
         assertTrue(refusal.getMessage().contains(Parent.class.getName()), "the classes are named: " + refusal.getMessage());
-        assertSame(Parent.class, TypeAliasRegistry.resolveAlias("registry-test:parent"), "the first registration stands");
+        assertSame(Parent.class, TypeAliasRegistry.resolveAlias("registry_test:parent"), "the first registration stands");
     }
 
     @Test
     void resolutionIsExactUnlessAskedToClimbTheHierarchy() {
         TypeAliasRegistry.register(Parent.class);
         TypeAliasRegistry.register(Child.class);
-        assertNull(TypeAliasRegistry.resolveAlias("registry-test:parent:child:grandchild"), "exact lookup knows no hierarchy");
-        assertSame(Child.class, TypeAliasRegistry.resolveAliasWithFallback("registry-test:parent:child:grandchild"), "the nearest registered parent");
-        assertSame(Child.class, TypeAliasRegistry.resolveAliasWithFallback("registry-test:parent:child"), "an exact match first");
-        assertSame(Parent.class, TypeAliasRegistry.resolveAliasWithFallback("registry-test:parent:other"), "one level up");
+        assertNull(TypeAliasRegistry.resolveAlias("registry_test:parent:child:grandchild"), "exact lookup knows no hierarchy");
+        assertSame(Child.class, TypeAliasRegistry.resolveAliasWithFallback("registry_test:parent:child:grandchild"), "the nearest registered parent");
+        assertSame(Child.class, TypeAliasRegistry.resolveAliasWithFallback("registry_test:parent:child"), "an exact match first");
+        assertSame(Parent.class, TypeAliasRegistry.resolveAliasWithFallback("registry_test:parent:other"), "one level up");
         assertNull(TypeAliasRegistry.resolveAliasWithFallback("nobody:knows:this"), "nothing registered at any level");
         assertNull(TypeAliasRegistry.resolveAliasWithFallback(null));
     }
@@ -116,5 +122,44 @@ class TypeAliasRegistryTest {
         assertThrows(UnsupportedOperationException.class, () -> failure.getOffendingClasses().clear(), "the set is read-only");
         assertTrue(failure.getMessage().startsWith("Artifact classes missing @TypeAlias:"), failure.getMessage());
         assertTrue(failure.getMessage().contains(Unaliased.class.getName()) && failure.getMessage().contains("java.lang.Object"), failure.getMessage());
+    }
+
+    @Test
+    void anAliasWithACharacterOtherThanLettersDigitsUnderscoresAndColonsIsRefusedNamingTheClass() throws Exception {
+        for (String alias : List.of("clinical-trial", "link.cite", "drug interaction", "link::cite")) {
+            Class<?> type = compiledWithoutTheProcessor(alias);
+            IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> TypeAliasRegistry.register(type), alias);
+            assertTrue(refusal.getMessage().contains("\"" + alias + "\"") && refusal.getMessage().contains(type.getName()), refusal.getMessage());
+            assertNull(TypeAliasRegistry.resolveAlias(alias), "a refused alias is not registered: " + alias);
+        }
+    }
+
+    @Test
+    void theCompileTimeCheckKnowsTheAnnotationByItsRealNameAndTheRuleByTheSamePattern() {
+        assertEquals(TypeAlias.class.getName(), TypeAliasProcessor.TYPE_ALIAS,
+                "the processor names the annotation the runtime declares");
+        assertEquals(TypeAliasRegistry.ALIAS.pattern(), TypeAliasProcessor.ALIAS,
+                "the processor refuses exactly what the registry refuses");
+    }
+
+    /**
+     * A class carrying the alias, compiled here with no annotation processor: among the test
+     * sources the processor would refuse it before the registry could.
+     */
+    private static Class<?> compiledWithoutTheProcessor(String alias) throws Exception {
+        Path output = Files.createTempDirectory("alias");
+        String simple = "Aliased" + Math.abs(alias.hashCode());
+        String text = "package fixture;\n@ai.redouble.nucleo.harness.schema.TypeAlias(\"" + alias + "\")\npublic class " + simple + " {}\n";
+        JavaFileObject source = new SimpleJavaFileObject(URI.create("string:///fixture/" + simple + ".java"), JavaFileObject.Kind.SOURCE) {
+            @Override
+            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+                return text;
+            }
+        };
+        boolean compiled = ToolProvider.getSystemJavaCompiler().getTask(null, null, null,
+                List.of("-proc:none", "-d", output.toString(), "-cp", System.getProperty("java.class.path")), null, List.of(source)).call();
+        assertTrue(compiled, "the fixture compiles");
+        URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, TypeAliasRegistryTest.class.getClassLoader());
+        return loader.loadClass("fixture." + simple);
     }
 }

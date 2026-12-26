@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class ArtifactRegistryIterandIndexTest {
 
-    @TypeAlias("test:reg-item")
+    @TypeAlias("test:reg_item")
     public static class Item extends AbstractArtifact {
         private String name;
 
@@ -39,7 +39,7 @@ public class ArtifactRegistryIterandIndexTest {
     }
 
     /** Interface-only Artifact implementation - must register without a cast failure. */
-    @TypeAlias("test:reg-iface")
+    @TypeAlias("test:reg_iface")
     public static class InterfaceOnlyArtifact implements Artifact {
         private String artifactRef;
         private final ArtifactSummaries summaries = new ArtifactSummaries();
@@ -77,7 +77,7 @@ public class ArtifactRegistryIterandIndexTest {
         }
         ListArtifact<Item> list = new ListArtifact<>();
         list.setIterands(iterands);
-        list.setIterandTypeAlias("test:reg-item");
+        list.setIterandTypeAlias("test:reg_item");
         return list;
     }
 
@@ -109,7 +109,7 @@ public class ArtifactRegistryIterandIndexTest {
     }
 
     /** Artifact holding another artifact in a plain field, for reachable-walk tests. */
-    @TypeAlias("test:reg-holder")
+    @TypeAlias("test:reg_holder")
     public static class Holder extends AbstractArtifact {
         private Item child;
 
