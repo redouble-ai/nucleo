@@ -90,12 +90,15 @@ public class LLMContextCompactor implements ContextCompactor {
     static final String REASONING_SUMMARY_REQUEST = "The assistant in a long conversation reasoned privately before some of its turns. "
             + "The conversation is being shortened: the turns below stay in it as they are, and the reasoning shown under each of them is removed.\n"
             + "Write a summary of that reasoning for the assistant to continue from: what it concluded, what it decided, what it planned to do next and what it was unsure of. "
+            + "The turns are in the order they were taken, the oldest first. A plan that a later turn carried out is done: state it as done. "
+            + "The assistant reads the summary after the results of the tools the last turn called have arrived: state those calls as made, and as the next step only what the reasoning of the last turn leaves to do after them. "
+            + "State as unsure only what no later turn settled. "
             + "Leave out what the turns themselves say.\n" + KEEP_REFERENCES + "\n\nThe turns, each with its reasoning:\n";
     /**
      * What precedes, in the note the model reads, the summary of the reasoning a compaction
      * dropped from the turns it kept.
      */
-    static final String REASONING_NOTE = "[Summary of the assistant's reasoning in its turns above. This conversation was shortened: the turns were kept and their reasoning was replaced by this summary]: ";
+    static final String REASONING_NOTE = "[Summary of the assistant's reasoning in its turns above. This conversation was shortened: the turns were kept and their reasoning was replaced by this summary. The reasoning of a turn was written before the results of the tools that turn called]: ";
     private final Grade compactionGrade;
     private final Identifiable parent;
     /** The message ids of the turns whose dropped reasoning this compactor already wrote into a note. */
