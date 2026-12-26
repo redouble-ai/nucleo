@@ -81,7 +81,7 @@ sends and counts:
 | Block | Core default and Bedrock Converse | Anthropic | OpenAI |
 |-------|----------------------------------|-----------|--------|
 | Text, JSON, POJO | sent as text, counted | same | same |
-| Tool definition | text form, counted | native, counted as its text form | native, counted as its text form |
+| Tool definition | text form, counted | native, counted as its text form | native, counted at 0.77 of its text form on OpenAI's own endpoints, what OpenAI bills for it, and as its text form on a compatible one |
 | Tool call, tool result | text form, counted | native, counted as their text form | native, counted as their text form |
 | Image | the counter's image rule, floor 85; Claude on Converse by Anthropic's rule | pixels over 750 after scaling, at most 1600 | 85 plus 170 per 512-pixel tile after scaling |
 | File | the counter's file rule | same | same |

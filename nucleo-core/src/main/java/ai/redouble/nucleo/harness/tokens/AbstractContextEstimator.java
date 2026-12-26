@@ -80,7 +80,7 @@ public abstract class AbstractContextEstimator implements ContextEstimator {
         parts.put(ContextPart.OBJECTIVE, counter.countTokens(prepared.systemText()));
         int definitions = 0;
         for (ToolDefinitionBlock td : prepared.toolDefinitions()) {
-            definitions += counter.countTokens(ToolDefinitionBlockEncoder.renderText(td));
+            definitions += countToolDefinition(td);
         }
         parts.put(ContextPart.TOOL_DEFINITIONS, definitions);
         List<ProcessedMessageData> turns = prepared.turns();
@@ -103,6 +103,15 @@ public abstract class AbstractContextEstimator implements ContextEstimator {
         }
         parts.put(ContextPart.MESSAGES, messages);
         return newLedger(spec, parts, () -> conversation.outputReserve(spec));
+    }
+
+    /**
+     * What one tool definition of the request costs on this provider. The default is its text
+     * form under the counter. A provider that bills a definition at something other than the
+     * tokens of its text form overrides.
+     */
+    protected int countToolDefinition(ToolDefinitionBlock definition) {
+        return counter.countTokens(ToolDefinitionBlockEncoder.renderText(definition));
     }
 
     /**

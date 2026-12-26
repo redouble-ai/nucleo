@@ -98,6 +98,10 @@ An OpenAI-compatible endpoint serves models of other families whose tokenizers a
 here, so `openai-compatible`, `openai-compatible-responses` and the embeddings providers count
 with the neutral `cl100k_base` at 1.0. Tool definitions, tool calls and tool results go as
 native JSON and are counted as their text form, the name or call id with the JSON they carry.
+OpenAI rewrites a tool definition into a shorter form of its own before a model reads it and
+bills that, so on OpenAI's own endpoints a definition is counted at 0.77 of its text form
+(`OpenAIContextEstimator.TOOL_DEFINITION_BILLED_SHARE`), the least share measured against
+billed input; a compatible endpoint counts it whole.
 An image is priced by OpenAI's published rule: scaled to fit 2048 pixels on its long
 side and 768 on its short side, cut into 512-pixel tiles, 85 tokens plus 170 per tile; an
 image whose size cannot be read from its header costs 85 or four tokens per KB of its bytes,

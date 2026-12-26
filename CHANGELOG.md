@@ -5,6 +5,15 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Fixed: the estimate of a conversation on OpenAI's own endpoints no longer counts a tool
+  definition at the whole of its JSON.** OpenAI rewrites the definitions into a shorter form
+  before a model reads them and bills that, so a request that is a quarter tool definitions
+  was estimated about 6% high. A definition is now counted at
+  `OpenAIContextEstimator.TOOL_DEFINITION_BILLED_SHARE`, 0.77 of its text form; an
+  OpenAI-compatible endpoint counts it whole as before. Breaking: the constructor of
+  `OpenAIContextEstimator` takes that share as a second argument, and
+  `AbstractContextEstimator` has the new overridable `countToolDefinition`.
+
 - **A chat's exchange can now start with a block of any kind that comes from outside the
   conversation:** `ReactiveThinker.addMessage(ContentBlock)` takes a note no person typed
   (`InfoBlock`), an image, a file, text, JSON or an object, beside `addMessage(String)` for a

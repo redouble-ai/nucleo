@@ -8,6 +8,7 @@ package ai.redouble.nucleo.providers.openai;
 
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.conversation.ContentBlocks.*;
+import ai.redouble.nucleo.harness.llm.encode.*;
 import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.harness.tokens.*;
 import org.junit.jupiter.api.*;
@@ -21,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * as the total and the cached count as its subset, with cache writes at zero; the estimator
  * counts a replayed reasoning item by its length and nothing for a thinking block; OpenAI's own endpoints
  * count on {@code o200k_base} while a compatible endpoint, on either dialect, counts on the
- * neutral encoding; an image costs OpenAI's tile price; a tool call and a tool result count as
+ * neutral encoding; an image costs OpenAI's tile price; a tool definition counts at the share
+ * OpenAI bills of its text form, and as its text form on a compatible endpoint; a tool call and a tool result count as
  * their text form; and what is counted is the rendering the OpenAI client sends.
  *
  * @author Andrey Santrosyan
@@ -160,6 +162,24 @@ class OpenAITokenAccountingTest {
         assertInstanceOf(OpenAIContentFormatter.class, new OpenAISDKClient(WireApi.RESPONSES).getFormatter(), "the OpenAI client renders with the OpenAI formatter");
         assertEquals(conversation.prepareMessagesForLLM(formatter, thinkingActive), conversation.render(formatter, thinkingActive),
                 "the provider's estimator counts the payload the provider's client carries");
+    }
+
+    @Test
+    void aToolDefinitionCountsAtTheShareOpenAIBills_andAsItsTextFormOnACompatibleEndpoint() {
+        ModelSpec gpt = gpt("openai");
+        ToolDefinitionBlock definition = new ToolDefinitionBlock("read_record", "Read one archive record by its key: where it is shelved, a note, and the key of the next record",
+                "{\"type\":\"object\",\"required\":[\"key\"],\"properties\":{\"key\":{\"type\":\"string\",\"description\":\"The key of the record to read\"}}}");
+        ConversationContext conversation = conversation(gpt);
+        conversation.addTool(definition);
+        int textForm = OpenAIContextEstimator.O200K_COUNTER.countTokens(ToolDefinitionBlockEncoder.renderText(definition));
+        assertEquals((int) (textForm * OpenAIContextEstimator.TOOL_DEFINITION_BILLED_SHARE), OpenAIContextEstimator.OPENAI.estimate(conversation, gpt).inputByPart().get(ContextPart.TOOL_DEFINITIONS),
+                "OpenAI rewrites a tool definition into a shorter form of its own and bills that, so it counts below its JSON text form");
+        assertEquals(0.77, OpenAIContextEstimator.TOOL_DEFINITION_BILLED_SHARE, "the least share measured against billed input, so the count leans under");
+        ModelSpec compatible = gpt("openai-compatible");
+        ConversationContext served = conversation(compatible);
+        served.addTool(definition);
+        assertEquals(TiktokenCounter.DEFAULT.countTokens(ToolDefinitionBlockEncoder.renderText(definition)), OpenAIContextEstimator.COMPATIBLE.estimate(served, compatible).inputByPart().get(ContextPart.TOOL_DEFINITIONS),
+                "a compatible endpoint serves models whose rendering of a tool is not known, so the definition counts as its text form");
     }
 
     @Test
