@@ -362,7 +362,9 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
 
             publishReasoning(response, "Thinking", context);
 
-            if (response.isFinalAnswer() && response.getAnswer() != null) {
+            // a final reply without an answer is refused by the reply's validation, so a final
+            // reply here carries one
+            if (response.getFinalAnswer()) {
                 // the model's reply is the exchange's record in the conversation, stored when it
                 // arrived; a second assistant turn holding the answer's text would be replayed
                 // after it on every later call, for the model to imitate.

@@ -16,6 +16,10 @@ import java.util.*;
  * <p>
  * Either contains tool calls to execute or a final answer.
  * The LLM decides when it has enough information to provide the final answer.
+ * <p>
+ * Whether the reply is final is the model's statement, and nothing assumes it: a reply that
+ * calls no tool and does not state {@code final_answer} leaves it null and fails the
+ * required-field check, so the model is told its reply was not in the format.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2025-09-22)
@@ -24,7 +28,7 @@ import java.util.*;
 public class ThinkingResponse<O> extends StringReasonablePojo {
     @LLMDescription("Set to true when you have enough information to provide the final answer")
     @LLMRequired
-    private boolean finalAnswer;
+    private Boolean finalAnswer;
 
     @LLMDescription("The final answer text (required when finalAnswer is true, null otherwise)")
     private O answer;
@@ -33,19 +37,21 @@ public class ThinkingResponse<O> extends StringReasonablePojo {
     private List<ToolCall> toolCalls;
 
     public ThinkingResponse() {
-        // Default to needing more information
-        this.finalAnswer = false;
         this.toolCalls = new ArrayList<>();
         // Set concrete SimpleReasoning type
         this.setReasoning(new SimpleReasoning());
-
     }
 
-    public boolean isFinalAnswer() {
+    /**
+     * Whether the model stated that this reply is its final answer; null when the reply
+     * did not say. A reply that reaches a thinker has passed the required-field check, so
+     * there it is never null.
+     */
+    public Boolean getFinalAnswer() {
         return finalAnswer;
     }
 
-    public void setFinalAnswer(boolean finalAnswer) {
+    public void setFinalAnswer(Boolean finalAnswer) {
         this.finalAnswer = finalAnswer;
     }
 

@@ -350,7 +350,13 @@ useful reaction is to re-ask: a wrong shape passed on instead reaches the loop's
 cast, where it becomes a `ClassCastException` inside a `SystemException` that ends the run
 and tells the model nothing. Both loops put the correction to the model: the
 single-objective loop and a reactive exchange each append it and ask again. A null or absent
-answer is no answer yet, not a wrong shape.
+answer in a turn that is not final is no answer yet, not a wrong shape; in a turn that states
+`final_answer: true` it is refused (`ThinkingResponseHandler.FINAL_REPLY_WITHOUT_ANSWER`),
+and so is a turn that states no `final_answer` at all: `ThinkingResponse` assumes no value
+for it, so the required-field check finds it missing. A turn that calls a tool is not final
+whatever its text says, on both the text and the native tool-calling path. With no tool
+call, text that cannot be parsed is the reply and is corrected as a parse failure, a
+thinking block beside it or not. `FinalAnswerCorrectionTest` pins each case.
 
 A right-shaped answer whose declared field is mistyped fails inside the decoder instead,
 and that refusal too is composed from the schema rather than from the decoder's complaint:

@@ -111,7 +111,7 @@ public class ThinkingResponseHandlerToolUseTest {
         assertEquals("ghost_tool", ghost.getToolName());
         assertTrue(known.getInput() instanceof StubInput, "registered tool input is parsed to its typed POJO");
         assertNotNull(ghost.getInput(), "unregistered tool keeps its raw input so the call can still be answered");
-        assertFalse(response.isFinalAnswer(), "a turn carrying tool calls is not a final answer");
+        assertEquals(Boolean.FALSE, response.getFinalAnswer(), "a turn carrying tool calls is not a final answer");
     }
 
     @Test
@@ -145,7 +145,7 @@ public class ThinkingResponseHandlerToolUseTest {
         List<ToolCall> calls = response.getToolCalls();
         assertEquals(1, calls.size(), "the block is the record of the call in the text, not a second call");
         assertEquals("known_tool#1", calls.get(0).getToolUseId(), "and the call has the id its result was recorded under");
-        assertFalse(response.isFinalAnswer());
+        assertEquals(Boolean.FALSE, response.getFinalAnswer());
     }
 
     @Test

@@ -220,18 +220,18 @@ public abstract class SingleObjectiveThinker<I extends ThinkerInput, O extends T
 
             publishReasoning(response, "Reasoning", context);
 
-            if (response.isFinalAnswer()) {
+            if (response.getFinalAnswer()) {
                 context.publishUserProgress("Completed", "Analysis complete - preparing final answer", 95);
 
+                // Never null: a final reply without an answer is refused by the reply's
+                // validation and corrected before it reaches this loop. The answer carries
+                // the objects it selected: the reply gate resolved them
                 finalAnswer = response.getAnswer();
-                if (finalAnswer != null) {
-                    // The answer carries the objects it selected: the reply gate resolved them
-                    if (!acceptAnswer(finalAnswer, conversation, context)) {
-                        finalAnswer = null;
-                        continue;
-                    }
-                    streamAnswer(finalAnswer, context);
+                if (!acceptAnswer(finalAnswer, conversation, context)) {
+                    finalAnswer = null;
+                    continue;
                 }
+                streamAnswer(finalAnswer, context);
                 return;
             }
 

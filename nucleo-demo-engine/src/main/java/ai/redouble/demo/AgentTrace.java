@@ -389,7 +389,7 @@ public final class AgentTrace implements StreamedRun {
     /** What the model decided this turn: whether it answered, its reasoning, and the calls it asked for with their arguments. */
     private static Map<String, Object> turn(ThinkingResponse<?> response) {
         Map<String, Object> turn = new LinkedHashMap<>();
-        turn.put("finalAnswer", response.isFinalAnswer());
+        turn.put("finalAnswer", response.getFinalAnswer());
         turn.put("reasoning", response.getReasoning() != null ? response.getReasoning().getUserFriendlyDescription() : null);
         List<Map<String, Object>> calls = new ArrayList<>();
         if (response.getToolCalls() != null) {

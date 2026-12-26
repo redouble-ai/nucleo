@@ -440,13 +440,17 @@ is submitted. Each result goes back to the model, and so does each failure, as t
 explanation of the exception the tool threw: the model sees why a call failed and whether
 trying again can help, and nothing in your thinker has to handle it.
 
-A final answer is read into your answer class. An answer that does not fit goes back to the
-model to be corrected ([Answers as Java objects](../harness/schema/PACKAGE.md)); the artifacts
-it names are looked up ([Artifacts](../harness/artifacts/PACKAGE.md)); and the checks the
-thinker declares in `declareValidationGuardrails()` run against it while the conversation is
-still open. A check that refuses the answer sends the reason to the model as a correction,
-and the model answers again with everything it knows ([Scope and the trust
-boundary](guardrails/PACKAGE.md)).
+A final answer is read into your answer class. A final answer that cannot be read goes back
+to the model as a correction, whatever made it unreadable: a reply that does not state
+`final_answer` is not in the format, and a reply that states `final_answer: true` with no
+answer has nothing to read. A reply that states `final_answer: false` and calls no tool is
+answered with a request to call a tool or give the final answer. An answer that does not fit
+goes back to the model to be corrected ([Answers as Java
+objects](../harness/schema/PACKAGE.md)); the artifacts it names are looked up
+([Artifacts](../harness/artifacts/PACKAGE.md)); and the checks the thinker declares in
+`declareValidationGuardrails()` run against it while the conversation is still open. A check
+that refuses the answer sends the reason to the model as a correction, and the model answers
+again with everything it knows ([Scope and the trust boundary](guardrails/PACKAGE.md)).
 
 A thinker stops after `SingleObjectiveThinker.DEFAULT_MAX_ITERATIONS` turns, 50, unless
 `setMaxIterations` sets another limit. A run that reaches the limit ends without an answer,

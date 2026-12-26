@@ -39,6 +39,12 @@ import java.util.regex.*;
  */
 public class ThinkingResponseHandler<O> implements ResponseHandler<ThinkingResponse<O>> {
     private static final Logger log = LoggerFactory.getLogger(ThinkingResponseHandler.class);
+    /**
+     * The validation error of a reply that states {@code final_answer: true} and carries no
+     * answer, in the form of the required-field errors it is reported beside.
+     */
+    static final String FINAL_REPLY_WITHOUT_ANSWER =
+            "[ThinkingResponse] Field 'answer' is null while 'final_answer' is true - a final reply must carry its answer";
     private final ToolRegistry toolRegistry;
     private final PojoResponseHandler<ThinkingResponse<O>> baseHandler;
     private final ResponseHandler<O> answerHandler;
@@ -84,9 +90,21 @@ public class ThinkingResponseHandler<O> implements ResponseHandler<ThinkingRespo
 
         convertToolInputs(response);
         convertAnswer(response);
+        settleFinality(response);
         identifyTextToolCalls(response);
 
         return response;
+    }
+
+    /**
+     * A turn that calls tools is not a final answer, whatever its text says. A turn that calls
+     * none is final only by the model's own statement, and one that makes none keeps
+     * {@code final_answer} null, for the required-field check to tell the model.
+     */
+    private void settleFinality(ThinkingResponse<O> response) {
+        if (!response.getToolCalls().isEmpty()) {
+            response.setFinalAnswer(false);
+        }
     }
 
     /**
@@ -185,7 +203,7 @@ public class ThinkingResponseHandler<O> implements ResponseHandler<ThinkingRespo
         if (!textContent.isEmpty()) {
             try {
                 ThinkingResponse<O> parsedResponse = baseHandler.parse(textContent.toString());
-                response.setFinalAnswer(parsedResponse.isFinalAnswer());
+                response.setFinalAnswer(parsedResponse.getFinalAnswer());
                 response.setAnswer(parsedResponse.getAnswer());
                 convertAnswer(response);
                 if (parsedResponse.getToolCalls() != null && !parsedResponse.getToolCalls().isEmpty()) {
@@ -195,24 +213,19 @@ public class ThinkingResponseHandler<O> implements ResponseHandler<ThinkingRespo
                 response.setReasoning(resolveReasoning(thinkingContent.toString(), textContent.toString(), parsedResponse.getReasoning()));
             }
             catch (IOException e) {
-                if (response.getToolCalls().isEmpty() && thinkingContent.isEmpty()) {
-                    throw e; // No tool calls, no thinking - text must be valid JSON
+                if (response.getToolCalls().isEmpty()) {
+                    // With no tool call the text is the reply, and a reply that cannot be read
+                    // is the model's to correct, a thinking block beside it or not
+                    throw e;
                 }
                 response.setReasoning(resolveReasoning(thinkingContent.toString(), textContent.toString(), null));
             }
         }
         else if (!thinkingContent.isEmpty()) {
             response.setReasoning(resolveReasoning(thinkingContent.toString(), "", null));
-            response.setFinalAnswer(response.getToolCalls().isEmpty());
-        }
-        else {
-            response.setFinalAnswer(response.getToolCalls().isEmpty());
         }
 
-        // Safety: if tool calls are present, this is not a final answer regardless of text
-        if (!response.getToolCalls().isEmpty()) {
-            response.setFinalAnswer(false);
-        }
+        settleFinality(response);
         identifyTextToolCalls(response);
 
         return response;
@@ -396,7 +409,9 @@ public class ThinkingResponseHandler<O> implements ResponseHandler<ThinkingRespo
      * the model inside this envelope's; validating only the envelope would publish
      * {@code (REQUIRED)} on the answer's fields and never check them, so an answer carrying
      * none of them would arrive as an all-null object indistinguishable from a real one. A turn
-     * that calls a tool has no answer and is judged on the envelope alone.
+     * that calls a tool has no answer and is judged on the envelope alone. A turn that states
+     * {@code final_answer: true} and carries no answer is refused: the model said it was done
+     * and there is nothing to read.
      */
     @Override
     @SuppressWarnings("unchecked")
@@ -405,6 +420,9 @@ public class ThinkingResponseHandler<O> implements ResponseHandler<ThinkingRespo
         Object answer = response == null ? null : response.getAnswer();
         if (answer != null) {
             errors.addAll(answerHandler.getValidationErrors((O)answer));
+        }
+        else if (response != null && Boolean.TRUE.equals(response.getFinalAnswer())) {
+            errors.add(FINAL_REPLY_WITHOUT_ANSWER);
         }
         return errors;
     }

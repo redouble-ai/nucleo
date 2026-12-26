@@ -5,6 +5,18 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Fixed: a final answer that cannot be read is no longer dropped without telling the
+  model.** A reply that did not state `final_answer` was read as `final_answer: false`, so a
+  final answer whose JSON object closed before its last field was answered with a request to
+  call a tool, and the model, believing it had answered, could repeat it until the turn limit.
+  A reply that stated `final_answer: true` with no answer ended the run without one. Both are
+  now put to the model as a correction naming what was missing, within the budget of every
+  correction of a reply, and its next readable reply is accepted. With no tool call, text that
+  cannot be parsed now goes to the correction as well when a thinking block stands beside it;
+  before, it was filed as reasoning. Breaking: `ThinkingResponse.isFinalAnswer()` is now
+  `getFinalAnswer()`, returning a `Boolean` that is null when the reply did not say, and
+  `setFinalAnswer` takes a `Boolean`.
+
 - **A compaction now asks for a stored prefix that ends on what it wrote.** The last
   message a compaction writes ahead of the exchange being answered states
   `Cacheability.PREFERRED`, so on a provider that takes cache breakpoints the compacted

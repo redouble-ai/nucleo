@@ -18,6 +18,8 @@ import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.tools.*;
 import org.junit.jupiter.api.*;
 
+import java.util.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -53,24 +55,36 @@ public class LLMCallCorrectionTest {
         return Job.workflow("llmcall-correction-test", "llmcall-correction-test");
     }
 
-    /** Client whose provider answers with the given raw content, or throws. */
+    /**
+     * Client whose provider answers with the given raw contents in turn, the last one again on
+     * every later call, or throws.
+     */
     static final class CannedClient extends AbstractLLMClient<String> {
-        private final String rawContent;
+        private final List<String> replies;
         private final LLMStopReason stopReason;
         private final RuntimeException toThrow;
+        private int served;
 
         CannedClient(String rawContent) {
-            this(rawContent, LLMStopReason.END_TURN);
+            this(List.of(rawContent), LLMStopReason.END_TURN);
+        }
+
+        CannedClient(List<String> replies) {
+            this(replies, LLMStopReason.END_TURN);
         }
 
         CannedClient(String rawContent, LLMStopReason stopReason) {
-            this.rawContent = rawContent;
+            this(List.of(rawContent), stopReason);
+        }
+
+        private CannedClient(List<String> replies, LLMStopReason stopReason) {
+            this.replies = replies;
             this.stopReason = stopReason;
             this.toThrow = null;
         }
 
         CannedClient(RuntimeException toThrow) {
-            this.rawContent = null;
+            this.replies = null;
             this.stopReason = null;
             this.toThrow = toThrow;
         }
@@ -92,7 +106,7 @@ public class LLMCallCorrectionTest {
             }
             LLMResponse<T> response = new LLMResponse<>(request);
             response.setStopReason(stopReason);
-            response.getResponseMessage().overwriteRawContent(rawContent);
+            response.getResponseMessage().overwriteRawContent(replies.get(Math.min(served++, replies.size() - 1)));
             return response;
         }
 
@@ -118,7 +132,7 @@ public class LLMCallCorrectionTest {
     }
 
     /** LLMCall wired to the canned client through the tool base's client seam. */
-    static final class TestableCall extends LLMCall<StrictAnswer> {
+    static final class TestableCall<T> extends LLMCall<T> {
         private final CannedClient client;
 
         TestableCall(ConversationContext conversation, CannedClient client) {
@@ -140,7 +154,7 @@ public class LLMCallCorrectionTest {
     /** The output the seat declares; below the small tier's ceiling so an escalation has room to grow. */
     private static final int DECLARED_OUTPUT = 16_000;
 
-    private static <T> ConversationContext conversationExpecting(PojoResponseHandler<T> handler) {
+    static <T> ConversationContext conversationExpecting(ResponseHandler<T> handler) {
         ConversationContext conversation = TestModels.conversation(TestModels.small());
         conversation.setDepth(Depth.IMMEDIATE);
         conversation.setOutputDeclaration(OutputDeclaration.of(DECLARED_OUTPUT));
@@ -157,26 +171,6 @@ public class LLMCallCorrectionTest {
 
         public CitationArtifact getBest() { return best; }
         public void setBest(CitationArtifact best) { this.best = best; }
-    }
-
-    /** LLMCall for the citing answer, wired to the canned client through the same seam. */
-    static final class CitingCall extends LLMCall<CitingAnswer> {
-        private final CannedClient client;
-
-        CitingCall(ConversationContext conversation, CannedClient client) {
-            super(root(), conversation);
-            this.client = client;
-            client.setModel(TestModels.small());
-            // what the thinker and the dispatcher do before execute: declare the seat's grade,
-            // wire the conversation and resolve its seat
-            setGrade(Grade.SMALL);
-            getRequirements().getModelBindings().getFirst().resolve(TestModels.small());
-        }
-
-        @Override
-        protected LLMClient client(JobResources resources) {
-            return client;
-        }
     }
 
     /** An artifact whose long field is content no model may paraphrase, so its summary needs no job. */
@@ -197,7 +191,7 @@ public class LLMCallCorrectionTest {
         String ref = conversation.getArtifactRegistry().register(table);
         conversation.addToolResult("call-1", "{\"table\":{\"@ref\":\"" + ref + "\"}}", false);
         assertNull(table.getSummaries().get("cells"), "registering an artifact summarizes nothing");
-        new CitingCall(conversation, new CannedClient("{}"));
+        new TestableCall<CitingAnswer>(conversation, new CannedClient("{}"));
         assertNotNull(table.getSummaries().get("cells"),
                 "the summaries are made when the call is built, on its builder's thread, so the call renders the conversation with every summary already kept");
     }
@@ -208,7 +202,7 @@ public class LLMCallCorrectionTest {
         CitationArtifact held = new CitationArtifact();
         held.setDoi("10.1038/s41586-024-07386-0");
         String ref = conversation.getArtifactRegistry().register(held);
-        CitingCall call = new CitingCall(conversation, new CannedClient("{\"best\": {\"artifact_ref\": \"" + ref + "\", \"doi\": \"10.9999/invented\"}}"));
+        TestableCall<CitingAnswer> call = new TestableCall<>(conversation, new CannedClient("{\"best\": {\"artifact_ref\": \"" + ref + "\", \"doi\": \"10.9999/invented\"}}"));
 
         CitingAnswer answer = call.execute(null, null);
         assertSame(held, answer.getBest(), "the answer carries the object the registry holds under the reference the model chose");
@@ -218,7 +212,7 @@ public class LLMCallCorrectionTest {
     @Test
     void anArtifactTheRegistryDoesNotHoldIsCorrected_thenSurfaces() {
         ConversationContext conversation = conversationExpecting(new PojoResponseHandler<>(CitingAnswer.class));
-        CitingCall call = new CitingCall(conversation, new CannedClient("{\"best\": {\"artifact_ref\": \"«artifact:link:cite~never1»\", \"doi\": \"10.9999/invented\"}}"));
+        TestableCall<CitingAnswer> call = new TestableCall<>(conversation, new CannedClient("{\"best\": {\"artifact_ref\": \"«artifact:link:cite~never1»\", \"doi\": \"10.9999/invented\"}}"));
 
         for (int attempt = 1; attempt <= LLMCall.MAX_CORRECTIONS; attempt++) {
             assertThrows(ResponseCorrectionRetryException.class, () -> call.execute(null, null),
@@ -233,7 +227,7 @@ public class LLMCallCorrectionTest {
     @Test
     void theCallWiresTheThinkersConversationOnce_andRewiresAFreshBindingPerAttempt() {
         ConversationContext conversation = conversationExpecting(new PojoResponseHandler<>(StrictAnswer.class));
-        TestableCall call = new TestableCall(conversation, new CannedClient("{\"verdict\": \"yes\"}"));
+        TestableCall<StrictAnswer> call = new TestableCall<>(conversation, new CannedClient("{\"verdict\": \"yes\"}"));
         ModelBinding first = call.getRequirements().getModelBindings().getFirst();
         ModelBinding second = call.getRequirements().getModelBindings().getFirst();
         assertSame(conversation, first.getConversation(), "the thinker's conversation itself is wired, never a copy");
@@ -274,7 +268,7 @@ public class LLMCallCorrectionTest {
     @Test
     void unparseableResponseFeedsACorrectionBack_boundedThenSurfacesTheParseFailure() {
         ConversationContext conversation = conversationExpecting(new PojoResponseHandler<>(StrictAnswer.class));
-        TestableCall call = new TestableCall(conversation, new CannedClient("this is not json"));
+        TestableCall<StrictAnswer> call = new TestableCall<>(conversation, new CannedClient("this is not json"));
         int before = conversation.getMessages().size();
 
         for (int attempt = 1; attempt <= LLMCall.MAX_CORRECTIONS; attempt++) {
@@ -299,7 +293,7 @@ public class LLMCallCorrectionTest {
     @Test
     void validationFailureCorrects_thenSurfacesOnExhaustion() {
         ConversationContext conversation = conversationExpecting(new PojoResponseHandler<>(StrictAnswer.class));
-        TestableCall call = new TestableCall(conversation, new CannedClient("{}"));
+        TestableCall<StrictAnswer> call = new TestableCall<>(conversation, new CannedClient("{}"));
 
         for (int attempt = 1; attempt <= LLMCall.MAX_CORRECTIONS; attempt++) {
             assertThrows(ResponseCorrectionRetryException.class, () -> call.execute(null, null),
@@ -319,7 +313,7 @@ public class LLMCallCorrectionTest {
         OutgoingMessage<?> outgoing = (OutgoingMessage<?>)conversation.getMessages().get(conversation.getMessages().size() - 1);
         ModelSpec model = TestModels.small();
         assertTrue(model.getMaxOutputTokens() > DECLARED_OUTPUT, "fixture assumption: room above the declaration");
-        TestableCall call = new TestableCall(conversation, new CannedClient("{\"verdict\": \"cut of", LLMStopReason.MAX_TOKENS));
+        TestableCall<StrictAnswer> call = new TestableCall<>(conversation, new CannedClient("{\"verdict\": \"cut of", LLMStopReason.MAX_TOKENS));
 
         OutputTruncationRetryException raised = assertThrows(OutputTruncationRetryException.class, () -> call.execute(null, null));
         assertEquals(DECLARED_OUTPUT, raised.getPreviousBudget(), "the budget that truncated is the declaration");
