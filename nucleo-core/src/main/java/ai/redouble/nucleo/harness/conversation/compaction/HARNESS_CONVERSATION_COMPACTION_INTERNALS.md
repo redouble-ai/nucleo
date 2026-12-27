@@ -30,7 +30,7 @@ alone. Compaction shrinks input and nothing else, so the room a call needs for i
 no part of its arithmetic: if the input is small and the reserve is what does not fit, no
 compaction can help, and the client's pre-flight is the check that says so. `needsCompaction` answers yes when the input is over the effective limit by more than one
 average round (`averageRound`: the conversation's `averageRoundTokens`, never less than
-`ROUND_FLOOR_TOKENS` nor more than `effectiveLimit`), or over `max_context_tokens` times
+`roundFloor`, which is `ROUND_FLOOR_FRACTION` of the effective limit, nor more than `effectiveLimit`), or over `max_context_tokens` times
 the trigger whatever the round. A conversation still above the
 comfort window after every step is accepted as long as its input fits `max_context_tokens`;
 only that failure is a `ContextOverflowException`, and it names the input by part. A caller

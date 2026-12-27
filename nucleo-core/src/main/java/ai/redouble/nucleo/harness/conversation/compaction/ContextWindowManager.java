@@ -64,10 +64,12 @@ public class ContextWindowManager {
      */
     static final int SUMMARY_TOKENS = 1_000;
     /**
-     * The least the average round is taken as, so that a run of small rounds does not set a
-     * margin smaller than one large tool result.
+     * The least the average round is taken as, a fraction of the effective limit, so that a
+     * run of small rounds does not set a margin smaller than one large tool result. A share
+     * of the window and no count of tokens, so the margin follows the window a thinker or a
+     * catalog entry declares: 12,800 tokens at the default comfort window.
      */
-    static final int ROUND_FLOOR_TOKENS = 10_000;
+    static final double ROUND_FLOOR_FRACTION = 0.1;
     private final ModelSpec model;
     private final Identifiable parent;
     private final int comfortContextTokens;
@@ -106,14 +108,19 @@ public class ContextWindowManager {
 
     /**
      * The conversation's average round, the measure of every decision here: the tokens it has
-     * gained per call to its model, never taken as less than {@link #ROUND_FLOOR_TOKENS} and
+     * gained per call to its model, never taken as less than {@link #roundFloor()} and
      * never as more than {@link #effectiveLimit()}. The ceiling bounds what an agent with
      * very large rounds is left alone at: twice the effective limit.
      */
     int averageRound(ConversationContext context) {
         Integer gained = context.averageRoundTokens();
         // null: no round has been counted yet, so the floor is all there is to go by
-        return Math.min(effectiveLimit(), gained == null ? ROUND_FLOOR_TOKENS : Math.max(ROUND_FLOOR_TOKENS, gained));
+        return Math.min(effectiveLimit(), gained == null ? roundFloor() : Math.max(roundFloor(), gained));
+    }
+
+    /** The least the average round is taken as: {@link #ROUND_FLOOR_FRACTION} of the effective limit. */
+    int roundFloor() {
+        return (int)(effectiveLimit() * ROUND_FLOOR_FRACTION);
     }
 
     /**

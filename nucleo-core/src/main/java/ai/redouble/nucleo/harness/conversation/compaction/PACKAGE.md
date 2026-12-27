@@ -30,7 +30,8 @@ Compaction does not start at the limit itself. It is measured in the conversatio
 rounds, a round being one call to the model with the results of the tools it asked for:
 
 - **The average round** is the number of tokens the conversation has gained per round since
-  it began. It is never taken as less than 10,000, nor as more than the limit, so an agent
+  it began. It is never taken as less than a tenth of the limit, 12,800 tokens with the
+  default comfort window, nor as more than the limit, so an agent
   with very large rounds is left alone at most up to twice the limit.
 - **Compaction starts** when the conversation is over the limit by more than one average
   round. Closer to the limit it is left alone, because a compaction there buys less than it

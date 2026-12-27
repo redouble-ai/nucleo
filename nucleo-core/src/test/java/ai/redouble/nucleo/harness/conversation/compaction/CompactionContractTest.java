@@ -820,7 +820,7 @@ public class CompactionContractTest {
 
     /** A conversation past the manager's trigger by more than one average round yet inside the model's hard context, so the steps run and the result is accepted. */
     private ConversationContext conversationPastTheTrigger(ContextWindowManager manager) {
-        int target = manager.effectiveLimit() + ContextWindowManager.ROUND_FLOOR_TOKENS + 2_000;
+        int target = manager.effectiveLimit() + manager.roundFloor() + 2_000;
         int measured = manager.estimate(hugeConversation(target)).inputTokens();
         // the repeated unit tokenizes a little tighter than one copy of it, so size by the measured ratio
         ConversationContext context = hugeConversation((int)((long)target * target / measured));
@@ -886,11 +886,11 @@ public class CompactionContractTest {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(null);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        int aim = manager.effectiveLimit() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS;
+        int aim = manager.effectiveLimit() - 2 * manager.roundFloor();
         ConversationContext context = TestModels.conversation(model);
         context.getMessages().add(user("USER-QUESTION", false));
         // the repeated unit tokenizes about a tenth tighter than one copy of it, so each exchange is sized a little over a fifth of the trigger point
-        int each = (int)((manager.effectiveLimit() + ContextWindowManager.ROUND_FLOOR_TOKENS) / 5 * 1.15);
+        int each = (int)((manager.effectiveLimit() + manager.roundFloor()) / 5 * 1.15);
         for (String call : List.of("A", "B", "C", "D", "E")) {
             addExchange(context, call, each);
         }
@@ -931,7 +931,7 @@ public class CompactionContractTest {
         assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
         manager.ensureFits(context, estimate);
         int left = manager.estimate(context).inputTokens();
-        assertTrue(left > manager.effectiveLimit() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS, "fixture: the newest exchange alone keeps the conversation over the aim, at " + left);
+        assertTrue(left > manager.effectiveLimit() - 2 * manager.roundFloor(), "fixture: the newest exchange alone keeps the conversation over the aim, at " + left);
         assertEquals(List.of("LIGHT", "oldest 1", "AGGRESSIVE"), compactor.steps, "the one earlier exchange was summarized, AGGRESSIVE followed because the aim was not reached, and MAXIMUM did not run");
         assertFalse(manager.needsCompaction(context, manager.estimate(context)));
     }
@@ -942,7 +942,7 @@ public class CompactionContractTest {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(null);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, (int)((manager.effectiveLimit() + 2 * ContextWindowManager.ROUND_FLOOR_TOKENS) * 1.1));
+        ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, (int)((manager.effectiveLimit() + 2 * manager.roundFloor()) * 1.1));
         TokenLedger estimate = manager.estimate(context);
         assertTrue(estimate.inputTokens() < model.getMaxContextTokens() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER, "fixture: under the model's hard context at " + estimate.inputTokens());
         manager.ensureFits(context, estimate);
@@ -956,7 +956,7 @@ public class CompactionContractTest {
         FutileCompactor futile = new FutileCompactor();
         ManagedWindow manager = new ManagedWindow(model, futile);
         // sized over the line by nearly a round as one copy of the unit counts; repeated, it tokenizes about a tenth tighter and lands between the line and the round
-        ConversationContext context = hugeConversation((int)((manager.effectiveLimit() + ContextWindowManager.ROUND_FLOOR_TOKENS / 2) * 1.1));
+        ConversationContext context = hugeConversation((int)((manager.effectiveLimit() + manager.roundFloor() / 2) * 1.1));
         TokenLedger estimate = manager.estimate(context);
         assertTrue(estimate.inputTokens() > manager.effectiveLimit(), "fixture: over the trigger line at " + estimate.inputTokens());
         assertFalse(manager.needsCompaction(context, estimate), "over the line by less than one average round");
@@ -973,7 +973,7 @@ public class CompactionContractTest {
         ConversationContext context = conversationPastTheTrigger(manager);
         manager.ensureFits(context, manager.estimate(context));
         assertEquals(List.of("LIGHT"), compactor.steps, "LIGHT reached the aim, and nothing ran after it");
-        assertTrue(manager.estimate(context).inputTokens() <= manager.effectiveLimit() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS);
+        assertTrue(manager.estimate(context).inputTokens() <= manager.effectiveLimit() - 2 * manager.roundFloor());
     }
 
     /** The trigger is the margin kept at the model's hard context: a conversation past that context times the trigger is compacted though it is under the effective limit. */
@@ -996,7 +996,8 @@ public class CompactionContractTest {
         ContextWindowManager manager = new ContextWindowManager(model, ROOT, null, null);
         ConversationContext context = TestModels.conversation(model);
         assertNull(context.averageRoundTokens(), "no round before the conversation was measured twice");
-        assertEquals(ContextWindowManager.ROUND_FLOOR_TOKENS, manager.averageRound(context), "so the floor is the round");
+        assertEquals(manager.effectiveLimit() / 10, manager.roundFloor(), "the floor is a tenth of the effective limit");
+        assertEquals(manager.roundFloor(), manager.averageRound(context), "so the floor is the round");
         context.measuredBeforeCall(20_000);
         context.measuredBeforeCall(60_000);
         context.measuredBeforeCall(120_000);
@@ -1009,7 +1010,7 @@ public class CompactionContractTest {
         small.measuredBeforeCall(1_000);
         small.measuredBeforeCall(3_000);
         assertEquals(2_000, small.averageRoundTokens());
-        assertEquals(ContextWindowManager.ROUND_FLOOR_TOKENS, manager.averageRound(small), "a round under the floor is taken as the floor");
+        assertEquals(manager.roundFloor(), manager.averageRound(small), "a round under the floor is taken as the floor");
         ConversationContext huge = TestModels.conversation(model);
         huge.measuredBeforeCall(1_000);
         huge.measuredBeforeCall(1_000 + 3 * manager.effectiveLimit());
@@ -1136,7 +1137,7 @@ public class CompactionContractTest {
     void overOptimalButUnderModelLimitIsAccepted_onTheInputAlone() throws Exception {
         ModelSpec model = TestModels.small();
         int optimal = Math.min(128_000, model.getMaxContextTokens());
-        int overThresholdUnderLimit = optimal + ContextWindowManager.ROUND_FLOOR_TOKENS;
+        int overThresholdUnderLimit = optimal + (int)(optimal * ContextWindowManager.ROUND_FLOOR_FRACTION);
         // The fixture only makes sense on a model whose window leaves headroom above the
         // compaction threshold; TestModels.small() does.
         assertTrue(overThresholdUnderLimit < model.getMaxContextTokens(), "fixture sanity: " + overThresholdUnderLimit + " < " + model.getMaxContextTokens());
