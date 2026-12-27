@@ -98,9 +98,12 @@ public class ContextWindowManager {
 
     /**
      * Ensures the conversation fits within acceptable limits, compacting if needed. A
-     * compaction first removes the artifacts every message shows
-     * ({@link ConversationContext#removeShownArtifacts}) and stops there when the conversation
-     * then fits. Otherwise the ladder walks LIGHT, MODERATE and AGGRESSIVE as best-effort rungs (a failed summary keeps the
+     * compaction first removes the artifacts shown by every message before the model's
+     * latest turn ({@link ConversationContext#removeShownArtifactsBeforeNewestExchange}) and
+     * stops there when the conversation then fits; the results that answer that turn keep
+     * theirs until AGGRESSIVE, which summarizes them and so begins by removing the artifacts
+     * they show too ({@link ConversationContext#removeShownArtifacts}), stopping there when
+     * that is enough. Otherwise the ladder walks LIGHT, MODERATE and AGGRESSIVE as best-effort rungs (a failed summary keeps the
      * originals and the walk continues), then MAXIMUM, whose failures propagate loudly instead
      * of degrading. The summaries of LIGHT and MODERATE come from a model of the compactor's
      * grade whose context window is at least {@link #effectiveLimit()}; the one summary of the
@@ -129,15 +132,25 @@ public class ContextWindowManager {
         // own model for the summary of the whole history, and it reads this
         ConversationContext uncompacted = context.copy();
         // The artifacts go first: the registry holds them, a model reads them by reference,
-        // and no summary is written from them. Often nothing more is needed.
-        current.removeShownArtifacts();
+        // and no summary is written from them. Often nothing more is needed. The results the
+        // model has not answered yet keep theirs: it is about to read them.
+        current.removeShownArtifactsBeforeNewestExchange();
         ContextCompactor compactor = newCompactor(uncompacted);
         TokenLedger measured = estimate(current);
         if (!needsCompaction(current, measured)) {
-            log.info("Context fits without the artifacts its messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
+            log.info("Context fits without the artifacts its earlier messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
             return current;
         }
         for (CompactionLevel level : levels) {
+            if (level == CompactionLevel.AGGRESSIVE) {
+                // the rungs from here on summarize the newest exchange too, and no summary is written from an artifact
+                current.removeShownArtifacts();
+                measured = estimate(current);
+                if (!needsCompaction(current, measured)) {
+                    log.info("Context fits without the artifacts its newest exchange showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
+                    return current;
+                }
+            }
             current = compactor.compact(current, level);
             // the artifacts the compacted text no longer names leave with the text that showed them
             current.releaseUnnamedArtifacts();

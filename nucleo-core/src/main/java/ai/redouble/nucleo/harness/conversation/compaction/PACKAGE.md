@@ -73,8 +73,10 @@ answer also fits is a separate check, made by the client before it sends.
 
 Compaction rewrites the list of messages; the objective and the tools are never touched.
 The artifacts are no part of what is summarized. A compaction begins by removing the
-artifacts every message shows, and when the conversation then fits, nothing is summarized
-at all. Otherwise the levels run on the text that is left, where an artifact is named by its
+artifacts shown by every message before the model's latest turn, and when the conversation
+then fits, nothing is summarized at all. The results that answer that turn keep the
+artifacts they show, because the model is about to read them; they lose them only before
+`AGGRESSIVE`, the first level that summarizes those results. Otherwise the levels run on the text that is left, where an artifact is named by its
 reference alone, and a summary is asked to keep the reference of every artifact it relies
 on and to say with each one what the artifact is and how it was obtained. After each level
 the conversation releases the artifacts its text no longer names

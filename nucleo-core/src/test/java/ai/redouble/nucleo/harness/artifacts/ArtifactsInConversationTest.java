@@ -211,6 +211,33 @@ class ArtifactsInConversationTest {
                 "and a restored conversation shows none where they were removed");
     }
 
+    /** The removal a compaction begins with stops at the model's latest turn: the results that answer it are what the model is about to read. */
+    @Test
+    void removingTheArtifactsShownBeforeTheNewestExchangeLeavesTheResultsOfTheLatestTurnAsTheyAre() {
+        ConversationContext conversation = conversation();
+        String earlier = conversation.getArtifactRegistry().register(page("returned-by-an-earlier-call"));
+        String latest = conversation.getArtifactRegistry().register(page("returned-by-the-latest-call"));
+        conversation.addMessage(calling("call-1"));
+        OutgoingMessage<String> answered = result("call-1", asField(earlier));
+        conversation.addMessage(answered);
+        conversation.addMessage(calling("call-2"));
+        OutgoingMessage<String> newest = result("call-2", asField(latest));
+        conversation.addMessage(newest);
+
+        conversation.removeShownArtifactsBeforeNewestExchange();
+        PreparedConversation next = conversation.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        assertFalse(textOf(next.turns().get(1)).contains("https://example.com/returned-by-an-earlier-call"), "a result the model has answered names its artifact by reference alone");
+        assertTrue(textOf(next.turns().get(1)).contains(earlier));
+        assertTrue(textOf(next.turns().get(3)).contains("https://example.com/returned-by-the-latest-call"), "the results of the model's latest turn are sent with the artifact they returned");
+
+        ConversationContext unanswered = conversation();
+        String only = unanswered.getArtifactRegistry().register(page("shown-before-any-turn-of-the-model"));
+        unanswered.addMessage(result("call-0", asField(only)));
+        unanswered.removeShownArtifactsBeforeNewestExchange();
+        assertTrue(textOf(unanswered.prepareMessagesForLLM(new GenericContentFormatter(), false).turns().getFirst()).contains("https://example.com/shown-before-any-turn-of-the-model"),
+                "in a conversation the model has not answered yet nothing is removed");
+    }
+
     @Test
     void removingArtifactsFromASentTurnDropsTheModelsThinking_andRemovingNoneKeepsIt() {
         ConversationContext conversation = conversation();

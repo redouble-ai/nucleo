@@ -167,11 +167,16 @@ individually via `Message.setCompactable(false)` - user inputs and final assista
 answers are marked so by their owners and survive every level verbatim, as the same
 instances. A conversation opts out entirely via
 `ConversationContext.setCompactable(false)`. No summary is written from an artifact:
-`ensureFits` begins with `ConversationContext.removeShownArtifacts`, which takes the text
-blocks of artifacts out of every message and settles every message so that no rendering
-shows them again, estimates once, and returns without running a level when the conversation
-then fits. The forced compaction (`AbstractThinker.forceCompaction`) removes them the same
-way before its one level. Whatever changed a message the model has read, that removal or a
+`ensureFits` begins with `ConversationContext.removeShownArtifactsBeforeNewestExchange`,
+which takes the notes of artifacts out of every message before the model's latest turn and
+settles those messages so that no rendering shows them again, estimates once, and returns
+without running a level when the conversation then fits. The results that answer the latest
+turn keep their notes through `LIGHT` and `MODERATE`, which leave that exchange alone: the
+model is about to read them. Before `AGGRESSIVE`, which summarizes that exchange,
+`ConversationContext.removeShownArtifacts` takes the notes out of every message, and
+`ensureFits` estimates again and returns when that was enough. The forced compaction
+(`AbstractThinker.forceCompaction`) runs `AGGRESSIVE` alone and removes them from every
+message before it. Whatever changed a message the model has read, that removal or a
 level, ends with `ConversationContext.dropThinking`: every turn of the model is replaced by
 `IncomingMessage.withoutThinking`, because a thinking block is valid only after the content
 it was produced after. A level that returned every message as the instance it was given

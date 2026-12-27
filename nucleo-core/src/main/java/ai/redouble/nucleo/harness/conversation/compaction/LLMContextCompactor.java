@@ -61,7 +61,7 @@ public class LLMContextCompactor implements ContextCompactor {
     /**
      * What every summary prompt says about artifact references. The artifacts are held by
      * the conversation's registry and are no part of the text that is summarized: a
-     * compaction begins by removing the artifacts every message shows
+     * compaction removes the artifacts a message shows before any level summarizes it
      * ({@code ConversationContext.removeShownArtifacts}), so a summary is written from the
      * references alone. After a compaction the registry keeps only the
      * artifacts the text still names, so the references a summary keeps decide what a model

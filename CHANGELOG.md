@@ -5,6 +5,13 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Fixed: a compaction no longer hides from the model the artifacts its latest tool calls
+  returned.** A compaction used to begin by removing the artifacts every message showed,
+  the results the model had not read yet included, so the model was sent bare references
+  and had to call `read_artifacts` to see what its tools had just found. It now removes the
+  artifacts shown before the model's latest turn
+  (`ConversationContext.removeShownArtifactsBeforeNewestExchange()`, new), and those of the
+  newest results only before `AGGRESSIVE`, the first level that summarizes them.
 - **A compaction summary is now asked to say what each artifact it keeps is.** A summary
   could keep a reference such as `«artifact:link:cite~a1b2c3»` and drop the words that said
   what was searched for and found, leaving the model a type and an id. Every summary

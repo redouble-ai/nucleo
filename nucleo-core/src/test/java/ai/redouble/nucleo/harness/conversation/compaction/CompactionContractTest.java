@@ -809,11 +809,8 @@ public class CompactionContractTest {
         }
     }
 
-    @Test
-    void aCompactionRemovesTheArtifactsFirst_andSummarizesNothingWhenThatIsEnough() throws Exception {
-        ModelSpec model = TestModels.small();
-        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
-        ManagedWindow manager = new ManagedWindow(model, compactor);
+    /** A conversation of one question, one call and its result, the result returning pages until their artifacts take the conversation past the trigger. */
+    private static ConversationContext filledByTheArtifactsOfOneResult(ContextWindowManager manager, ModelSpec model) {
         ConversationContext context = TestModels.conversation(model);
         context.getMessages().add(user("USER-QUESTION", false));
         context.getMessages().add(assistantCalling("looking", true, "A"));
@@ -833,20 +830,68 @@ public class CompactionContractTest {
             }
             context.getMessages().add(results);
         } while (!manager.needsCompaction(context, manager.estimate(context)));
+        return context;
+    }
+
+    /**
+     * A compaction begins by removing the artifacts shown before the model's latest turn. When
+     * the conversation then fits, no level runs, and the results that answer that turn keep
+     * the artifacts they show: the model is about to read them.
+     */
+    @Test
+    void aCompactionRemovesTheArtifactsShownBeforeTheLatestTurnFirst_andSummarizesNothingWhenThatIsEnough() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
+        ManagedWindow manager = new ManagedWindow(model, compactor);
+        ConversationContext context = filledByTheArtifactsOfOneResult(manager, model);
+        OutgoingMessage<?> earlier = (OutgoingMessage<?>)context.getMessages().getLast();
+        context.getMessages().add(assistantCalling("looking again", true, "B"));
+        ai.redouble.nucleo.harness.artifacts.WebPageArtifact fresh = new ai.redouble.nucleo.harness.artifacts.WebPageArtifact();
+        fresh.setUrl("https://example.org/the-page-the-latest-call-returned");
+        OutgoingMessage<String> newest = new OutgoingMessage<>(StringResponseHandler.instance);
+        newest.setRole("user");
+        newest.addToolResult("B", "{\"page\":{\"@ref\":\"" + context.getArtifactRegistry().register(fresh) + "\"}}", false);
+        context.getMessages().add(newest);
         context.prepareMessagesForLLM(new GenericContentFormatter(), false);
-        OutgoingMessage<?> sent = (OutgoingMessage<?>)context.getMessages().getLast();
-        assertEquals(2, sent.getContentBlocks().size(), "fixture: the sent turn holds the result and the artifacts it shows");
+        assertEquals(2, earlier.getContentBlocks().size(), "fixture: the earlier turn holds its result and the artifacts it shows");
+        assertEquals(2, newest.getContentBlocks().size(), "fixture: the newest turn holds its result and the artifact it shows");
         int held = context.getArtifactRegistry().size();
         manager.ensureFits(context, manager.estimate(context));
-        assertEquals(List.of(), compactor.levels, "the conversation fits once the artifacts are removed, so no level runs and nothing is summarized");
-        assertEquals(1, sent.getContentBlocks().size(), "the artifacts the turn showed are removed");
-        assertInstanceOf(ToolResultBlock.class, sent.getContentBlocks().getFirst(), "and the result stays as the tool returned it, each artifact by its reference");
+        assertEquals(List.of(), compactor.levels, "the conversation fits once the earlier artifacts are removed, so no level runs and nothing is summarized");
+        assertEquals(1, earlier.getContentBlocks().size(), "the artifacts the earlier turn showed are removed");
+        assertInstanceOf(ToolResultBlock.class, earlier.getContentBlocks().getFirst(), "and the result stays as the tool returned it, each artifact by its reference");
+        assertEquals(2, newest.getContentBlocks().size(), "the results that answer the model's latest turn keep the artifact they show");
+        assertEquals(held, context.getArtifactRegistry().size(), "the registry holds every artifact the text still names");
+        assertFalse(manager.needsCompaction(context, manager.estimate(context)));
+    }
+
+    /**
+     * The results that answer the model's latest turn keep their artifacts through LIGHT and
+     * MODERATE, which leave that exchange alone. AGGRESSIVE summarizes it, and no summary is
+     * written from an artifact: the artifacts those results show are removed before it, and
+     * when the conversation then fits, AGGRESSIVE does not run.
+     */
+    @Test
+    void theArtifactsOfTheNewestExchangeAreRemovedBeforeAggressive_andAggressiveDoesNotRunWhenThatIsEnough() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor compactor = new RecordingCompactor(null);
+        ManagedWindow manager = new ManagedWindow(model, compactor);
+        ConversationContext context = filledByTheArtifactsOfOneResult(manager, model);
+        context.prepareMessagesForLLM(new GenericContentFormatter(), false);
+        OutgoingMessage<?> newest = (OutgoingMessage<?>)context.getMessages().getLast();
+        assertEquals(2, newest.getContentBlocks().size(), "fixture: the newest turn holds its result and the artifacts it shows");
+        int held = context.getArtifactRegistry().size();
+        manager.ensureFits(context, manager.estimate(context));
+        assertEquals(List.of(CompactionLevel.LIGHT, CompactionLevel.MODERATE), compactor.levels,
+                "the levels that leave the newest exchange alone run with its artifacts in place, and AGGRESSIVE does not run once they are removed");
+        assertEquals(1, newest.getContentBlocks().size(), "the artifacts the newest turn showed are removed");
+        assertInstanceOf(ToolResultBlock.class, newest.getContentBlocks().getFirst(), "and the result stays as the tool returned it, each artifact by its reference");
         assertEquals(held, context.getArtifactRegistry().size(), "the registry holds every artifact the text still names");
         assertFalse(manager.needsCompaction(context, manager.estimate(context)));
     }
 
     @Test
-    void theLadderEstimatesOnceAfterTheArtifactsAreRemoved_andOncePerRung() throws Exception {
+    void theLadderEstimatesOnceAfterEachRemovalOfArtifacts_andOncePerRung() throws Exception {
         ModelSpec model = TestModels.small();
         CountingWindow manager = new CountingWindow(model);
         ConversationContext context = conversationPastTheTrigger(manager);
@@ -854,7 +899,8 @@ public class CompactionContractTest {
         TokenLedger estimate = manager.estimate(context);
         assertEquals(1, manager.estimates);
         manager.ensureFits(context, estimate);
-        assertEquals(1 + 1 + 4, manager.estimates, "the caller's estimate decides that a compaction is needed; one estimate follows the removal of the artifacts, and each of the four rungs re-estimates once after compacting");
+        assertEquals(1 + 1 + 4 + 1, manager.estimates, "the caller's estimate decides that a compaction is needed; one estimate follows the removal of the artifacts shown before the latest turn, "
+                + "each of the four rungs re-estimates once after compacting, and one more follows the removal of the newest exchange's artifacts before AGGRESSIVE");
     }
 
     @Test

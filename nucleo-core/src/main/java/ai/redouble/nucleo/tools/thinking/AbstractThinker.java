@@ -1291,7 +1291,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // a summary reads the reasoning of the turns it replaces from the conversation as it stands now,
         // because the removal that follows may drop their thinking
         compactor.setUncompacted(conversation.copy());
-        // as every compaction begins: the artifacts the messages show are removed first
+        // AGGRESSIVE summarizes the newest exchange too, so the artifacts every message shows are removed first
         conversation.removeShownArtifacts();
         ConversationContext compacted = compactor.compact(conversation, CompactionLevel.AGGRESSIVE);
         int afterTokens = accountingSpec.estimate(compacted).inputTokens();

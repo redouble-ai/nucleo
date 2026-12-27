@@ -1457,14 +1457,38 @@ public class ConversationContext implements Serializable {
      * Removes from every message the artifacts it shows, and settles every message so that
      * no rendering shows them again: a message that was sent loses the notes its
      * artifacts were written into, and a message not yet sent is sent without any. Called
-     * as a compaction begins. The artifacts stay in the registry, a model reads them by
-     * their references, and what the objective shows is untouched. A message that loses
-     * its notes is a message the model has read and now reads differently, so the model's
-     * thinking leaves with them ({@link #dropThinking}).
+     * before a compaction summarizes the newest exchange, the one step that needs the
+     * results the model has not answered yet without their artifacts. The artifacts stay in
+     * the registry, a model reads them by their references, and what the objective shows is
+     * untouched. A message that loses its notes is a message the model has read and now
+     * reads differently, so the model's thinking leaves with them ({@link #dropThinking}).
      */
     public void removeShownArtifacts() {
+        removeShownArtifacts(messages.size());
+    }
+
+    /**
+     * Removes the artifacts shown by every message before the model's latest turn, as
+     * {@link #removeShownArtifacts()} does for all of them, and leaves what follows that
+     * turn as it is: the results that answer it are what the model is about to read, so
+     * they are sent with the artifacts they returned. Called as a compaction begins. In a
+     * conversation the model has not answered yet nothing is removed.
+     */
+    public void removeShownArtifactsBeforeNewestExchange() {
+        int latestTurn = 0;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            if (messages.get(i) instanceof IncomingMessage<?>) {
+                latestTurn = i;
+                break;
+            }
+        }
+        removeShownArtifacts(latestTurn);
+    }
+
+    /** Removes the artifacts shown by the messages before the given place in the list, and settles those messages. */
+    private void removeShownArtifacts(int before) {
         boolean changed = false;
-        for (Message message : messages) {
+        for (Message message : messages.subList(0, before)) {
             if (message instanceof OutgoingMessage<?> outgoing) {
                 List<ContentBlock> without = ContentProcessor.withoutShownArtifacts(outgoing.getContentBlocks());
                 if (without.size() != outgoing.getContentBlocks().size()) {
