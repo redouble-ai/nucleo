@@ -75,7 +75,9 @@ Compaction rewrites the list of messages; the objective and the tools are never 
 The artifacts are no part of what is summarized. A compaction begins by removing the
 artifacts every message shows, and when the conversation then fits, nothing is summarized
 at all. Otherwise the levels run on the text that is left, where an artifact is named by its
-reference alone, and a summary keeps the reference of every artifact it relies on. After each level the conversation releases the artifacts its text no longer names
+reference alone, and a summary is asked to keep the reference of every artifact it relies
+on and to say with each one what the artifact is and how it was obtained. After each level
+the conversation releases the artifacts its text no longer names
 (`ConversationContext.releaseUnnamedArtifacts`); a kept reference keeps its artifact with
 everything it contains, and the model reads it whole with `read_artifacts`.
 

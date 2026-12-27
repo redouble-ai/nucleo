@@ -184,7 +184,7 @@ compaction both set) when an earlier step already dropped it. A turn that stays 
 summary to carry its reasoning and gets none: its thinking is dropped and nothing is added
 to the conversation for it. Every summary prompt carries
 `LLMContextCompactor.KEEP_REFERENCES`: keep the reference of each artifact the summary
-relies on. After each level
+relies on, and say with each one what the artifact is and how it was obtained. After each level
 `ContextWindowManager` calls `ConversationContext.releaseUnnamedArtifacts`, which rebuilds
 the registry from the references the conversation's text still names
 (`ArtifactRegistry.retain`).

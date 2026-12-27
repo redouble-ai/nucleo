@@ -173,6 +173,13 @@ class CompactionModelContractTest {
         LLMContextCompactor.requirePaired(after);
     }
 
+    /** A reference says a type and an id, so every summary is asked to say with it what the artifact is and how it was obtained. */
+    @Test
+    void theInstructionOnReferencesAsksWhatEachKeptArtifactIsAndHowItWasObtained() {
+        assertTrue(LLMContextCompactor.KEEP_REFERENCES.contains("say with each one in a few words what the artifact is and how it was obtained"),
+                "a summary may keep a reference and drop the words that said what it names: " + LLMContextCompactor.KEEP_REFERENCES);
+    }
+
     @Test
     void theRequestTellsTheModelToKeepArtifactReferences_andToCallNoTool() {
         assertTrue(LLMContextCompactor.OWN_MODEL_SUMMARY_REQUEST.contains(LLMContextCompactor.KEEP_REFERENCES),

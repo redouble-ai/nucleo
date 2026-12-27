@@ -65,11 +65,14 @@ public class LLMContextCompactor implements ContextCompactor {
      * ({@code ConversationContext.removeShownArtifacts}), so a summary is written from the
      * references alone. After a compaction the registry keeps only the
      * artifacts the text still names, so the references a summary keeps decide what a model
-     * can read again.
+     * can read again. A reference says a type and an id and nothing more, so the summary is
+     * asked to say with each one what the artifact is and how it was obtained: the words
+     * that told the model so are the ones the summary replaces.
      */
     static final String KEEP_REFERENCES = "An artifact is named by a reference written like «artifact:type~id» (e.g., «artifact:link:cite~a1b2c3»). "
             + "The artifacts themselves are kept apart from this text and stay available by their references: "
-            + "keep, exactly as written, the reference of every artifact the summary relies on. Leave out the references it does not rely on.";
+            + "keep, exactly as written, the reference of every artifact the summary relies on, "
+            + "and say with each one in a few words what the artifact is and how it was obtained. Leave out the references it does not rely on.";
     /**
      * What precedes the reasoning of a turn of the model in the text a summary model reads
      * ({@link #withReasoning}). The reasoning is shown as one more part of the turn and no

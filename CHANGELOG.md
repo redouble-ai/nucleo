@@ -5,6 +5,11 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A compaction summary is now asked to say what each artifact it keeps is.** A summary
+  could keep a reference such as `«artifact:link:cite~a1b2c3»` and drop the words that said
+  what was searched for and found, leaving the model a type and an id. Every summary
+  prompt now asks, with each kept reference, for a few words on what the artifact is and
+  how it was obtained.
 - **Fixed: a final answer that cannot be read is no longer dropped without telling the
   model.** A reply that did not state `final_answer` was read as `final_answer: false`, so a
   final answer whose JSON object closed before its last field was answered with a request to
