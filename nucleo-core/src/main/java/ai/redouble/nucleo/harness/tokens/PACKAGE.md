@@ -42,7 +42,7 @@ limit meters is the provider's rule, and a provider's ledger overrides it.
 
 | Decision | Reads | Against |
 |----------|-------|---------|
-| Compaction trigger | `inputTokens()` | the effective limit, the smaller of the comfort window and the model's context window, times the trigger, plus one average round of the conversation |
+| Compaction trigger | `inputTokens()` | the effective limit, the smaller of the comfort window and the model's context window, plus one average round of the conversation; and the model's context window times the trigger |
 | Compaction's absolute fit | `inputTokens()` | the model's context window |
 | Client pre-flight | `inputTokens()` plus `outputTokens()` | the model's context window |
 | Reservation | `meteredTokens()` | the model's per-minute limit |

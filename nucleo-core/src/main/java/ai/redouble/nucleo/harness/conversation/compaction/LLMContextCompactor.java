@@ -30,8 +30,8 @@ import java.util.function.*;
  * alone, so an exchange is compacted whole or kept whole, and either side marked
  * non-compactable keeps both. The messages before the first assistant turn form the opening
  * exchange, which has no pairing and is compacted message by message. The newest exchange is
- * the anchor: it is never touched below AGGRESSIVE, and at AGGRESSIVE it is summarized on its
- * own when it carries tool results, so the model keeps the latest interaction with recency.
+ * the anchor: it is never touched below MAXIMUM, because its results are what the model is
+ * about to read, and at MAXIMUM it is summarized on its own when it carries tool results.
  *
  * <p>Every level checks the list it built: no tool call left without its result and no result
  * without its call. An orphan on either side is a compactor bug and throws
@@ -172,7 +172,7 @@ public class LLMContextCompactor implements ContextCompactor {
             // Best-effort: a failed collapse keeps the originals, the ladder decides what
             // is next. Interrupts are re-raised inside compactionFailure and never eaten.
             try {
-                compacted = compactAggressive(messages, exchanges);
+                compacted = compactWholeHistory(messages, exchanges, false);
             }
             catch (Exception e) {
                 RuntimeException surfaced = compactionFailure(level, e);
@@ -184,13 +184,12 @@ public class LLMContextCompactor implements ContextCompactor {
             }
             break;
         case MAXIMUM:
-            // @TODO gh-1: MAXIMUM currently runs the same collapse as AGGRESSIVE and
-            // guarantees nothing beyond it. The real implementation - whatever it may
-            // touch that AGGRESSIVE may not, so that ensureFits can guarantee a fit -
-            // is an open design question tracked there. The failure contract is already
-            // final: MAXIMUM is not best-effort, its failures propagate.
+            // @TODO gh-1: MAXIMUM summarizes the newest exchange too and touches nothing
+            // else that AGGRESSIVE may not, so it guarantees no fit: a conversation whose
+            // non-compactable messages alone exceed the window still overflows. The
+            // failure contract is final: MAXIMUM is not best-effort, its failures propagate.
             try {
-                compacted = compactAggressive(messages, exchanges);
+                compacted = compactWholeHistory(messages, exchanges, true);
             }
             catch (Exception e) {
                 throw compactionFailure(level, e);
@@ -216,17 +215,6 @@ public class LLMContextCompactor implements ContextCompactor {
         return rewritten(context, exchanges, compactModerate(messages, exchanges, chosen::contains));
     }
 
-    @Override
-    public ConversationContext mergeOpeningSummaries(ConversationContext context) {
-        List<Message> messages = context.getMessages();
-        List<Exchange> exchanges = exchanges(messages);
-        if (exchanges.size() < 2 || compactableInOpening(exchanges) < 2) {
-            return context;
-        }
-        log.info("Merging the {} compactable messages before the model's first turn into one summary", compactableInOpening(exchanges));
-        return rewritten(context, exchanges, compactModerate(messages, exchanges, exchange -> exchange.assistant == null));
-    }
-
     /**
      * The exchanges {@link #summarizeOldestExchanges} may take, oldest first: every exchange
      * with a turn of the model that may be compacted as a unit, the newest exchange left out.
@@ -240,19 +228,6 @@ public class LLMContextCompactor implements ContextCompactor {
             }
         }
         return summarizable;
-    }
-
-    /** How many messages before the model's first turn may be compacted: with fewer than two there is nothing to merge. */
-    static int compactableInOpening(List<Exchange> exchanges) {
-        int compactable = 0;
-        if (!exchanges.isEmpty() && exchanges.getFirst().assistant == null) {
-            for (Message message : exchanges.getFirst().followers) {
-                if (message.isCompactable()) {
-                    compactable++;
-                }
-            }
-        }
-        return compactable;
     }
 
     /** Puts what a step wrote in place of the conversation's messages, and drops the model's thinking when the step changed anything. */
@@ -424,16 +399,19 @@ public class LLMContextCompactor implements ContextCompactor {
     }
 
     /**
-     * AGGRESSIVE: every compactable exchange before the anchor collapses into one summary of
-     * the whole history; non-compactable messages stay verbatim in order ahead of it. That
-     * summary is written by the conversation's own model from the uncompacted conversation
-     * ({@link #summarizeByOwnModel}) when one was given and the request fits it, else by a
-     * model of the compactor's grade from the history as it stands, every message whole, in as
-     * many requests as its size needs ({@link #inPartsWhenTooLarge}). The anchor
-     * exchange is summarized on its own, call and results together, when it may be compacted and
-     * the turns that answer it carry tool results; otherwise it stays as it is.
+     * AGGRESSIVE and MAXIMUM: every compactable exchange before the anchor collapses into one
+     * summary of the whole history; non-compactable messages stay verbatim in order ahead of
+     * it. That summary is written by the conversation's own model from the uncompacted
+     * conversation ({@link #summarizeByOwnModel}) when one was given and the request fits it,
+     * else by a model of the compactor's grade from the history as it stands, every message
+     * whole, in as many requests as its size needs ({@link #inPartsWhenTooLarge}). At
+     * AGGRESSIVE the anchor exchange stays as it is: its results are what the model is about
+     * to read. At MAXIMUM it is summarized on its own, call and results together, when it may
+     * be compacted and the turns that answer it carry tool results.
+     *
+     * @param newestToo whether the anchor exchange is summarized as well, which is MAXIMUM
      */
-    private List<Message> compactAggressive(List<Message> messages, List<Exchange> exchanges) throws Exception {
+    private List<Message> compactWholeHistory(List<Message> messages, List<Exchange> exchanges, boolean newestToo) throws Exception {
         Exchange anchor = exchanges.getLast();
         List<Message> verbatim = new ArrayList<>();
         List<Message> toSummarize = new ArrayList<>();
@@ -468,7 +446,7 @@ public class LLMContextCompactor implements ContextCompactor {
                     === END SUMMARY ===""", toSummarize.size(), summary));
             compacted.add(summaryMsg);
         }
-        if (anchor.compactable() && anchor.carriesToolResults()) {
+        if (newestToo && anchor.compactable() && anchor.carriesToolResults()) {
             String recent = summarize(buildRecentExchangePrompt(anchor), CompactionType.RECENT_EXCHANGE);
             // this message replaces the turn about to be answered, so it asks for the same
             // answer: the handler and the output budget of the turn it stands in for

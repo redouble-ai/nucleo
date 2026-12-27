@@ -18,8 +18,9 @@ levels, and neither derivable from the provider's limits:
   `DEFAULT_COMFORT_CONTEXT_TOKENS` (128K, the point past which Anthropic models were seen
   to misbehave when the number was set; it stands until an entry says otherwise). The
   effective limit is the smaller of the comfort window and the hard context.
-- **The compaction trigger** - the fraction of the effective limit at which compaction
-  starts: the thinker's override (`ThinkerDeclaration.setCompactionTrigger`, or the
+- **The compaction trigger** - the fraction of the hard context past which a conversation
+  is compacted whatever its round, the margin for an estimate that runs low: the thinker's
+  override (`ThinkerDeclaration.setCompactionTrigger`, or the
   thinker's own setter), else `DEFAULT_COMPACTION_TRIGGER` (0.92). A ratio with no model
   in it, so it has no catalog level.
 
@@ -27,11 +28,10 @@ Every decision reads one `TokenLedger`, the model's estimate of the conversation
 (`ModelSpec.estimate`, [Tokens](../../tokens/PACKAGE.md)), and reads its `inputTokens()`
 alone. Compaction shrinks input and nothing else, so the room a call needs for its answer is
 no part of its arithmetic: if the input is small and the reserve is what does not fit, no
-compaction can help, and the client's pre-flight is the check that says so. The trigger
-line is the effective limit times the trigger. `needsCompaction` answers yes when the input
-is over the line by more than one average round (`averageRound`: the conversation's
-`averageRoundTokens`, never less than `ROUND_FLOOR_TOKENS` nor more than `effectiveLimit`), or over `max_context_tokens`
-times the trigger whatever the round. A conversation still above the
+compaction can help, and the client's pre-flight is the check that says so. `needsCompaction` answers yes when the input is over the effective limit by more than one
+average round (`averageRound`: the conversation's `averageRoundTokens`, never less than
+`ROUND_FLOOR_TOKENS` nor more than `effectiveLimit`), or over `max_context_tokens` times
+the trigger whatever the round. A conversation still above the
 comfort window after every step is accepted as long as its input fits `max_context_tokens`;
 only that failure is a `ContextOverflowException`, and it names the input by part. A caller
 that already holds the estimate passes it in, so one estimate serves one decision; the
@@ -46,15 +46,15 @@ window manager is never applied to them, so compaction does not recurse.
 
 ## The ladder
 
-`ensureFits` aims to leave the conversation two average rounds under the trigger line and
-ends at the first step that does: the removal of the artifacts shown before the model's
+`ensureFits` aims to leave the conversation two average rounds under the effective limit
+and ends at the first step that does: the removal of the artifacts shown before the model's
 latest turn, LIGHT, then `ContextCompactor.summarizeOldestExchanges` for as many of the
 oldest exchanges as `oldestExchangesToReach` sized (the conversation estimated without
 them, each counted back in as `SUMMARY_TOKENS`), repeated on the measurement while it
-frees anything. When the aim is out of reach, the result is accepted if `needsCompaction`
-no longer holds. Only otherwise does it go on, each step ending it when `needsCompaction`
-no longer holds: `ContextCompactor.mergeOpeningSummaries`, the removal of the newest
-exchange's artifacts, AGGRESSIVE, MAXIMUM. It is the
+frees anything, then AGGRESSIVE. AGGRESSIVE is the last step that leaves the newest
+exchange, so what it leaves is accepted when `needsCompaction` no longer holds. Only
+otherwise does it go on, each step ending it when `needsCompaction` no longer holds: the
+removal of the newest exchange's artifacts, then MAXIMUM. It is the
 one ladder the framework has: the thinker loop's per-turn check
 (`AbstractThinker.performCompactionLoop`) delegates here rather than walking levels of
 its own. That check also warns the user, at every turn whose input is at or past 80% of the
@@ -66,15 +66,15 @@ pre-flight overflow forces (`AbstractThinker.forceCompaction`) refuses such a co
 with `IllegalStateException`, since an overflow was measured under some model and none is in
 reach, and refuses a non-compactable one with `NonCompactableContextException`.
 
-`@TODO` [gh-1](https://github.com/redouble-ai/nucleo/issues/1): MAXIMUM currently runs the
-same collapse as AGGRESSIVE and guarantees nothing beyond it, so `ensureFits` cannot yet
-promise what its name says - a conversation whose non-compactable messages alone exceed
-the hard limit still ends in the overflow refusal. What a real MAXIMUM may touch that
-AGGRESSIVE may not is the open design question tracked there.
+`@TODO` [gh-1](https://github.com/redouble-ai/nucleo/issues/1): MAXIMUM summarizes the
+newest exchange and touches nothing else that AGGRESSIVE may not, so `ensureFits` cannot
+yet promise what its name says - a conversation whose non-compactable messages alone
+exceed the hard limit still ends in the overflow refusal. What else MAXIMUM may touch is
+the open design question tracked there.
 
 ### Failure discipline: best effort below MAXIMUM, loud at MAXIMUM
 
-LIGHT, MODERATE (whole, for the oldest exchanges, or for the opening) and AGGRESSIVE are
+LIGHT, MODERATE (whole, or for the oldest exchanges) and AGGRESSIVE are
 best-effort. A summary job that fails keeps the
 original messages - the conversation is never left worse than it arrived, the failure
 lands in the log with its cause, and the compaction moves on to its next step; the absolute
@@ -118,7 +118,9 @@ orphan on either side is a compactor bug, thrown as `IllegalStateException` nami
   into one summary.
 - **AGGRESSIVE** collapses every compactable exchange before the anchor, and the opening's
   compactable messages, into one summary of the whole history, with the non-compactable
-  messages verbatim ahead of it. The anchor is summarized on its own as the trailing
+  messages verbatim ahead of it. The anchor stays as it is: its results are what the model
+  is about to read.
+- **MAXIMUM** is AGGRESSIVE, and the anchor is summarized on its own as the trailing
   `[Recent exchange]` message when it may be compacted and any turn answering it carries a
   tool result, a legend or announcement after the results included; otherwise, a plain
   answer or a pinned exchange, it stays as it is.
@@ -167,7 +169,7 @@ exchange's position sets how terse its summary is asked to be:
 | Second quarter | Concise - 2-3 lines |
 | Third quarter | Moderate - 3-5 lines |
 | Newest quarter | Most details preserved |
-| The anchor | Never touched below AGGRESSIVE |
+| The anchor | Never touched below MAXIMUM |
 
 Every prompt the summary model reads is rendered through `ModelText`: a tool call with its
 name and input, a tool result with its payload, never the placeholder form of
@@ -185,13 +187,12 @@ instances. A conversation opts out entirely via
 which takes the notes of artifacts out of every message before the model's latest turn and
 settles those messages so that no rendering shows them again, estimates once, and returns
 without running a step when the conversation is then at its aim. The results that answer the
-latest turn keep their notes through `LIGHT` and the summaries of earlier exchanges, which
-leave that exchange alone: the
-model is about to read them. Before `AGGRESSIVE`, which summarizes that exchange,
-`ConversationContext.removeShownArtifacts` takes the notes out of every message, and
-`ensureFits` estimates again and returns when that was enough. The forced compaction
-(`AbstractThinker.forceCompaction`) runs `AGGRESSIVE` alone and removes them from every
-message before it. Whatever changed a message the model has read, that removal or a
+latest turn keep their notes through `LIGHT`, the summaries of earlier exchanges and
+`AGGRESSIVE`, which leave that exchange alone: the model is about to read them. Before
+`MAXIMUM`, which summarizes that exchange, `ConversationContext.removeShownArtifacts`
+takes the notes out of every message, and `ensureFits` estimates again and returns when
+that was enough. The forced compaction (`AbstractThinker.forceCompaction`) runs `MAXIMUM`
+alone and removes them from every message before it. Whatever changed a message the model has read, that removal or a
 level, ends with `ConversationContext.dropThinking`: every turn of the model is replaced by
 `IncomingMessage.withoutThinking`, because a thinking block is valid only after the content
 it was produced after. A level that returned every message as the instance it was given
@@ -239,7 +240,7 @@ artifacts, and hands it to the compactor with the manager's model
 tools, turns and handlers, and shares nothing a compaction rewrites: outgoing turns are
 copied, the registry is a second one holding the same artifacts.
 
-At AGGRESSIVE and MAXIMUM, `compactAggressive` asks `summarizeByOwnModel` first. It copies
+At AGGRESSIVE and MAXIMUM, `compactWholeHistory` asks `summarizeByOwnModel` first. It copies
 the kept conversation again, so a later rung can ask again, adds
 `OWN_MODEL_SUMMARY_REQUEST` to the turn about to be sent, sets
 `StringResponseHandler.instance` as its handler, clears the turn's requested output and

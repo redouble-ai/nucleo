@@ -28,7 +28,8 @@ import static org.junit.jupiter.api.Assertions.*;
  *       non-compactable keeps both.</li>
  *   <li>LIGHT shrinks a tool result's payload inside its block, so ids and pairings stay; MODERATE
  *       collapses an exchange into one summary; AGGRESSIVE collapses everything compactable before
- *       the anchor into one summary and summarizes an anchor that carries tool results on its own.</li>
+ *       the anchor into one summary and leaves the anchor; MAXIMUM also summarizes an anchor that
+ *       carries tool results on its own.</li>
  *   <li>Non-compactable messages survive every level verbatim, as the same instances.</li>
  *   <li>A compaction that changes the conversation drops the model's thinking from every turn it
  *       keeps, the anchor's included, and leaves the rest of each turn as it was; a compaction
@@ -39,17 +40,19 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>Failure discipline follows the level: below MAXIMUM a failed summary keeps the original
  *       messages, at MAXIMUM the LLM-readable failure propagates (a checked cause re-wrapped in its
  *       runtime sibling, a raw cause as uncorrectable), and an interrupt always propagates.</li>
- *   <li>A compaction first removes the artifacts every message shows, and summarizes nothing
- *       when the conversation then fits.</li>
- *   <li>The ladder climbs LIGHT, MODERATE, AGGRESSIVE, MAXIMUM in order, stops at the first level
- *       that brings the input under the trigger, estimates once after the removal and once per rung, accepts a conversation
+ *   <li>A compaction first removes the artifacts shown before the model's latest turn, and
+ *       summarizes nothing when the conversation is then at its aim.</li>
+ *   <li>A compaction starts more than one average round over the effective limit and aims two
+ *       rounds under it: LIGHT, then the oldest exchanges only as far as the aim needs, then
+ *       AGGRESSIVE, whose result is accepted within one round of the limit, then MAXIMUM. It
+ *       estimates once after each removal of artifacts and once per step, accepts a conversation
  *       past the comfort window that still fits the model, and refuses one that does not, naming
  *       the parts and telling the model what to do.</li>
  *   <li>The opening before the first assistant turn is compacted message by message; an anchor
  *       pinned by a non-compactable message stays verbatim at every level; a shrunken message
  *       carries everything but its blocks; too little to compact is returned as it is; the
  *       conversation object, its objective and its tools are untouched; exchanges age as their
- *       index over the count; MAXIMUM runs the AGGRESSIVE collapse until gh-1 says more.</li>
+ *       index over the count; MAXIMUM is AGGRESSIVE with the newest exchange summarized too until gh-1 says more.</li>
  * </ul>
  * The LLM seams return canned summaries, so what is asserted is selection and preservation,
  * the compactor's own judgment, not model output.
@@ -164,23 +167,22 @@ public class CompactionContractTest {
         assertEquals(settled, context.getMessages(), "with no exchange left to summarize nothing changes");
     }
 
-    /** The summaries standing before the model's first turn become one, messages that may not be compacted keep their place, and one summary alone is left as it is. */
+    /** AGGRESSIVE after the oldest exchanges were summarized makes one summary of those summaries, and leaves the newest exchange as it is. */
     @Test
-    void mergingTheOpeningSummariesMakesOneOfThem_andLeavesASingleOneAlone() {
+    void aggressiveMakesOneSummaryOfTheSummariesOfEarlierExchanges_andLeavesTheNewestExchange() {
         ConversationContext context = conversation();
         Message question = context.getMessages().getFirst();
-        new CannedCompactor().summarizeOldestExchanges(context, 1);
-        List<Message> one = new ArrayList<>(context.getMessages());
-        new CannedCompactor().mergeOpeningSummaries(context);
-        assertEquals(one, context.getMessages(), "one summary before the model's first turn: nothing to merge, and no summary is asked for");
-
-        new CannedCompactor().summarizeOldestExchanges(context, 1);
+        new CannedCompactor().summarizeOldestExchanges(context, 2);
         assertEquals(7, context.getMessages().size(), "fixture: the question and two summaries stand before the model's first turn");
-        new CannedCompactor().mergeOpeningSummaries(context);
-        assertEquals(6, context.getMessages().size(), "the two summaries became one");
+        Message call = context.getMessages().get(5);
+        Message results = context.getMessages().get(6);
+        new CannedCompactor().compact(context, CompactionLevel.AGGRESSIVE);
         assertSame(question, context.getMessages().get(0), "the question, which may not be compacted, keeps its place");
-        assertEquals(CANNED, textOf(context.getMessages().get(1)));
-        assertInstanceOf(IncomingMessage.class, context.getMessages().get(2), "and the model's first turn follows");
+        assertEquals(1, context.getMessages().stream().filter(message -> message.getRawContent() != null && message.getRawContent().contains("=== CONVERSATION SUMMARY ===")).count(),
+                "the two summaries became one");
+        assertEquals(6, context.getMessages().size(), "the question, the exchange that may not be compacted, the one summary, the newest exchange");
+        assertSame(call, context.getMessages().get(context.getMessages().size() - 2), "the newest exchange closes the conversation as it was");
+        assertSame(results, context.getMessages().getLast());
     }
 
     private static String payloadOf(Message message, String toolUseId) {
@@ -344,10 +346,26 @@ public class CompactionContractTest {
     }
 
     @Test
-    void aggressiveCollapsesToOneSummary_andSummarizesTheToolAnchorOnItsOwn() {
+    void aggressiveCollapsesToOneSummary_andLeavesTheAnchorAsItIs() {
         ConversationContext context = conversation();
         List<Message> before = List.copyOf(context.getMessages());
         new CannedCompactor().compact(context, CompactionLevel.AGGRESSIVE);
+        List<Message> after = context.getMessages();
+        assertEquals(6, after.size(), "the three preserved messages, one summary, the anchor's call and its results");
+        assertSame(before.get(0), after.get(0));
+        assertSame(before.get(5), after.get(1));
+        assertSame(before.get(6), after.get(2));
+        assertTrue(after.get(3).getRawContent().contains("=== CONVERSATION SUMMARY ==="));
+        assertSame(before.get(7), after.get(4), "the anchor's results are what the model is about to read: the exchange stays as it is");
+        assertSame(before.get(8), after.get(5));
+        LLMContextCompactor.requirePaired(after);
+    }
+
+    @Test
+    void maximumCollapsesToOneSummary_andSummarizesTheToolAnchorOnItsOwn() {
+        ConversationContext context = conversation();
+        List<Message> before = List.copyOf(context.getMessages());
+        new CannedCompactor().compact(context, CompactionLevel.MAXIMUM);
         List<Message> after = context.getMessages();
         assertEquals(5, after.size(), "the three preserved messages, one summary, the recent exchange");
         assertSame(before.get(0), after.get(0));
@@ -372,11 +390,11 @@ public class CompactionContractTest {
     }
 
     @Test
-    void anAnchorPinnedByANonCompactableMessageStaysVerbatimAtAggressive_toolResultsOrNot() {
+    void anAnchorPinnedByANonCompactableMessageStaysVerbatimAtMaximum_toolResultsOrNot() {
         ConversationContext context = conversation();
         context.getMessages().get(8).setCompactable(false);
         List<Message> before = List.copyOf(context.getMessages());
-        new CannedCompactor().compact(context, CompactionLevel.AGGRESSIVE);
+        new CannedCompactor().compact(context, CompactionLevel.MAXIMUM);
         List<Message> after = context.getMessages();
         assertSame(before.get(7), after.get(after.size() - 2), "the call whose results are preserved stays with them");
         assertSame(before.get(8), after.getLast(), "preserved results close the transcript as they are, never as a [Recent exchange] summary");
@@ -413,7 +431,7 @@ public class CompactionContractTest {
 
     @Test
     void theLastMessageACompactionWritesAheadOfTheAnsweredExchangePrefersToEndAStoredPrefix() {
-        for (CompactionLevel level : List.of(CompactionLevel.LIGHT, CompactionLevel.MODERATE, CompactionLevel.AGGRESSIVE)) {
+        for (CompactionLevel level : CompactionLevel.values()) {
             ConversationContext context = conversation();
             List<Message> before = List.copyOf(context.getMessages());
             Set<Message> given = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -422,8 +440,8 @@ public class CompactionContractTest {
             List<Message> after = context.getMessages();
             List<Message> written = after.stream().filter(message -> !given.contains(message)).toList();
             assertFalse(written.isEmpty(), level + " wrote messages");
-            // AGGRESSIVE replaces the answered exchange by one message, the last: it is the end of the conversation, which the provider's client marks itself
-            List<Message> settled = level == CompactionLevel.AGGRESSIVE ? written.subList(0, written.size() - 1) : written;
+            // MAXIMUM replaces the answered exchange by one message, the last: it is the end of the conversation, which the provider's client marks itself
+            List<Message> settled = level == CompactionLevel.MAXIMUM ? written.subList(0, written.size() - 1) : written;
             Message last = settled.getLast();
             assertEquals(Cacheability.PREFERRED, last.getCacheability(),
                     level + ": everything up to the last message the compaction wrote is settled, so a stored prefix ending there is read again whatever becomes of the later turns");
@@ -516,14 +534,16 @@ public class CompactionContractTest {
     }
 
     @Test
-    void maximumRunsTheAggressiveCollapse_untilGh1DefinesWhatMoreItMayTouch() {
+    void maximumIsAggressiveWithTheNewestExchangeSummarizedToo_untilGh1DefinesWhatMoreItMayTouch() {
         ConversationContext aggressive = conversation();
         ConversationContext maximum = conversation();
         new CannedCompactor().compact(aggressive, CompactionLevel.AGGRESSIVE);
         new CannedCompactor().compact(maximum, CompactionLevel.MAXIMUM);
-        assertEquals(aggressive.getMessages().stream().map(Message::getRawContent).toList(),
-                maximum.getMessages().stream().map(Message::getRawContent).toList(),
-                "MAXIMUM produces the AGGRESSIVE shape today; what it may touch beyond that is open on gh-1");
+        assertEquals(aggressive.getMessages().subList(0, 4).stream().map(Message::getRawContent).toList(),
+                maximum.getMessages().subList(0, 4).stream().map(Message::getRawContent).toList(),
+                "up to the newest exchange MAXIMUM produces the AGGRESSIVE shape");
+        assertEquals(6, aggressive.getMessages().size(), "AGGRESSIVE ends with the newest exchange as it was");
+        assertEquals(5, maximum.getMessages().size(), "MAXIMUM ends with one summary of it; what it may touch beyond that is open on gh-1");
     }
 
     @Test
@@ -768,12 +788,6 @@ public class CompactionContractTest {
             steps.add("oldest " + count);
             return context;
         }
-
-        @Override
-        public ConversationContext mergeOpeningSummaries(ConversationContext context) {
-            steps.add("merge");
-            return context;
-        }
     }
 
     private ConversationContext hugeConversation(int approxTokens) {
@@ -797,7 +811,7 @@ public class CompactionContractTest {
         ContextOverflowException overflow = assertThrows(ContextOverflowException.class,
                 () -> manager.ensureFits(huge, manager.estimate(huge)),
                 "when nothing can shrink and the model limit is exceeded, the overflow is loud");
-        assertEquals(List.of("LIGHT", "merge", "AGGRESSIVE", "MAXIMUM"), futile.steps,
+        assertEquals(List.of("LIGHT", "AGGRESSIVE", "MAXIMUM"), futile.steps,
                 "every step was attempted first; no exchange stands before the newest one, so none was asked to be summarized");
         assertTrue(overflow.getMessage().contains(ContextPart.MESSAGES.name()), "the refusal says which part filled the window: " + overflow.getMessage());
         assertTrue(overflow.getLLMMessage().contains("Start a new conversation"), "the model is told what it can do about it: " + overflow.getLLMMessage());
@@ -806,7 +820,7 @@ public class CompactionContractTest {
 
     /** A conversation past the manager's trigger by more than one average round yet inside the model's hard context, so the steps run and the result is accepted. */
     private ConversationContext conversationPastTheTrigger(ContextWindowManager manager) {
-        int target = manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS + 2_000;
+        int target = manager.effectiveLimit() + ContextWindowManager.ROUND_FLOOR_TOKENS + 2_000;
         int measured = manager.estimate(hugeConversation(target)).inputTokens();
         // the repeated unit tokenizes a little tighter than one copy of it, so size by the measured ratio
         ConversationContext context = hugeConversation((int)((long)target * target / measured));
@@ -848,12 +862,6 @@ public class CompactionContractTest {
             }
             return context;
         }
-
-        @Override
-        public ConversationContext mergeOpeningSummaries(ConversationContext context) {
-            steps.add("merge");
-            return context;
-        }
     }
 
     /** One exchange of about the given size: the model calls a tool, and the result fills it. */
@@ -878,11 +886,11 @@ public class CompactionContractTest {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(null);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        int aim = manager.triggerLine() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS;
+        int aim = manager.effectiveLimit() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS;
         ConversationContext context = TestModels.conversation(model);
         context.getMessages().add(user("USER-QUESTION", false));
         // the repeated unit tokenizes about a tenth tighter than one copy of it, so each exchange is sized a little over a fifth of the trigger point
-        int each = (int)((manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS) / 5 * 1.15);
+        int each = (int)((manager.effectiveLimit() + ContextWindowManager.ROUND_FLOOR_TOKENS) / 5 * 1.15);
         for (String call : List.of("A", "B", "C", "D", "E")) {
             addExchange(context, call, each);
         }
@@ -908,36 +916,37 @@ public class CompactionContractTest {
     }
 
     /**
-     * When every exchange is summarized and the aim is still out of reach, the result is
-     * accepted as soon as a compaction would not be started for it: within one average round
-     * of the trigger line nothing more is asked, no merge and no summary of the whole history.
+     * When every exchange is summarized and the aim is still out of reach, AGGRESSIVE runs.
+     * It leaves the newest exchange, so what it leaves is accepted as soon as a compaction
+     * would not be started for it: within one average round of the effective limit MAXIMUM,
+     * which would summarize results the model has not read, does not run.
      */
     @Test
-    void aResultWithinOneRoundOfTheLineIsAccepted_andNoFurtherStepRuns() throws Exception {
+    void whenTheOldestExchangesDoNotReachTheAimAggressiveRuns_andItsResultIsAcceptedWithinOneRoundOfTheLimit() throws Exception {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(null);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, manager.triggerLine());
+        ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, manager.effectiveLimit());
         TokenLedger estimate = manager.estimate(context);
         assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
         manager.ensureFits(context, estimate);
         int left = manager.estimate(context).inputTokens();
-        assertTrue(left > manager.triggerLine() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS, "fixture: the newest exchange alone keeps the conversation over the aim, at " + left);
-        assertEquals(List.of("LIGHT", "oldest 1"), compactor.steps, "the one earlier exchange was summarized, and nothing ran after it");
+        assertTrue(left > manager.effectiveLimit() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS, "fixture: the newest exchange alone keeps the conversation over the aim, at " + left);
+        assertEquals(List.of("LIGHT", "oldest 1", "AGGRESSIVE"), compactor.steps, "the one earlier exchange was summarized, AGGRESSIVE followed because the aim was not reached, and MAXIMUM did not run");
         assertFalse(manager.needsCompaction(context, manager.estimate(context)));
     }
 
-    /** Only a result that a compaction would still be started for goes on: to the merge of the earlier summaries, then to AGGRESSIVE and MAXIMUM. */
+    /** Only a result that a compaction would still be started for after AGGRESSIVE goes on to MAXIMUM, which summarizes the newest exchange. */
     @Test
-    void aResultStillMoreThanOneRoundOverTheLineGoesOnToTheMergeAndTheSummaryOfTheWholeHistory() throws Exception {
+    void aResultStillMoreThanOneRoundOverTheLimitAfterAggressiveGoesOnToMaximum() throws Exception {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(null);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, (int)((manager.triggerLine() + 2 * ContextWindowManager.ROUND_FLOOR_TOKENS) * 1.1));
+        ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, (int)((manager.effectiveLimit() + 2 * ContextWindowManager.ROUND_FLOOR_TOKENS) * 1.1));
         TokenLedger estimate = manager.estimate(context);
         assertTrue(estimate.inputTokens() < model.getMaxContextTokens() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER, "fixture: under the model's hard context at " + estimate.inputTokens());
         manager.ensureFits(context, estimate);
-        assertEquals(List.of("LIGHT", "oldest 1", "merge", "AGGRESSIVE", "MAXIMUM"), compactor.steps);
+        assertEquals(List.of("LIGHT", "oldest 1", "AGGRESSIVE", "MAXIMUM"), compactor.steps);
     }
 
     /** A conversation over the trigger line by one average round or less is left alone: a compaction there buys less than it costs. */
@@ -947,9 +956,9 @@ public class CompactionContractTest {
         FutileCompactor futile = new FutileCompactor();
         ManagedWindow manager = new ManagedWindow(model, futile);
         // sized over the line by nearly a round as one copy of the unit counts; repeated, it tokenizes about a tenth tighter and lands between the line and the round
-        ConversationContext context = hugeConversation((int)((manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS / 2) * 1.1));
+        ConversationContext context = hugeConversation((int)((manager.effectiveLimit() + ContextWindowManager.ROUND_FLOOR_TOKENS / 2) * 1.1));
         TokenLedger estimate = manager.estimate(context);
-        assertTrue(estimate.inputTokens() > manager.triggerLine(), "fixture: over the trigger line at " + estimate.inputTokens());
+        assertTrue(estimate.inputTokens() > manager.effectiveLimit(), "fixture: over the trigger line at " + estimate.inputTokens());
         assertFalse(manager.needsCompaction(context, estimate), "over the line by less than one average round");
         assertSame(context, manager.ensureFits(context, estimate));
         assertEquals(List.of(), futile.steps, "and no step is asked of the compactor");
@@ -964,20 +973,20 @@ public class CompactionContractTest {
         ConversationContext context = conversationPastTheTrigger(manager);
         manager.ensureFits(context, manager.estimate(context));
         assertEquals(List.of("LIGHT"), compactor.steps, "LIGHT reached the aim, and nothing ran after it");
-        assertTrue(manager.estimate(context).inputTokens() <= manager.triggerLine() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS);
+        assertTrue(manager.estimate(context).inputTokens() <= manager.effectiveLimit() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS);
     }
 
-    /** The model's hard context is no subject of the tolerance: a conversation past it times the trigger is compacted though it is within one average round of the line. */
+    /** The trigger is the margin kept at the model's hard context: a conversation past that context times the trigger is compacted though it is under the effective limit. */
     @Test
     void aConversationPastTheModelsHardContextTimesTheTriggerIsCompactedWhateverItsRound() {
         ModelSpec model = TestModels.small();
-        // a comfort window as large as the model's context: the line is the hard context times the trigger
+        // a comfort window as large as the model's context: the effective limit is the hard context
         ContextWindowManager manager = new ContextWindowManager(model, ROOT, model.getMaxContextTokens(), null);
-        ConversationContext context = hugeConversation((int)((manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS / 2) * 1.1));
+        ConversationContext context = hugeConversation((int)(model.getMaxContextTokens() * 0.96 * 1.1));
         TokenLedger estimate = manager.estimate(context);
-        assertTrue(estimate.inputTokens() > manager.triggerLine() && estimate.inputTokens() <= manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS,
-                "fixture: over the line by less than one average round, at " + estimate.inputTokens());
-        assertTrue(manager.needsCompaction(context, estimate), "the line here is the model's own limit, so the conversation is compacted");
+        assertTrue(estimate.inputTokens() > model.getMaxContextTokens() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER && estimate.inputTokens() <= manager.effectiveLimit(),
+                "fixture: past the hard context times the trigger and under the effective limit, at " + estimate.inputTokens());
+        assertTrue(manager.needsCompaction(context, estimate), "a request this close to the model's own limit is compacted, no round of tolerance");
     }
 
     /** The average round is what the conversation gained per call since it began to be measured, and a compaction's removal is no part of it. */
@@ -1085,13 +1094,13 @@ public class CompactionContractTest {
     }
 
     /**
-     * The results that answer the model's latest turn keep their artifacts through LIGHT and
-     * MODERATE, which leave that exchange alone. AGGRESSIVE summarizes it, and no summary is
-     * written from an artifact: the artifacts those results show are removed before it, and
-     * when the conversation then fits, AGGRESSIVE does not run.
+     * The results that answer the model's latest turn keep their artifacts through LIGHT,
+     * the summaries of exchanges and AGGRESSIVE, which leave that exchange alone. MAXIMUM
+     * summarizes it, and no summary is written from an artifact: the artifacts those results
+     * show are removed before it, and when the conversation then fits, MAXIMUM does not run.
      */
     @Test
-    void theArtifactsOfTheNewestExchangeAreRemovedBeforeAggressive_andAggressiveDoesNotRunWhenThatIsEnough() throws Exception {
+    void theArtifactsOfTheNewestExchangeAreRemovedBeforeMaximum_andMaximumDoesNotRunWhenThatIsEnough() throws Exception {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(null);
         ManagedWindow manager = new ManagedWindow(model, compactor);
@@ -1101,8 +1110,8 @@ public class CompactionContractTest {
         assertEquals(2, newest.getContentBlocks().size(), "fixture: the newest turn holds its result and the artifacts it shows");
         int held = context.getArtifactRegistry().size();
         manager.ensureFits(context, manager.estimate(context));
-        assertEquals(List.of("LIGHT", "merge"), compactor.steps,
-                "the steps that leave the newest exchange alone run with its artifacts in place, and AGGRESSIVE does not run once they are removed");
+        assertEquals(List.of("LIGHT", "AGGRESSIVE"), compactor.steps,
+                "the steps that leave the newest exchange alone run with its artifacts in place, and MAXIMUM does not run once they are removed");
         assertEquals(1, newest.getContentBlocks().size(), "the artifacts the newest turn showed are removed");
         assertInstanceOf(ToolResultBlock.class, newest.getContentBlocks().getFirst(), "and the result stays as the tool returned it, each artifact by its reference");
         assertEquals(held, context.getArtifactRegistry().size(), "the registry holds every artifact the text still names");
@@ -1118,8 +1127,8 @@ public class CompactionContractTest {
         TokenLedger estimate = manager.estimate(context);
         assertEquals(1, manager.estimates);
         manager.ensureFits(context, estimate);
-        assertEquals(1 + 1 + 4 + 1, manager.estimates, "the caller's estimate decides that a compaction is needed; one estimate follows the removal of the artifacts shown before the latest turn, "
-                + "each of the four steps run here (LIGHT, the merge, AGGRESSIVE, MAXIMUM) re-estimates once, and one more follows the removal of the newest exchange's artifacts before AGGRESSIVE; "
+        assertEquals(1 + 1 + 3 + 1, manager.estimates, "the caller's estimate decides that a compaction is needed; one estimate follows the removal of the artifacts shown before the latest turn, "
+                + "each of the three steps run here (LIGHT, AGGRESSIVE, MAXIMUM) re-estimates once, and one more follows the removal of the newest exchange's artifacts before MAXIMUM; "
                 + "with no exchange before the newest, sizing the oldest exchanges asks for none");
     }
 

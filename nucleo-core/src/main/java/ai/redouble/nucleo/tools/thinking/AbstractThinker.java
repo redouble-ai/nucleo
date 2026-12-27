@@ -1176,8 +1176,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
     /**
      * The per-turn compaction check: records the conversation's size, by which its average
-     * round is known, warns the user near the window, and when the trigger is passed by more
-     * than one average round runs {@link ContextWindowManager#ensureFits}, the one ladder the
+     * round is known, warns the user near the window, and when the comfort window is passed by
+     * more than one average round runs {@link ContextWindowManager#ensureFits}, the one ladder the
      * framework has (LIGHT, MODERATE and AGGRESSIVE best-effort, MAXIMUM loud). On overflow the refusal
      * propagates after a diagnostic dump of what filled the window.
      *
@@ -1260,7 +1260,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
     /**
      * The compaction a pre-flight overflow calls for: the call did not fit, so the ladder's
-     * trigger is beside the point and the conversation is collapsed at AGGRESSIVE at once.
+     * trigger is beside the point and the conversation is collapsed at MAXIMUM at once, the
+     * newest exchange with the rest, so a summary that fails fails the call.
      * A conversation its owner marked non-compactable is never touched; it fails with
      * {@link NonCompactableContextException}, which says so, as distinct from the refusal
      * that follows a compaction that was tried and was not enough.
@@ -1284,9 +1285,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         if (!conversation.isCompactable()) {
             throw new NonCompactableContextException(beforeTokens, accountingSpec.getMaxContextTokens(), accountingSpec.getId());
         }
-        log.warn("Forcing aggressive compaction on {} tokens", Formats.compactNumber(beforeTokens));
-
-        // Use aggressive compaction directly
+        log.warn("Forcing maximum compaction on {} tokens", Formats.compactNumber(beforeTokens));
         LLMContextCompactor compactor = new LLMContextCompactor(this);
         // the summary reads a conversation that overflowed this thinker's model, so it is written
         // by a model of the compactor's grade as large as the thinker's window, never by the thinker's own
@@ -1294,9 +1293,9 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // a summary reads the reasoning of the turns it replaces from the conversation as it stands now,
         // because the removal that follows may drop their thinking
         compactor.setUncompacted(conversation.copy());
-        // AGGRESSIVE summarizes the newest exchange too, so the artifacts every message shows are removed first
+        // MAXIMUM summarizes the newest exchange too, so the artifacts every message shows are removed first
         conversation.removeShownArtifacts();
-        ConversationContext compacted = compactor.compact(conversation, CompactionLevel.AGGRESSIVE);
+        ConversationContext compacted = compactor.compact(conversation, CompactionLevel.MAXIMUM);
         int afterTokens = accountingSpec.estimate(compacted).inputTokens();
         log.info("Forced compaction: {} -> {} tokens (saved {})",
                 Formats.compactNumber(beforeTokens),

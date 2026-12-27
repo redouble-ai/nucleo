@@ -9,22 +9,31 @@ group `ai.redouble`; a published version is never changed in place.
   It used to start as soon as the conversation passed the trigger and stop at the first
   level that brought it back under, however little room was left, so a long run was
   compacted on every second call. It is now measured in the conversation's own rounds: it
-  starts when the conversation is over the trigger by more than one average round, and
-  aims to leave it two average rounds under. `LIGHT` runs first, and the oldest exchanges
+  starts when the conversation is over the comfort window by more than one average round,
+  and aims to leave it two average rounds under. `LIGHT` runs first; the oldest exchanges
   then become one summary each, only as many as the aim needs, sized before any summary is
-  asked for; the later exchanges keep the model's calls. On four recorded runs of 44 to 200
-  calls the compactions fell from 11, 29, 61 and 98 to 7, 17, 48 and 69. Requests now reach
-  one average round above the trigger. Breaking: `ContextCompactor` gains
-  `summarizeOldestExchanges(ConversationContext, int)` and
-  `mergeOpeningSummaries(ConversationContext)`, which an implementation of the interface
-  has to provide; `ContextWindowManager.needsCompaction` answers by the new rule.
+  asked for; and `AGGRESSIVE` follows when that is not enough. On four recorded runs of 44
+  to 200 calls the compactions fell from 11, 29, 61 and 98 to 7, 13, 36 and 48. Requests
+  now reach one average round above the comfort window, and the compaction trigger applies
+  to the model's own context window alone. Breaking: `ContextCompactor` gains
+  `summarizeOldestExchanges(ConversationContext, int)`, which an implementation of the
+  interface has to provide; `ContextWindowManager.needsCompaction` answers by the new rule.
+- **`AGGRESSIVE` now leaves the newest exchange as it is, and `MAXIMUM` is the one level
+  that summarizes it.** `AGGRESSIVE` used to replace the results of the model's latest tool
+  calls by a summary before the model had read them, and `MAXIMUM` did the same as
+  `AGGRESSIVE`. A compaction now reaches `MAXIMUM` only when the conversation is still more
+  than one average round over the comfort window after `AGGRESSIVE`. The compaction forced
+  by a request that did not fit the model runs `MAXIMUM`, so a summary that fails there
+  fails the call where it used to leave the conversation as it was. Breaking: a caller of
+  `ContextCompactor.compact` at `AGGRESSIVE` that relied on the newest exchange being
+  summarized passes `MAXIMUM`.
 - **Fixed: a compaction no longer hides from the model the artifacts its latest tool calls
   returned.** A compaction used to begin by removing the artifacts every message showed,
   the results the model had not read yet included, so the model was sent bare references
   and had to call `read_artifacts` to see what its tools had just found. It now removes the
   artifacts shown before the model's latest turn
   (`ConversationContext.removeShownArtifactsBeforeNewestExchange()`, new), and those of the
-  newest results only before `AGGRESSIVE`, the first level that summarizes them.
+  newest results only before `MAXIMUM`, the one level that summarizes them.
 - **A compaction summary is now asked to say what each artifact it keeps is.** A summary
   could keep a reference such as `«artifact:link:cite~a1b2c3»` and drop the words that said
   what was searched for and found, leaving the model a type and an id. Every summary

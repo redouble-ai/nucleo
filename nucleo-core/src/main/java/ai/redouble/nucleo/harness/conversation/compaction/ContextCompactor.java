@@ -48,15 +48,4 @@ public interface ContextCompactor {
      * @return the same context
      */
     ConversationContext summarizeOldestExchanges(ConversationContext context, int count);
-
-    /**
-     * Merges what stands before the model's first turn into one summary: the summaries earlier
-     * compactions left there, one per exchange, with any other message there that may be
-     * compacted. Messages that may not be compacted keep their place. With fewer than two
-     * messages to merge nothing is asked of a model and the context is returned as it is.
-     *
-     * @param context the context to compact, its message list rewritten in place
-     * @return the same context
-     */
-    ConversationContext mergeOpeningSummaries(ConversationContext context);
 }

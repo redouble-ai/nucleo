@@ -27,25 +27,26 @@ import java.util.*;
  *       is the point past which Anthropic models were seen to misbehave when the number was
  *       set and stands until an entry says otherwise. The effective limit is the smaller of
  *       the comfort window and the model's hard context.
- *   <li><b>The compaction trigger</b> - the fraction of the effective limit at which
- *       compaction starts. A ratio with no model in it, so it has no catalog level.
- *       Resolution: the thinker's override, else {@link #DEFAULT_COMPACTION_TRIGGER}.
+ *   <li><b>The compaction trigger</b> - the fraction of the model's hard context past which
+ *       a conversation is compacted whatever else holds: the margin for an estimate that
+ *       runs low, kept where a request too long fails. A ratio with no model in it, so it
+ *       has no catalog level. Resolution: the thinker's override, else
+ *       {@link #DEFAULT_COMPACTION_TRIGGER}.
  * </ul>
  * Every decision reads one {@link TokenLedger}, the model's estimate of the conversation
  * ({@link ModelSpec#estimate}), and reads its input alone: compaction shrinks input and
  * nothing else, so the room a call needs for its answer is no part of its arithmetic. The
- * trigger line is the effective limit times the trigger; the absolute fit check
- * compares the input to the model's hard context, and only that failure is an overflow. A
- * caller that already holds the estimate passes it in, so one estimate serves one decision.
+ * absolute fit check compares the input to the model's hard context, and only that failure
+ * is an overflow. A caller that already holds the estimate passes it in, so one estimate
+ * serves one decision.
  *
  * <p>A compaction is measured in the conversation's own rounds, a round being one call to
  * the model with the results of the tools it asked for
  * ({@link ConversationContext#averageRoundTokens}). It starts when the input is over the
- * line by more than one average round, since a compaction rewrites messages the model has
- * read and so costs the model's thinking and the cached prefix; it aims to leave the
- * conversation two average rounds under the line, so that the calls after it are not each
- * compacted in turn; and it is carried no further than it would have been started for
- * ({@link #ensureFits}).
+ * effective limit by more than one average round, since a compaction rewrites messages the
+ * model has read and so costs the model's thinking and the cached prefix; and it aims to
+ * leave the conversation two average rounds under the effective limit, so that the calls
+ * after it are not each compacted in turn ({@link #ensureFits}).
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2025-11-15)
@@ -103,16 +104,11 @@ public class ContextWindowManager {
         return model.estimate(context);
     }
 
-    /** The input at which compaction is considered: the effective limit times the trigger. */
-    int triggerLine() {
-        return (int)(effectiveLimit() * compactionTrigger);
-    }
-
     /**
      * The conversation's average round, the measure of every decision here: the tokens it has
      * gained per call to its model, never taken as less than {@link #ROUND_FLOOR_TOKENS} and
      * never as more than {@link #effectiveLimit()}. The ceiling bounds what an agent with
-     * very large rounds is left alone at: one effective limit over the trigger line.
+     * very large rounds is left alone at: twice the effective limit.
      */
     int averageRound(ConversationContext context) {
         Integer gained = context.averageRoundTokens();
@@ -122,9 +118,11 @@ public class ContextWindowManager {
 
     /**
      * Whether the conversation needs compaction: compactable, and its estimated input above
-     * the trigger line by more than one average round, or above the model's hard context
-     * times the trigger whatever the round. A conversation over the line by one round or less
-     * is left as it is: a compaction there buys less than it costs.
+     * the effective limit by more than one average round, or above the model's hard context
+     * times the trigger whatever the round. A conversation over the limit by one round or
+     * less is left as it is: a compaction there buys less than it costs. The trigger is a
+     * margin for an estimate that runs low, so it applies where a request too long fails,
+     * at the model's hard context, and nowhere else.
      *
      * @param context  the conversation
      * @param estimate the model's estimate of it, as the caller holds it
@@ -134,14 +132,14 @@ public class ContextWindowManager {
             return false;
         }
         int input = estimate.inputTokens();
-        return input > triggerLine() + averageRound(context) || input > model.getMaxContextTokens() * compactionTrigger;
+        return input > effectiveLimit() + averageRound(context) || input > model.getMaxContextTokens() * compactionTrigger;
     }
 
     /**
      * Ensures the conversation fits within acceptable limits, compacting if needed, and aims
-     * to leave it two average rounds under the trigger line, so that the calls after it are
-     * not each compacted in turn. The steps, each followed by one fresh estimate, the next
-     * step decided on it:
+     * to leave it two average rounds under the effective limit, so that the calls after it
+     * are not each compacted in turn. The steps, each followed by one fresh estimate, the
+     * next step decided on it:
      * <ol>
      *   <li>The artifacts shown by every message before the model's latest turn are removed
      *       ({@link ConversationContext#removeShownArtifactsBeforeNewestExchange}).
@@ -150,24 +148,25 @@ public class ContextWindowManager {
      *       ({@link ContextCompactor#summarizeOldestExchanges}), only as many as are needed to
      *       reach the aim. How many is sized before any summary is asked for, a summary
      *       counted as {@link #SUMMARY_TOKENS}; the later exchanges stay as LIGHT left them.
+     *   <li>AGGRESSIVE makes one summary of everything before the newest exchange, which
+     *       stays as it is with the artifacts it shows.
      * </ol>
-     * The walk ends at the first step that reaches the aim. When none does, the result is
-     * accepted if a compaction would not be started for it ({@link #needsCompaction}): it is
-     * within one average round of the trigger line. Only otherwise does the walk go on, each
-     * step ending it when the conversation no longer needs compaction: the summaries standing
-     * before the model's first turn are merged into one
-     * ({@link ContextCompactor#mergeOpeningSummaries}), the artifacts of the newest exchange
-     * are removed too ({@link ConversationContext#removeShownArtifacts}), and AGGRESSIVE and
-     * then MAXIMUM run. LIGHT, the summaries of exchanges and AGGRESSIVE are best-effort (a
+     * The walk ends at the first step that reaches the aim. AGGRESSIVE is the last step that
+     * leaves the model the results it has not read, so what it leaves is accepted when a
+     * compaction would not be started for it ({@link #needsCompaction}). Only past that are
+     * the artifacts of the newest exchange removed too
+     * ({@link ConversationContext#removeShownArtifacts}) and MAXIMUM run, which summarizes
+     * that exchange. LIGHT, the summaries of exchanges and AGGRESSIVE are best-effort (a
      * failed summary keeps the originals and the walk continues); the failures of MAXIMUM
      * propagate. The summaries of the first steps come from a model of the compactor's grade
      * whose context window is at least {@link #effectiveLimit()}; the one summary of the whole
      * history at AGGRESSIVE and MAXIMUM comes from this manager's model, read from a copy of
      * the conversation taken before the artifacts were removed.
      *
-     * @TODO gh-1: MAXIMUM currently performs the same collapse as AGGRESSIVE, so this
-     * method cannot yet GUARANTEE a fit - a conversation whose non-compactable messages
-     * alone exceed the hard limit still ends in the overflow refusal below.
+     * @TODO gh-1: MAXIMUM summarizes the newest exchange and nothing else that AGGRESSIVE
+     * may not, so this method cannot yet GUARANTEE a fit - a conversation whose
+     * non-compactable messages alone exceed the hard limit still ends in the overflow
+     * refusal below.
      *
      * @param context  the conversation to check and potentially compact
      * @param estimate the model's estimate of it, as the caller holds it
@@ -178,7 +177,7 @@ public class ContextWindowManager {
         if (!needsCompaction(context, estimate)) {
             return context;
         }
-        int aim = triggerLine() - 2 * averageRound(context);
+        int aim = effectiveLimit() - 2 * averageRound(context);
         log.info("Context needs compaction: {} tokens, aiming for {}", Formats.compactNumber(estimate.inputTokens()), Formats.compactNumber(aim));
         ConversationContext current = context;
         // Kept as it stands, before anything is shortened: the last rungs ask the conversation's
@@ -216,36 +215,32 @@ public class ContextWindowManager {
             }
             oldest = freed ? oldestExchangesToReach(current, aim) : 0;
         }
-        // The aim is out of reach. What a compaction is not started for is no reason to go on with one:
-        // within one round of the line the conversation is left as the steps so far made it
-        if (!needsCompaction(current, measured)) {
-            log.info("Context compacted to {} tokens, over the aim of {}", Formats.compactNumber(measured.inputTokens()), Formats.compactNumber(aim));
-            return settled(current, measured);
-        }
-        current = compactor.mergeOpeningSummaries(current);
+        // The summaries of exchanges did not reach the aim: everything before the newest exchange becomes one
+        current = compactor.compact(current, CompactionLevel.AGGRESSIVE);
         current.releaseUnnamedArtifacts();
         measured = estimate(current);
+        // What is left is the newest exchange, which the model has not read. It is given up only
+        // for a conversation a compaction would be started for
         if (!needsCompaction(current, measured)) {
-            log.info("Context compacted with its earlier summaries merged to {} tokens", Formats.compactNumber(measured.inputTokens()));
+            log.info("Context compacted with AGGRESSIVE to {} tokens", Formats.compactNumber(measured.inputTokens()));
             return settled(current, measured);
         }
-        // the rungs from here on summarize the newest exchange too, and no summary is written from an artifact
+        log.info("After AGGRESSIVE compaction: {} tokens (still too large)", Formats.compactNumber(measured.inputTokens()));
+        // MAXIMUM summarizes the newest exchange too, and no summary is written from an artifact
         current.removeShownArtifacts();
         measured = estimate(current);
         if (!needsCompaction(current, measured)) {
             log.info("Context fits without the artifacts its newest exchange showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
             return settled(current, measured);
         }
-        for (CompactionLevel level : new CompactionLevel[] {CompactionLevel.AGGRESSIVE, CompactionLevel.MAXIMUM}) {
-            current = compactor.compact(current, level);
-            current.releaseUnnamedArtifacts();
-            measured = estimate(current);
-            if (!needsCompaction(current, measured)) {
-                log.info("Context compacted with {} to {} tokens", level, Formats.compactNumber(measured.inputTokens()));
-                return settled(current, measured);
-            }
-            log.info("After {} compaction: {} tokens (still too large)", level, Formats.compactNumber(measured.inputTokens()));
+        current = compactor.compact(current, CompactionLevel.MAXIMUM);
+        current.releaseUnnamedArtifacts();
+        measured = estimate(current);
+        if (!needsCompaction(current, measured)) {
+            log.info("Context compacted with MAXIMUM to {} tokens", Formats.compactNumber(measured.inputTokens()));
+            return settled(current, measured);
         }
+        log.info("After MAXIMUM compaction: {} tokens (still too large)", Formats.compactNumber(measured.inputTokens()));
         // Above the comfort window even now: acceptable as long as the input fits the model's
         // hard context. Whether the call's answer also fits is the pre-flight's question.
         int absoluteLimit = model.getMaxContextTokens();

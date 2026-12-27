@@ -21,30 +21,28 @@ Two numbers decide it, and `ContextWindowManager` applies them:
   the model's catalog entry gives it as `comfort_context_tokens`; otherwise it is
   `DEFAULT_COMFORT_CONTEXT_TOKENS`, 128,000 tokens. The limit Nucleo keeps to is the
   smaller of the comfort window and the model's hard limit.
-- **The compaction trigger** is the share of that limit at which compaction begins:
-  `setCompactionTrigger` on the thinker or its declaration, otherwise
-  `DEFAULT_COMPACTION_TRIGGER`, 0.92.
+- **The compaction trigger** is the share of the model's hard limit past which a
+  conversation is compacted whatever else holds: `setCompactionTrigger` on the thinker or
+  its declaration, otherwise `DEFAULT_COMPACTION_TRIGGER`, 0.92. It is the margin for an
+  estimate that runs low, kept where a request too long fails.
 
-With the defaults, on a model whose hard limit is larger than 128,000 tokens, the line is
-about 118,000 tokens.
-
-Compaction does not start at the line itself. It is measured in the conversation's own
+Compaction does not start at the limit itself. It is measured in the conversation's own
 rounds, a round being one call to the model with the results of the tools it asked for:
 
 - **The average round** is the number of tokens the conversation has gained per round since
-  it began. It is never taken as less than 10,000, nor as more than the limit above, so an
-  agent with very large rounds is left alone at most one limit over the line.
-- **Compaction starts** when the conversation is over the line by more than one average
-  round. Closer to the line it is left alone, because a compaction there buys less than it
+  it began. It is never taken as less than 10,000, nor as more than the limit, so an agent
+  with very large rounds is left alone at most up to twice the limit.
+- **Compaction starts** when the conversation is over the limit by more than one average
+  round. Closer to the limit it is left alone, because a compaction there buys less than it
   costs: it rewrites messages the model has read, which drops the model's thinking and ends
   the prefix the provider had cached.
-- **Compaction aims** to leave the conversation two average rounds under the line, so that
+- **Compaction aims** to leave the conversation two average rounds under the limit, so that
   the calls after it are not each compacted in turn.
 - A conversation over the model's hard limit times the trigger is compacted whatever its
   round.
 
-An agent that adds 25,000 tokens per round is compacted at about 143,000 tokens and left at
-about 68,000.
+With the defaults, an agent that adds 25,000 tokens per round is compacted at about 153,000
+tokens and left at about 78,000.
 
 ## How much is summarized
 
@@ -62,8 +60,8 @@ There are four levels of summary, `CompactionLevel`:
 |-------|--------------------|
 | `LIGHT` | Only tool results: each result's payload becomes a summary inside the result itself, so every call keeps its result; a result an earlier compaction summarized stays as that summary; everything else stays as it was |
 | `MODERATE` | Each exchange becomes one summary, the call and what it returned together; the older the exchange, the shorter its summary |
-| `AGGRESSIVE` | Everything that may be compacted becomes one summary of the whole conversation |
-| `MAXIMUM` | The last level before the conversation is refused |
+| `AGGRESSIVE` | Everything before the newest exchange that may be compacted becomes one summary |
+| `MAXIMUM` | The same, and the newest exchange becomes a summary too: the last level before the conversation is refused |
 
 A compaction takes the mildest steps that reach its aim, and stops at the first that does:
 
@@ -72,20 +70,19 @@ A compaction takes the mildest steps that reach its aim, and stops at the first 
    needs. How many is worked out before any summary is asked for, from the sizes of the
    exchanges, a summary counted as 1,000 tokens. The later exchanges stay as `LIGHT` left
    them, with the model's calls and one summary per result.
+3. `AGGRESSIVE` makes one summary of everything before the newest exchange.
 
-When every exchange is summarized and the aim is still out of reach, which happens when
-the newest exchange alone is large, the result is accepted as long as it is within one
-average round of the line: a compaction is not carried further than it would have been
-started for. Only past that do the summaries standing before the model's first answer
-become one, and then `AGGRESSIVE` and `MAXIMUM` run.
+`AGGRESSIVE` is the last step that leaves the model the results it has not read yet. What
+it leaves is accepted as long as it is within one average round of the limit, which is
+where a compaction would not have been started. Only past that does `MAXIMUM` run.
 
-`@TODO` [gh-1](https://github.com/redouble-ai/nucleo/issues/1): `MAXIMUM` runs the same
-collapse as `AGGRESSIVE` today, so it cannot yet guarantee a fit that `AGGRESSIVE` did not
-reach.
+`@TODO` [gh-1](https://github.com/redouble-ai/nucleo/issues/1): `MAXIMUM` touches nothing
+beyond the newest exchange that `AGGRESSIVE` may not, so it cannot yet guarantee a fit: a
+conversation whose marked messages alone exceed the model's hard limit is still refused.
 
-The newest exchange is left as it is below `AGGRESSIVE`; at `AGGRESSIVE`, when it may be
-compacted and the turns answering the model carry tool results, the call and its results get
-one summary of their own, so the model keeps what it just learned. That summary stands in
+The newest exchange is left as it is below `MAXIMUM`, because its results are what the
+model is about to read; at `MAXIMUM`, when it may be compacted and the turns answering the
+model carry tool results, the call and its results get one summary of their own. That summary stands in
 for the turn about to be answered, so it carries that turn's response handler and output
 budget; every other summary carries no handler and renders as its text alone. What the summary model
 reads is what your model read: a call with its input, a result with its payload. Below
@@ -107,7 +104,7 @@ The artifacts are no part of what is summarized. A compaction begins by removing
 artifacts shown by every message before the model's latest turn, and when the conversation
 is then at its aim, nothing is summarized at all. The results that answer that turn keep
 the artifacts they show, because the model is about to read them; they lose them only
-before `AGGRESSIVE`, the first level that summarizes those results. Otherwise the steps
+before `MAXIMUM`, the one level that summarizes those results. Otherwise the steps
 run on the text that is left, where an artifact is named by its reference alone, and a
 summary is asked to keep the reference of every artifact it relies on and to say with each
 one what the artifact is and how it was obtained. After each step the conversation releases the artifacts its text no longer names
@@ -157,7 +154,7 @@ everything it contains, and the model reads it whole with `read_artifacts`.
 Every summary is a call to a model, run as a job of its own, admitted against rate limits,
 recorded and costed like any other call. Which model writes it depends on the summary:
 
-- **The summaries of `LIGHT` and `MODERATE`, and of the newest exchange at `AGGRESSIVE`,**
+- **The summaries of `LIGHT` and `MODERATE`, and of the newest exchange at `MAXIMUM`,**
   are each a `CompactionJob` at the `Grade.SMALL` grade unless the compactor is built with
   another, at `Depth.STANDARD` with a `STANDARD` answer, corrected like any other typed
   answer when the model answers outside the asked-for shape, up to twice before the summary

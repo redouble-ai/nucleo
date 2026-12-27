@@ -144,11 +144,11 @@ class CompactionModelContractTest {
         assertTrue(payload.length() > 500, "the fixture's tool result is longer than the clip of the shortened-history prompt");
         AskingCompactor compactor = new AskingCompactor();
         compactor.setOwnModel(model, uncompacted);
-        compactor.compact(context, CompactionLevel.AGGRESSIVE);
+        compactor.compact(context, CompactionLevel.MAXIMUM);
         assertSame(model, compactor.askedOf, "the model the conversation runs on writes the summary");
         assertNull(compactor.gradePrompt, "and no model of the compactor's grade is asked for it");
         assertTrue(context.getMessages().getLast().getRawContent().contains(GRADE),
-                "the anchor exchange is still summarized on its own at the compactor's grade");
+                "at MAXIMUM the anchor exchange is still summarized on its own at the compactor's grade");
         List<Message> asked = compactor.asked.getMessages();
         assertEquals(before.size(), asked.size(), "the request is the whole conversation, turn for turn");
         assertEquals(payload, ((ContentBlocks.ToolResultBlock) ((OutgoingMessage<?>) asked.get(2)).getContentBlocks().getFirst()).resultJson(),

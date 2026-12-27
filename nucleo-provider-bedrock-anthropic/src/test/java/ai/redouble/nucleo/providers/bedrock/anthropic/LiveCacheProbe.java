@@ -583,7 +583,7 @@ public final class LiveCacheProbe {
         conversation.getMessages().add(results);
         LLMContextCompactor compactor = new LLMContextCompactor(Job.workflow("live-cache-probe", "live-cache-probe"));
         compactor.setUncompacted(conversation.copy());
-        compactor.compact(conversation, CompactionLevel.AGGRESSIVE);
+        compactor.compact(conversation, CompactionLevel.MAXIMUM);
         String summary = ModelText.render(conversation.getMessages().getLast());
         check("the exchange was replaced by its summary", summary.startsWith("[Recent exchange]: ") && !summary.contains(PROSE[0]), summary.length() + " characters");
         check("the summary keeps the fact from the middle of the result", summary.contains(cabinet), summary.length() > 600 ? summary.substring(0, 600) : summary);

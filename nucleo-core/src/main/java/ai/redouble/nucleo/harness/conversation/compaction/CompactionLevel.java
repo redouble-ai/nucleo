@@ -36,19 +36,21 @@ public enum CompactionLevel {
     /**
      * Aggressive compaction - keep only essential information. Every compactable message
      * before the newest exchange collapses into one comprehensive summary, behind the
-     * non-compactable messages kept verbatim; the newest exchange is summarized on its own
-     * when it may be compacted and carries tool results, and stays as it is otherwise.
-     * May lose nuance but preserves core meaning.
+     * non-compactable messages kept verbatim; the newest exchange stays as it is, because
+     * its results are what the model is about to read. May lose nuance but preserves core
+     * meaning.
      */
     AGGRESSIVE,
     /**
-     * Maximum compaction - the level whose outcome must be a guaranteed fit, so that
-     * {@code ContextWindowManager.ensureFits} can promise what its name says. Unlike
+     * Maximum compaction - AGGRESSIVE, and the newest exchange is summarized on its own too
+     * when it may be compacted and carries tool results, so the model continues from a
+     * summary of results it never read. The level whose outcome must be a guaranteed fit,
+     * so that {@code ContextWindowManager.ensureFits} can promise what its name says. Unlike
      * the best-effort levels below it, a MAXIMUM failure propagates loudly.
      *
-     * @TODO gh-1: today MAXIMUM runs the same collapse as AGGRESSIVE and guarantees
-     * nothing beyond it - the real implementation (what it may touch that AGGRESSIVE
-     * may not) is an open design question tracked there.
+     * @TODO gh-1: MAXIMUM guarantees no fit yet - a conversation whose non-compactable
+     * messages alone exceed the window still overflows; what else it may touch is an open
+     * design question tracked there.
      */
     MAXIMUM
 }

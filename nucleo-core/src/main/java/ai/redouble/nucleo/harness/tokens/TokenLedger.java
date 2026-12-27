@@ -33,8 +33,8 @@ import java.util.*;
  * when an operand they need is null; a provider that knows better overrides them.
  *
  * <p>Which facet each check reads: compaction reads {@link #inputTokens} alone, against the
- * effective limit (the smaller of the comfort window and the model's window) times the trigger
- * and then against the model's window, because compaction
+ * effective limit (the smaller of the comfort window and the model's window) plus one average
+ * round and then against the model's window, because compaction
  * shrinks input and nothing else; the client's pre-flight reads {@link #inputTokens} plus
  * {@link #outputTokens} against the window, since the call must fit whole; the reservation
  * takes {@link #meteredTokens}, whatever the model's limit meters.

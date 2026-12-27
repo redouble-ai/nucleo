@@ -224,7 +224,7 @@ class CompactionFitContractTest {
         large.setRole("user");
         large.addToolResult("B", "{\"rows\": \"" + "LATEST-ROW finding. ".repeat(6_000) + "\"}", false);
         context.getMessages().add(large);
-        compactor.compact(context, CompactionLevel.AGGRESSIVE);
+        compactor.compact(context, CompactionLevel.MAXIMUM);
         assertTrue(compactor.refusedByPricing >= 1, "the latest exchange did not fit one request");
         for (int tokens : compactor.needed) {
             assertTrue(tokens <= model.getMaxContextTokens(), "every request fits the window: " + tokens);
