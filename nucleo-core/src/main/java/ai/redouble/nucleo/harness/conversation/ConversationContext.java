@@ -206,6 +206,12 @@ public class ConversationContext implements Serializable {
     private final String conversationId;
     private String workflowId;
     private boolean compactable = true;
+    /** The input the conversation was last measured at, by a compaction check or by the compaction that followed it; null before the first check. No snapshot keeps it. */
+    private transient Integer measuredInputTokens;
+    /** The tokens the conversation gained between measurements, over every round counted in {@link #rounds}. */
+    private transient long gainedTokens;
+    /** The rounds the conversation has grown by since it began to be measured. */
+    private transient int rounds;
     private Instant createdAt;
     private transient Consumer<ConversationContext> saveCallback;
 
@@ -1463,6 +1469,40 @@ public class ConversationContext implements Serializable {
      * untouched. A message that loses its notes is a message the model has read and now
      * reads differently, so the model's thinking leaves with them ({@link #dropThinking}).
      */
+    /**
+     * Records the input the conversation is measured at before a call to its model. A round is
+     * one such call with the results of the tools it asked for; when the conversation has
+     * grown since it was last measured, the growth is counted as one round.
+     *
+     * @param inputTokens the model's estimate of the conversation's input, as it stands
+     */
+    public void measuredBeforeCall(int inputTokens) {
+        if (measuredInputTokens != null && inputTokens > measuredInputTokens) {
+            gainedTokens += inputTokens - measuredInputTokens;
+            rounds++;
+        }
+        measuredInputTokens = inputTokens;
+    }
+
+    /**
+     * Records the input a compaction left the conversation at, so that the next round is
+     * counted from there and what the compaction removed is no part of it.
+     *
+     * @param inputTokens the model's estimate of the conversation's input after the compaction
+     */
+    public void measuredAfterCompaction(int inputTokens) {
+        measuredInputTokens = inputTokens;
+    }
+
+    /**
+     * The tokens the conversation has gained per round since it began to be measured.
+     *
+     * @return the average round, or null when no round has been counted yet
+     */
+    public Integer averageRoundTokens() {
+        return rounds == 0 ? null : (int)(gainedTokens / rounds);
+    }
+
     public void removeShownArtifacts() {
         removeShownArtifacts(messages.size());
     }
@@ -1763,6 +1803,9 @@ public class ConversationContext implements Serializable {
         copy.outputDeclaration = outputDeclaration;
         copy.workflowId = workflowId;
         copy.compactable = compactable;
+        copy.measuredInputTokens = measuredInputTokens;
+        copy.gainedTokens = gainedTokens;
+        copy.rounds = rounds;
         copy.createdAt = createdAt;
         for (Message message : messages) {
             copy.messages.add(message instanceof OutgoingMessage<?> outgoing ? copyOf(outgoing) : message);

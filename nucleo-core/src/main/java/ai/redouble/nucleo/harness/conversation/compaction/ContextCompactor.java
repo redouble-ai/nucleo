@@ -37,4 +37,26 @@ public interface ContextCompactor {
      * @return the same context, its message list compacted
      */
     ConversationContext compact(ConversationContext context, CompactionLevel level);
+
+    /**
+     * {@link CompactionLevel#MODERATE} for the oldest exchanges alone: each of the given
+     * number of oldest exchanges that have a turn of the model and may be compacted becomes
+     * one summary, and every later exchange stays as it is. Best-effort, as MODERATE is.
+     *
+     * @param context the context to compact, its message list rewritten in place
+     * @param count   how many of the oldest such exchanges to summarize; the newest exchange is never one of them
+     * @return the same context
+     */
+    ConversationContext summarizeOldestExchanges(ConversationContext context, int count);
+
+    /**
+     * Merges what stands before the model's first turn into one summary: the summaries earlier
+     * compactions left there, one per exchange, with any other message there that may be
+     * compacted. Messages that may not be compacted keep their place. With fewer than two
+     * messages to merge nothing is asked of a model and the context is returned as it is.
+     *
+     * @param context the context to compact, its message list rewritten in place
+     * @return the same context
+     */
+    ConversationContext mergeOpeningSummaries(ConversationContext context);
 }

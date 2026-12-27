@@ -1175,9 +1175,10 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     }
 
     /**
-     * The per-turn compaction check: warns the user near the window, and when the trigger is
-     * crossed runs {@link ContextWindowManager#ensureFits}, the one ladder the framework has
-     * (LIGHT, MODERATE and AGGRESSIVE best-effort, MAXIMUM loud). On overflow the refusal
+     * The per-turn compaction check: records the conversation's size, by which its average
+     * round is known, warns the user near the window, and when the trigger is passed by more
+     * than one average round runs {@link ContextWindowManager#ensureFits}, the one ladder the
+     * framework has (LIGHT, MODERATE and AGGRESSIVE best-effort, MAXIMUM loud). On overflow the refusal
      * propagates after a diagnostic dump of what filled the window.
      *
      * @param conversation the conversation to potentially compact
@@ -1196,6 +1197,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         ContextWindowManager manager = new ContextWindowManager(accountingSpec, this, comfortContextTokens, compactionTrigger);
         // One estimate per turn: the warning, the trigger and the ladder's first rung all read it
         TokenLedger estimate = manager.estimate(conversation);
+        // what the conversation gained since it was last measured is one round, the measure the compaction decides by
+        conversation.measuredBeforeCall(estimate.inputTokens());
         double usage = manager.getUsagePercentage(estimate);
 
         // Early warning for ALL conversations (compactable or not)

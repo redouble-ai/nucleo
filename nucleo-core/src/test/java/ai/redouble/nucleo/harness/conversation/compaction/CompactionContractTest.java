@@ -138,6 +138,51 @@ public class CompactionContractTest {
         return context;
     }
 
+    private static String textOf(Message message) {
+        return ((TextBlock)((OutgoingMessage<?>)message).getContentBlocks().getFirst()).text();
+    }
+
+    /** MODERATE for the oldest exchanges alone: as many as asked for become one summary each, and every later exchange stays the very message it was. */
+    @Test
+    void summarizingTheOldestExchangesLeavesEveryLaterExchangeAsItWas() {
+        ConversationContext context = conversation();
+        List<Message> before = new ArrayList<>(context.getMessages());
+        new CannedCompactor().summarizeOldestExchanges(context, 1);
+        List<Message> after = context.getMessages();
+        assertEquals(8, after.size(), "the first exchange, call and results, became one message");
+        assertSame(before.get(0), after.get(0), "the question keeps its place");
+        assertEquals(CANNED, textOf(after.get(1)), "the oldest exchange is its summary");
+        assertEquals(before.subList(3, 9), after.subList(2, 8), "and every later message is the one it was");
+
+        new CannedCompactor().summarizeOldestExchanges(context, 5);
+        assertEquals(7, context.getMessages().size(), "asked for more than there are, it summarizes the one left; the newest exchange and the exchange that may not be compacted are never among them");
+        assertEquals(CANNED, textOf(context.getMessages().get(2)));
+        assertSame(before.get(7), context.getMessages().get(5), "the newest exchange is untouched");
+
+        List<Message> settled = new ArrayList<>(context.getMessages());
+        new CannedCompactor().summarizeOldestExchanges(context, 3);
+        assertEquals(settled, context.getMessages(), "with no exchange left to summarize nothing changes");
+    }
+
+    /** The summaries standing before the model's first turn become one, messages that may not be compacted keep their place, and one summary alone is left as it is. */
+    @Test
+    void mergingTheOpeningSummariesMakesOneOfThem_andLeavesASingleOneAlone() {
+        ConversationContext context = conversation();
+        Message question = context.getMessages().getFirst();
+        new CannedCompactor().summarizeOldestExchanges(context, 1);
+        List<Message> one = new ArrayList<>(context.getMessages());
+        new CannedCompactor().mergeOpeningSummaries(context);
+        assertEquals(one, context.getMessages(), "one summary before the model's first turn: nothing to merge, and no summary is asked for");
+
+        new CannedCompactor().summarizeOldestExchanges(context, 1);
+        assertEquals(7, context.getMessages().size(), "fixture: the question and two summaries stand before the model's first turn");
+        new CannedCompactor().mergeOpeningSummaries(context);
+        assertEquals(6, context.getMessages().size(), "the two summaries became one");
+        assertSame(question, context.getMessages().get(0), "the question, which may not be compacted, keeps its place");
+        assertEquals(CANNED, textOf(context.getMessages().get(1)));
+        assertInstanceOf(IncomingMessage.class, context.getMessages().get(2), "and the model's first turn follows");
+    }
+
     private static String payloadOf(Message message, String toolUseId) {
         for (ContentBlock block : ((OutgoingMessage<?>)message).getContentBlocks()) {
             if (block instanceof ToolResultBlock tr && tr.toolUseId().equals(toolUseId)) {
@@ -710,11 +755,23 @@ public class CompactionContractTest {
 
     /** A compactor that achieves nothing, for the ladder-exhaustion paths. */
     static final class FutileCompactor implements ContextCompactor {
-        int invocations;
+        final List<String> steps = new ArrayList<>();
 
         @Override
         public ConversationContext compact(ConversationContext context, CompactionLevel level) {
-            invocations++;
+            steps.add(level.name());
+            return context;
+        }
+
+        @Override
+        public ConversationContext summarizeOldestExchanges(ConversationContext context, int count) {
+            steps.add("oldest " + count);
+            return context;
+        }
+
+        @Override
+        public ConversationContext mergeOpeningSummaries(ConversationContext context) {
+            steps.add("merge");
             return context;
         }
     }
@@ -740,27 +797,31 @@ public class CompactionContractTest {
         ContextOverflowException overflow = assertThrows(ContextOverflowException.class,
                 () -> manager.ensureFits(huge, manager.estimate(huge)),
                 "when nothing can shrink and the model limit is exceeded, the overflow is loud");
-        assertEquals(4, futile.invocations, "every level of the ladder was attempted first");
+        assertEquals(List.of("LIGHT", "merge", "AGGRESSIVE", "MAXIMUM"), futile.steps,
+                "every step was attempted first; no exchange stands before the newest one, so none was asked to be summarized");
         assertTrue(overflow.getMessage().contains(ContextPart.MESSAGES.name()), "the refusal says which part filled the window: " + overflow.getMessage());
         assertTrue(overflow.getLLMMessage().contains("Start a new conversation"), "the model is told what it can do about it: " + overflow.getLLMMessage());
         assertFalse(overflow.isCorrectable(), "no parameter change fixes a conversation that cannot fit");
     }
 
-    /** A conversation past the manager's trigger yet inside its effective limit, so the ladder runs and the result is accepted. */
+    /** A conversation past the manager's trigger by more than one average round yet inside the model's hard context, so the steps run and the result is accepted. */
     private ConversationContext conversationPastTheTrigger(ContextWindowManager manager) {
-        int target = (int)(manager.effectiveLimit() * 0.97);
+        int target = manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS + 2_000;
         int measured = manager.estimate(hugeConversation(target)).inputTokens();
         // the repeated unit tokenizes a little tighter than one copy of it, so size by the measured ratio
         ConversationContext context = hugeConversation((int)((long)target * target / measured));
         TokenLedger estimate = manager.estimate(context);
-        assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger at " + estimate.inputTokens());
-        assertTrue(estimate.inputTokens() <= manager.effectiveLimit(), "fixture: inside the effective limit at " + estimate.inputTokens());
+        assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
+        assertTrue(estimate.inputTokens() <= TestModels.small().getMaxContextTokens(), "fixture: inside the model's hard context at " + estimate.inputTokens());
         return context;
     }
 
-    /** A compactor that records the levels it was asked for and shrinks the conversation at one of them. */
+    /**
+     * A compactor that records the steps it was asked for, and summarizes the oldest exchanges
+     * for real in shape: each one asked for becomes one short message.
+     */
     static final class RecordingCompactor implements ContextCompactor {
-        final List<CompactionLevel> levels = new ArrayList<>();
+        final List<String> steps = new ArrayList<>();
         private final CompactionLevel shrinksAt;
 
         RecordingCompactor(CompactionLevel shrinksAt) {
@@ -769,24 +830,177 @@ public class CompactionContractTest {
 
         @Override
         public ConversationContext compact(ConversationContext context, CompactionLevel level) {
-            levels.add(level);
+            steps.add(level.name());
             if (level == shrinksAt) {
                 context.getMessages().set(0, user("small", true));
             }
             return context;
         }
+
+        @Override
+        public ConversationContext summarizeOldestExchanges(ConversationContext context, int count) {
+            steps.add("oldest " + count);
+            List<Message> messages = context.getMessages();
+            List<LLMContextCompactor.Exchange> oldest = LLMContextCompactor.summarizableExchanges(LLMContextCompactor.exchanges(messages));
+            for (LLMContextCompactor.Exchange exchange : oldest.subList(0, count).reversed()) {
+                messages.subList(exchange.startIdx, exchange.startIdx + exchange.size()).clear();
+                messages.add(exchange.startIdx, user("SUMMARY-OF-AN-EXCHANGE", true));
+            }
+            return context;
+        }
+
+        @Override
+        public ConversationContext mergeOpeningSummaries(ConversationContext context) {
+            steps.add("merge");
+            return context;
+        }
     }
 
+    /** One exchange of about the given size: the model calls a tool, and the result fills it. */
+    private static void addExchange(ConversationContext context, String toolUseId, int approxTokens) {
+        String unit = "The quick brown fox jumps over the lazy dog. ";
+        int unitTokens = TestModels.small().tokenCounter().countTokens(unit);
+        context.getMessages().add(assistantCalling("looking", true, toolUseId));
+        OutgoingMessage<String> results = new OutgoingMessage<>(StringResponseHandler.instance);
+        results.setRole("user");
+        results.addToolResult(toolUseId, unit.repeat(approxTokens / unitTokens + 1), false);
+        context.getMessages().add(results);
+    }
+
+    /**
+     * The rule a compaction decides by. LIGHT runs first; when it leaves the conversation less
+     * than two average rounds under the trigger line, the oldest exchanges become one summary
+     * each, only as many as the aim needs, sized before any summary is asked for. The
+     * exchanges after them stay as they were, and no later step runs.
+     */
     @Test
-    void theLadderClimbsInOrder_andStopsAtTheFirstLevelThatBringsTheInputUnderTheTrigger() throws Exception {
+    void theOldestExchangesAreSummarizedOnlyAsFarAsTheAimNeeds_andTheLaterOnesStayAsTheyWere() throws Exception {
         ModelSpec model = TestModels.small();
-        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.MODERATE);
+        RecordingCompactor compactor = new RecordingCompactor(null);
+        ManagedWindow manager = new ManagedWindow(model, compactor);
+        int aim = manager.triggerLine() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS;
+        ConversationContext context = TestModels.conversation(model);
+        context.getMessages().add(user("USER-QUESTION", false));
+        // the repeated unit tokenizes about a tenth tighter than one copy of it, so each exchange is sized a little over a fifth of the trigger point
+        int each = (int)((manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS) / 5 * 1.15);
+        for (String call : List.of("A", "B", "C", "D", "E")) {
+            addExchange(context, call, each);
+        }
+        TokenLedger estimate = manager.estimate(context);
+        assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
+        Message third = context.getMessages().get(5);
+        manager.ensureFits(context, estimate);
+        assertEquals(List.of("LIGHT", "oldest 2"), compactor.steps,
+                "LIGHT first; it freed nothing here, so the two oldest exchanges were summarized, which the sizing said is enough, and nothing ran after them");
+        assertTrue(manager.estimate(context).inputTokens() <= aim, "the conversation is left two average rounds under the trigger line");
+        assertEquals(9, context.getMessages().size(), "the question, two summaries, and three exchanges of two messages each");
+        assertSame(third, context.getMessages().get(3), "the third exchange stands where the summaries end, as it was");
+        assertInstanceOf(IncomingMessage.class, context.getMessages().get(7), "and the newest exchange is untouched");
+    }
+
+    /** One earlier exchange and a newest exchange of the given sizes, as one copy of the unit counts; repeated, the unit tokenizes about a tenth tighter. */
+    private static ConversationContext oneEarlierExchangeAndANewestOf(ModelSpec model, int earlier, int newest) {
+        ConversationContext context = TestModels.conversation(model);
+        context.getMessages().add(user("USER-QUESTION", false));
+        addExchange(context, "A", earlier);
+        addExchange(context, "B", newest);
+        return context;
+    }
+
+    /**
+     * When every exchange is summarized and the aim is still out of reach, the result is
+     * accepted as soon as a compaction would not be started for it: within one average round
+     * of the trigger line nothing more is asked, no merge and no summary of the whole history.
+     */
+    @Test
+    void aResultWithinOneRoundOfTheLineIsAccepted_andNoFurtherStepRuns() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor compactor = new RecordingCompactor(null);
+        ManagedWindow manager = new ManagedWindow(model, compactor);
+        ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, manager.triggerLine());
+        TokenLedger estimate = manager.estimate(context);
+        assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
+        manager.ensureFits(context, estimate);
+        int left = manager.estimate(context).inputTokens();
+        assertTrue(left > manager.triggerLine() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS, "fixture: the newest exchange alone keeps the conversation over the aim, at " + left);
+        assertEquals(List.of("LIGHT", "oldest 1"), compactor.steps, "the one earlier exchange was summarized, and nothing ran after it");
+        assertFalse(manager.needsCompaction(context, manager.estimate(context)));
+    }
+
+    /** Only a result that a compaction would still be started for goes on: to the merge of the earlier summaries, then to AGGRESSIVE and MAXIMUM. */
+    @Test
+    void aResultStillMoreThanOneRoundOverTheLineGoesOnToTheMergeAndTheSummaryOfTheWholeHistory() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor compactor = new RecordingCompactor(null);
+        ManagedWindow manager = new ManagedWindow(model, compactor);
+        ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, (int)((manager.triggerLine() + 2 * ContextWindowManager.ROUND_FLOOR_TOKENS) * 1.1));
+        TokenLedger estimate = manager.estimate(context);
+        assertTrue(estimate.inputTokens() < model.getMaxContextTokens() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER, "fixture: under the model's hard context at " + estimate.inputTokens());
+        manager.ensureFits(context, estimate);
+        assertEquals(List.of("LIGHT", "oldest 1", "merge", "AGGRESSIVE", "MAXIMUM"), compactor.steps);
+    }
+
+    /** A conversation over the trigger line by one average round or less is left alone: a compaction there buys less than it costs. */
+    @Test
+    void aConversationWithinOneAverageRoundOfTheTriggerLineIsNotCompacted() throws Exception {
+        ModelSpec model = TestModels.small();
+        FutileCompactor futile = new FutileCompactor();
+        ManagedWindow manager = new ManagedWindow(model, futile);
+        // sized over the line by nearly a round as one copy of the unit counts; repeated, it tokenizes about a tenth tighter and lands between the line and the round
+        ConversationContext context = hugeConversation((int)((manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS / 2) * 1.1));
+        TokenLedger estimate = manager.estimate(context);
+        assertTrue(estimate.inputTokens() > manager.triggerLine(), "fixture: over the trigger line at " + estimate.inputTokens());
+        assertFalse(manager.needsCompaction(context, estimate), "over the line by less than one average round");
+        assertSame(context, manager.ensureFits(context, estimate));
+        assertEquals(List.of(), futile.steps, "and no step is asked of the compactor");
+    }
+
+    /** The walk ends at the first step that reaches the aim: a conversation LIGHT brings there runs LIGHT alone. */
+    @Test
+    void aConversationThatLightBringsToTheAimRunsLightAlone() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
         ManagedWindow manager = new ManagedWindow(model, compactor);
         ConversationContext context = conversationPastTheTrigger(manager);
         manager.ensureFits(context, manager.estimate(context));
-        assertEquals(List.of(CompactionLevel.LIGHT, CompactionLevel.MODERATE), compactor.levels,
-                "LIGHT first, then MODERATE, and nothing after the level that worked");
-        assertFalse(manager.needsCompaction(context, manager.estimate(context)));
+        assertEquals(List.of("LIGHT"), compactor.steps, "LIGHT reached the aim, and nothing ran after it");
+        assertTrue(manager.estimate(context).inputTokens() <= manager.triggerLine() - 2 * ContextWindowManager.ROUND_FLOOR_TOKENS);
+    }
+
+    /** The model's hard context is no subject of the tolerance: a conversation past it times the trigger is compacted though it is within one average round of the line. */
+    @Test
+    void aConversationPastTheModelsHardContextTimesTheTriggerIsCompactedWhateverItsRound() {
+        ModelSpec model = TestModels.small();
+        // a comfort window as large as the model's context: the line is the hard context times the trigger
+        ContextWindowManager manager = new ContextWindowManager(model, ROOT, model.getMaxContextTokens(), null);
+        ConversationContext context = hugeConversation((int)((manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS / 2) * 1.1));
+        TokenLedger estimate = manager.estimate(context);
+        assertTrue(estimate.inputTokens() > manager.triggerLine() && estimate.inputTokens() <= manager.triggerLine() + ContextWindowManager.ROUND_FLOOR_TOKENS,
+                "fixture: over the line by less than one average round, at " + estimate.inputTokens());
+        assertTrue(manager.needsCompaction(context, estimate), "the line here is the model's own limit, so the conversation is compacted");
+    }
+
+    /** The average round is what the conversation gained per call since it began to be measured, and a compaction's removal is no part of it. */
+    @Test
+    void theAverageRoundIsTheGrowthPerCall_neverLessThanTheFloor_andACompactionIsNotCountedAsGrowth() {
+        ModelSpec model = TestModels.small();
+        ContextWindowManager manager = new ContextWindowManager(model, ROOT, null, null);
+        ConversationContext context = TestModels.conversation(model);
+        assertNull(context.averageRoundTokens(), "no round before the conversation was measured twice");
+        assertEquals(ContextWindowManager.ROUND_FLOOR_TOKENS, manager.averageRound(context), "so the floor is the round");
+        context.measuredBeforeCall(20_000);
+        context.measuredBeforeCall(60_000);
+        context.measuredBeforeCall(120_000);
+        assertEquals(50_000, context.averageRoundTokens(), "two rounds, of 40,000 and of 60,000");
+        assertEquals(50_000, manager.averageRound(context));
+        context.measuredAfterCompaction(30_000);
+        context.measuredBeforeCall(40_000);
+        assertEquals(36_666, context.averageRoundTokens(), "the third round is counted from what the compaction left: 10,000");
+        ConversationContext small = TestModels.conversation(model);
+        small.measuredBeforeCall(1_000);
+        small.measuredBeforeCall(3_000);
+        assertEquals(2_000, small.averageRoundTokens());
+        assertEquals(ContextWindowManager.ROUND_FLOOR_TOKENS, manager.averageRound(small), "a round under the floor is taken as the floor");
     }
 
     /** A window manager that counts the estimates its ladder asks for. */
@@ -857,7 +1071,7 @@ public class CompactionContractTest {
         assertEquals(2, newest.getContentBlocks().size(), "fixture: the newest turn holds its result and the artifact it shows");
         int held = context.getArtifactRegistry().size();
         manager.ensureFits(context, manager.estimate(context));
-        assertEquals(List.of(), compactor.levels, "the conversation fits once the earlier artifacts are removed, so no level runs and nothing is summarized");
+        assertEquals(List.of(), compactor.steps, "the conversation is at its aim once the earlier artifacts are removed, so no step runs and nothing is summarized");
         assertEquals(1, earlier.getContentBlocks().size(), "the artifacts the earlier turn showed are removed");
         assertInstanceOf(ToolResultBlock.class, earlier.getContentBlocks().getFirst(), "and the result stays as the tool returned it, each artifact by its reference");
         assertEquals(2, newest.getContentBlocks().size(), "the results that answer the model's latest turn keep the artifact they show");
@@ -882,8 +1096,8 @@ public class CompactionContractTest {
         assertEquals(2, newest.getContentBlocks().size(), "fixture: the newest turn holds its result and the artifacts it shows");
         int held = context.getArtifactRegistry().size();
         manager.ensureFits(context, manager.estimate(context));
-        assertEquals(List.of(CompactionLevel.LIGHT, CompactionLevel.MODERATE), compactor.levels,
-                "the levels that leave the newest exchange alone run with its artifacts in place, and AGGRESSIVE does not run once they are removed");
+        assertEquals(List.of("LIGHT", "merge"), compactor.steps,
+                "the steps that leave the newest exchange alone run with its artifacts in place, and AGGRESSIVE does not run once they are removed");
         assertEquals(1, newest.getContentBlocks().size(), "the artifacts the newest turn showed are removed");
         assertInstanceOf(ToolResultBlock.class, newest.getContentBlocks().getFirst(), "and the result stays as the tool returned it, each artifact by its reference");
         assertEquals(held, context.getArtifactRegistry().size(), "the registry holds every artifact the text still names");
@@ -891,7 +1105,7 @@ public class CompactionContractTest {
     }
 
     @Test
-    void theLadderEstimatesOnceAfterEachRemovalOfArtifacts_andOncePerRung() throws Exception {
+    void aCompactionEstimatesOnceAfterEachRemovalOfArtifacts_andOncePerStep() throws Exception {
         ModelSpec model = TestModels.small();
         CountingWindow manager = new CountingWindow(model);
         ConversationContext context = conversationPastTheTrigger(manager);
@@ -900,14 +1114,15 @@ public class CompactionContractTest {
         assertEquals(1, manager.estimates);
         manager.ensureFits(context, estimate);
         assertEquals(1 + 1 + 4 + 1, manager.estimates, "the caller's estimate decides that a compaction is needed; one estimate follows the removal of the artifacts shown before the latest turn, "
-                + "each of the four rungs re-estimates once after compacting, and one more follows the removal of the newest exchange's artifacts before AGGRESSIVE");
+                + "each of the four steps run here (LIGHT, the merge, AGGRESSIVE, MAXIMUM) re-estimates once, and one more follows the removal of the newest exchange's artifacts before AGGRESSIVE; "
+                + "with no exchange before the newest, sizing the oldest exchanges asks for none");
     }
 
     @Test
     void overOptimalButUnderModelLimitIsAccepted_onTheInputAlone() throws Exception {
         ModelSpec model = TestModels.small();
         int optimal = Math.min(128_000, model.getMaxContextTokens());
-        int overThresholdUnderLimit = (int)(optimal * 0.95);
+        int overThresholdUnderLimit = optimal + ContextWindowManager.ROUND_FLOOR_TOKENS;
         // The fixture only makes sense on a model whose window leaves headroom above the
         // compaction threshold; TestModels.small() does.
         assertTrue(overThresholdUnderLimit < model.getMaxContextTokens(), "fixture sanity: " + overThresholdUnderLimit + " < " + model.getMaxContextTokens());

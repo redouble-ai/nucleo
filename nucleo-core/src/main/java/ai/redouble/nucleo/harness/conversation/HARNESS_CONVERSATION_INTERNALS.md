@@ -525,7 +525,7 @@ instead.
 
 `ContextWindowManager` (in the `compaction/` subpackage) keeps a conversation inside two
 limits - the comfort window and the compaction trigger - and walks the compaction ladder
-when the trigger is crossed. The numbers, their three-level resolution, the ladder, and
+when the trigger is passed by more than one average round of the conversation. The numbers, their three-level resolution, the ladder, and
 the best-effort-vs-loud failure discipline are the subpackage's story:
 [compaction/PACKAGE.md](compaction/PACKAGE.md). Only an input that exceeds the model's
 `max_context_tokens` after the whole ladder raises this package's

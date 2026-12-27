@@ -247,6 +247,8 @@ class CompactionModelContractTest {
     void theLadderHandsItsCompactorACopyTakenBeforeAnythingWasShortened() throws Exception {
         ModelSpec model = TestModels.small();
         ConversationContext context = conversation(model);
+        // a first message larger than the least a round is taken as, so that a comfort window of one token is passed by more than a round
+        context.getMessages().addFirst(CompactionContractTest.user("The quick brown fox jumps over the lazy dog. ".repeat(ContextWindowManager.ROUND_FLOOR_TOKENS / 4), true));
         List<ConversationContext> handed = new ArrayList<>();
         // a comfort window of one token: the ladder runs, and every rung is futile
         ContextWindowManager manager = new ContextWindowManager(model, ROOT, 1, null) {
@@ -260,9 +262,9 @@ class CompactionModelContractTest {
         manager.ensureFits(context, model.estimate(context));
         assertEquals(1, handed.size(), "one compactor walks the whole ladder");
         assertNotSame(context, handed.getFirst());
-        assertEquals(9, handed.getFirst().getMessages().size(), "the copy holds every turn after the ladder collapsed the conversation");
+        assertEquals(10, handed.getFirst().getMessages().size(), "the copy holds every turn after the ladder collapsed the conversation");
         assertEquals(before, model.estimate(handed.getFirst()).inputTokens(), "and reads as the conversation did before compaction began");
-        assertTrue(context.getMessages().size() < 9, "while the conversation itself was compacted");
+        assertTrue(context.getMessages().size() < 10, "while the conversation itself was compacted");
     }
 
     @Test

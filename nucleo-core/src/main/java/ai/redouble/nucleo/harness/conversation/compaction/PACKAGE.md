@@ -25,8 +25,25 @@ Two numbers decide it, and `ContextWindowManager` applies them:
   `setCompactionTrigger` on the thinker or its declaration, otherwise
   `DEFAULT_COMPACTION_TRIGGER`, 0.92.
 
-With the defaults, on a model whose hard limit is larger than 128,000 tokens, compaction
-starts once the conversation passes about 118,000 tokens.
+With the defaults, on a model whose hard limit is larger than 128,000 tokens, the line is
+about 118,000 tokens.
+
+Compaction does not start at the line itself. It is measured in the conversation's own
+rounds, a round being one call to the model with the results of the tools it asked for:
+
+- **The average round** is the number of tokens the conversation has gained per round since
+  it began, and it is never taken as less than 10,000.
+- **Compaction starts** when the conversation is over the line by more than one average
+  round. Closer to the line it is left alone, because a compaction there buys less than it
+  costs: it rewrites messages the model has read, which drops the model's thinking and ends
+  the prefix the provider had cached.
+- **Compaction aims** to leave the conversation two average rounds under the line, so that
+  the calls after it are not each compacted in turn.
+- A conversation over the model's hard limit times the trigger is compacted whatever its
+  round.
+
+An agent that adds 25,000 tokens per round is compacted at about 143,000 tokens and left at
+about 68,000.
 
 ## How much is summarized
 
@@ -38,8 +55,7 @@ before the model's first answer form the opening, which has no call to pair and 
 message by message: each message you marked stays where it is, the rest are summarized
 together.
 
-Compaction goes up a ladder of four levels, `CompactionLevel`, and stops at the first
-level after which the conversation is back under the trigger:
+There are four levels of summary, `CompactionLevel`:
 
 | Level | What is summarized |
 |-------|--------------------|
@@ -47,6 +63,20 @@ level after which the conversation is back under the trigger:
 | `MODERATE` | Each exchange becomes one summary, the call and what it returned together; the older the exchange, the shorter its summary |
 | `AGGRESSIVE` | Everything that may be compacted becomes one summary of the whole conversation |
 | `MAXIMUM` | The last level before the conversation is refused |
+
+A compaction takes the mildest steps that reach its aim, and stops at the first that does:
+
+1. `LIGHT` summarizes the tool results not yet summarized.
+2. The oldest exchanges become one summary each, as at `MODERATE`, only as many as the aim
+   needs. How many is worked out before any summary is asked for, from the sizes of the
+   exchanges, a summary counted as 1,000 tokens. The later exchanges stay as `LIGHT` left
+   them, with the model's calls and one summary per result.
+
+When every exchange is summarized and the aim is still out of reach, which happens when
+the newest exchange alone is large, the result is accepted as long as it is within one
+average round of the line: a compaction is not carried further than it would have been
+started for. Only past that do the summaries standing before the model's first answer
+become one, and then `AGGRESSIVE` and `MAXIMUM` run.
 
 `@TODO` [gh-1](https://github.com/redouble-ai/nucleo/issues/1): `MAXIMUM` runs the same
 collapse as `AGGRESSIVE` today, so it cannot yet guarantee a fit that `AGGRESSIVE` did not
@@ -58,13 +88,13 @@ one summary of their own, so the model keeps what it just learned. That summary 
 for the turn about to be answered, so it carries that turn's response handler and output
 budget; every other summary carries no handler and renders as its text alone. What the summary model
 reads is what your model read: a call with its input, a result with its payload. Below
-`MAXIMUM`, a summary that fails keeps the original messages and the ladder moves to the next
-level, so compaction never leaves a conversation worse than it found it. A failure at
+`MAXIMUM`, a summary that fails keeps the original messages and the compaction moves to its
+next step, so compaction never leaves a conversation worse than it found it. A failure at
 `MAXIMUM` fails the call.
 
 Compaction measures the conversation's input alone, as the model's own provider counts it
 ([Tokens](../../tokens/PACKAGE.md)). A conversation that is still above the comfort window
-after the ladder is accepted as long as its input fits the model's hard limit. When it does
+after every step is accepted as long as its input fits the model's hard limit. When it does
 not fit, the call fails with `ContextOverflowException`, which names the part of the input
 that filled the window and which the agent above sees and can act on. Whether the call's
 answer also fits is a separate check, made by the client before it sends.
@@ -74,12 +104,12 @@ answer also fits is a separate check, made by the client before it sends.
 Compaction rewrites the list of messages; the objective and the tools are never touched.
 The artifacts are no part of what is summarized. A compaction begins by removing the
 artifacts shown by every message before the model's latest turn, and when the conversation
-then fits, nothing is summarized at all. The results that answer that turn keep the
-artifacts they show, because the model is about to read them; they lose them only before
-`AGGRESSIVE`, the first level that summarizes those results. Otherwise the levels run on the text that is left, where an artifact is named by its
-reference alone, and a summary is asked to keep the reference of every artifact it relies
-on and to say with each one what the artifact is and how it was obtained. After each level
-the conversation releases the artifacts its text no longer names
+is then at its aim, nothing is summarized at all. The results that answer that turn keep
+the artifacts they show, because the model is about to read them; they lose them only
+before `AGGRESSIVE`, the first level that summarizes those results. Otherwise the steps
+run on the text that is left, where an artifact is named by its reference alone, and a
+summary is asked to keep the reference of every artifact it relies on and to say with each
+one what the artifact is and how it was obtained. After each step the conversation releases the artifacts its text no longer names
 (`ConversationContext.releaseUnnamedArtifacts`); a kept reference keeps its artifact with
 everything it contains, and the model reads it whole with `read_artifacts`.
 

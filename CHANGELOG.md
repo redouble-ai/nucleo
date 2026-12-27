@@ -5,6 +5,19 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A compaction now runs only when it can leave the conversation room for several calls.**
+  It used to start as soon as the conversation passed the trigger and stop at the first
+  level that brought it back under, however little room was left, so a long run was
+  compacted on every second call. It is now measured in the conversation's own rounds: it
+  starts when the conversation is over the trigger by more than one average round, and
+  aims to leave it two average rounds under. `LIGHT` runs first, and the oldest exchanges
+  then become one summary each, only as many as the aim needs, sized before any summary is
+  asked for; the later exchanges keep the model's calls. On four recorded runs of 44 to 200
+  calls the compactions fell from 11, 29, 61 and 98 to 7, 17, 48 and 69. Requests now reach
+  one average round above the trigger. Breaking: `ContextCompactor` gains
+  `summarizeOldestExchanges(ConversationContext, int)` and
+  `mergeOpeningSummaries(ConversationContext)`, which an implementation of the interface
+  has to provide; `ContextWindowManager.needsCompaction` answers by the new rule.
 - **Fixed: a compaction no longer hides from the model the artifacts its latest tool calls
   returned.** A compaction used to begin by removing the artifacts every message showed,
   the results the model had not read yet included, so the model was sent bare references

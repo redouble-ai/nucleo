@@ -106,8 +106,9 @@ appears in the conversation's text, with everything that artifact contains (a li
 its rows), and releases the rest. A compaction begins by removing the artifacts shown by
 every message before the model's latest turn, and summarizes the text only when the
 conversation is still too long without them. The results the model has not answered yet
-keep the artifacts they show. From then on those messages name their artifacts by reference alone, and so does a
-summary: the model reads an artifact it still needs with `read_artifacts`.
+keep the artifacts they show. From then on those messages name their artifacts by reference
+alone, and so does a summary: the model reads an artifact it still needs with
+`read_artifacts`.
 
 **4. The model selects.** Every agent's answer class extends `ThinkerOutput`, which gives the
 answer an `artifact_refs` list. The model fills it with the references of the artifacts the

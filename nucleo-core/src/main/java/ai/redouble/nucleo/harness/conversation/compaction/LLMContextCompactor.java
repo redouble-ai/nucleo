@@ -19,6 +19,7 @@ import org.slf4j.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.*;
 
 /**
  * Context compactor using LLMs for semantic-aware conversation summarization.
@@ -165,7 +166,7 @@ public class LLMContextCompactor implements ContextCompactor {
             compacted = compactLight(messages, exchanges);
             break;
         case MODERATE:
-            compacted = compactModerate(messages, exchanges);
+            compacted = compactModerate(messages, exchanges, exchange -> true);
             break;
         case AGGRESSIVE:
             // Best-effort: a failed collapse keeps the originals, the ladder decides what
@@ -198,6 +199,65 @@ public class LLMContextCompactor implements ContextCompactor {
         default:
             throw new IllegalArgumentException("Unknown compaction level " + level);
         }
+        return rewritten(context, exchanges, compacted);
+    }
+
+    @Override
+    public ConversationContext summarizeOldestExchanges(ConversationContext context, int count) {
+        List<Message> messages = context.getMessages();
+        List<Exchange> exchanges = exchanges(messages);
+        List<Exchange> oldest = summarizableExchanges(exchanges);
+        Set<Exchange> chosen = Collections.newSetFromMap(new IdentityHashMap<>());
+        chosen.addAll(oldest.subList(0, Math.min(count, oldest.size())));
+        if (chosen.isEmpty()) {
+            return context;
+        }
+        log.info("Summarizing the {} oldest of {} exchanges", chosen.size(), exchanges.size());
+        return rewritten(context, exchanges, compactModerate(messages, exchanges, chosen::contains));
+    }
+
+    @Override
+    public ConversationContext mergeOpeningSummaries(ConversationContext context) {
+        List<Message> messages = context.getMessages();
+        List<Exchange> exchanges = exchanges(messages);
+        if (exchanges.size() < 2 || compactableInOpening(exchanges) < 2) {
+            return context;
+        }
+        log.info("Merging the {} compactable messages before the model's first turn into one summary", compactableInOpening(exchanges));
+        return rewritten(context, exchanges, compactModerate(messages, exchanges, exchange -> exchange.assistant == null));
+    }
+
+    /**
+     * The exchanges {@link #summarizeOldestExchanges} may take, oldest first: every exchange
+     * with a turn of the model that may be compacted as a unit, the newest exchange left out.
+     * Package-private so the window manager can size them before any is summarized.
+     */
+    static List<Exchange> summarizableExchanges(List<Exchange> exchanges) {
+        List<Exchange> summarizable = new ArrayList<>();
+        for (Exchange exchange : exchanges.subList(0, Math.max(0, exchanges.size() - 1))) {
+            if (exchange.assistant != null && exchange.compactable()) {
+                summarizable.add(exchange);
+            }
+        }
+        return summarizable;
+    }
+
+    /** How many messages before the model's first turn may be compacted: with fewer than two there is nothing to merge. */
+    static int compactableInOpening(List<Exchange> exchanges) {
+        int compactable = 0;
+        if (!exchanges.isEmpty() && exchanges.getFirst().assistant == null) {
+            for (Message message : exchanges.getFirst().followers) {
+                if (message.isCompactable()) {
+                    compactable++;
+                }
+            }
+        }
+        return compactable;
+    }
+
+    /** Puts what a step wrote in place of the conversation's messages, and drops the model's thinking when the step changed anything. */
+    private ConversationContext rewritten(ConversationContext context, List<Exchange> exchanges, List<Message> compacted) {
+        List<Message> messages = context.getMessages();
         requirePaired(compacted);
         boolean changed = changedAnything(messages, compacted);
         if (changed) {
@@ -319,12 +379,13 @@ public class LLMContextCompactor implements ContextCompactor {
      * MODERATE: every compactable exchange before the anchor becomes one summary, the assistant
      * turn with its tool calls and the turns that answered it together, with age-weighted detail.
      * The opening exchange, which has no assistant turn, keeps its non-compactable messages and
-     * summarizes the rest. Non-compactable exchanges and the anchor stay as they are.
+     * summarizes the rest. Non-compactable exchanges and the anchor stay as they are, and so
+     * does every exchange the caller did not choose.
      */
-    private List<Message> compactModerate(List<Message> messages, List<Exchange> exchanges) {
+    private List<Message> compactModerate(List<Message> messages, List<Exchange> exchanges, Predicate<Exchange> chosen) {
         List<CompactionTask> tasks = new ArrayList<>();
         for (Exchange exchange : exchanges.subList(0, exchanges.size() - 1)) {
-            if (exchange.hasCompactableContent()) {
+            if (chosen.test(exchange) && exchange.hasCompactableContent()) {
                 tasks.add(new ExchangeTask(exchange));
             }
         }

@@ -28,18 +28,33 @@ Every decision reads one `TokenLedger`, the model's estimate of the conversation
 alone. Compaction shrinks input and nothing else, so the room a call needs for its answer is
 no part of its arithmetic: if the input is small and the reserve is what does not fit, no
 compaction can help, and the client's pre-flight is the check that says so. The trigger
-compares the input to the effective limit times the trigger. A conversation still above the
-comfort window after the ladder is accepted as long as its input fits `max_context_tokens`;
+line is the effective limit times the trigger. `needsCompaction` answers yes when the input
+is over the line by more than one average round (`averageRound`: the conversation's
+`averageRoundTokens`, never less than `ROUND_FLOOR_TOKENS`), or over `max_context_tokens`
+times the trigger whatever the round. A conversation still above the
+comfort window after every step is accepted as long as its input fits `max_context_tokens`;
 only that failure is a `ContextOverflowException`, and it names the input by part. A caller
 that already holds the estimate passes it in, so one estimate serves one decision; the
-thinker's per-turn check estimates once and hands the ledger to the warning, the trigger and
-the ladder's first rung, and the ladder estimates once more per rung after compacting. The
+thinker's per-turn check estimates once, records the estimate on the conversation
+(`ConversationContext.measuredBeforeCall`, which counts the growth since the last
+measurement as one round) and hands the ledger to the warning, the trigger and
+the compaction, which estimates once more after each step and once per candidate when it
+sizes the oldest exchanges. What a compaction leaves is recorded too
+(`measuredAfterCompaction`), so the next round is counted from there. The
 summary jobs' own conversations are estimated by their bindings when they are priced; the
 window manager is never applied to them, so compaction does not recurse.
 
 ## The ladder
 
-`ensureFits` walks the levels until the conversation is back under the trigger. It is the
+`ensureFits` aims to leave the conversation two average rounds under the trigger line and
+ends at the first step that does: the removal of the artifacts shown before the model's
+latest turn, LIGHT, then `ContextCompactor.summarizeOldestExchanges` for as many of the
+oldest exchanges as `oldestExchangesToReach` sized (the conversation estimated without
+them, each counted back in as `SUMMARY_TOKENS`), repeated on the measurement while it
+frees anything. When the aim is out of reach, the result is accepted if `needsCompaction`
+no longer holds. Only otherwise does it go on, each step ending it when `needsCompaction`
+no longer holds: `ContextCompactor.mergeOpeningSummaries`, the removal of the newest
+exchange's artifacts, AGGRESSIVE, MAXIMUM. It is the
 one ladder the framework has: the thinker loop's per-turn check
 (`AbstractThinker.performCompactionLoop`) delegates here rather than walking levels of
 its own. That check also warns the user, at every turn whose input is at or past 80% of the
@@ -59,14 +74,13 @@ AGGRESSIVE may not is the open design question tracked there.
 
 ### Failure discipline: best effort below MAXIMUM, loud at MAXIMUM
 
-LIGHT, MODERATE and AGGRESSIVE are best-effort. A summary job that fails keeps the
+LIGHT, MODERATE (whole, for the oldest exchanges, or for the opening) and AGGRESSIVE are
+best-effort. A summary job that fails keeps the
 original messages - the conversation is never left worse than it arrived, the failure
-lands in the log with its cause, and the ladder moves on to the next level; the absolute
+lands in the log with its cause, and the compaction moves on to its next step; the absolute
 fit check above is the guard behind all of them. The compactor's internal rule that an
 empty summary is a failed compaction (not a summary) exists so failed output never
-REPLACES content. One summary is outside this: the summary of the reasoning of the turns a
-level keeps is written after their thinking is dropped, so its failure propagates as an
-LLM-readable exception from every level.
+REPLACES content.
 
 MAXIMUM is not best-effort: it is the last line before the overflow refusal, so its
 failures propagate as LLM-readable exceptions - a runtime `LLMReadable` cause travels
@@ -170,8 +184,9 @@ instances. A conversation opts out entirely via
 `ensureFits` begins with `ConversationContext.removeShownArtifactsBeforeNewestExchange`,
 which takes the notes of artifacts out of every message before the model's latest turn and
 settles those messages so that no rendering shows them again, estimates once, and returns
-without running a level when the conversation then fits. The results that answer the latest
-turn keep their notes through `LIGHT` and `MODERATE`, which leave that exchange alone: the
+without running a step when the conversation is then at its aim. The results that answer the
+latest turn keep their notes through `LIGHT` and the summaries of earlier exchanges, which
+leave that exchange alone: the
 model is about to read them. Before `AGGRESSIVE`, which summarizes that exchange,
 `ConversationContext.removeShownArtifacts` takes the notes out of every message, and
 `ensureFits` estimates again and returns when that was enough. The forced compaction
@@ -245,7 +260,7 @@ large for that model.
 
 | Class | Role |
 |-------|------|
-| `ContextWindowManager` | The two numbers, `effectiveLimit`, and the `ensureFits` ladder over one estimate per rung |
+| `ContextWindowManager` | The two numbers, `effectiveLimit`, the average round, and `ensureFits`, which decides each step on a fresh estimate |
 | `ContextCompactor` | The compaction strategy interface: in-place, level-driven |
 | `LLMContextCompactor` | The shipped compactor: exchanges, the pairing check, age weighting, parallel jobs |
 | `CompactionLevel` | LIGHT / MODERATE / AGGRESSIVE / MAXIMUM |

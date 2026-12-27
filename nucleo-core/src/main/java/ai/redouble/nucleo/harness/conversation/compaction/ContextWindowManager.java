@@ -12,6 +12,7 @@ import ai.redouble.nucleo.harness.models.*;
 import ai.redouble.nucleo.harness.tokens.*;
 import ai.redouble.nucleo.util.*;
 import org.slf4j.*;
+import java.util.*;
 
 /**
  * Manages context window limits and triggers compaction when needed.
@@ -33,9 +34,18 @@ import org.slf4j.*;
  * Every decision reads one {@link TokenLedger}, the model's estimate of the conversation
  * ({@link ModelSpec#estimate}), and reads its input alone: compaction shrinks input and
  * nothing else, so the room a call needs for its answer is no part of its arithmetic. The
- * trigger compares the input to the effective limit times the trigger; the absolute fit check
- * compares it to the model's hard context, and only that failure is an overflow. A caller
- * that already holds the estimate passes it in, so one estimate serves one decision.
+ * trigger line is the effective limit times the trigger; the absolute fit check
+ * compares the input to the model's hard context, and only that failure is an overflow. A
+ * caller that already holds the estimate passes it in, so one estimate serves one decision.
+ *
+ * <p>A compaction is measured in the conversation's own rounds, a round being one call to
+ * the model with the results of the tools it asked for
+ * ({@link ConversationContext#averageRoundTokens}). It starts when the input is over the
+ * line by more than one average round, since a compaction rewrites messages the model has
+ * read and so costs the model's thinking and the cached prefix; it aims to leave the
+ * conversation two average rounds under the line, so that the calls after it are not each
+ * compacted in turn; and it is carried no further than it would have been started for
+ * ({@link #ensureFits}).
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2025-11-15)
@@ -46,6 +56,17 @@ public class ContextWindowManager {
     public static final int DEFAULT_COMFORT_CONTEXT_TOKENS = 128_000;
     /** Framework compaction trigger, applied when the thinker declares none. */
     public static final double DEFAULT_COMPACTION_TRIGGER = 0.92;
+    /**
+     * What a summary is counted as when a step is sized before it runs. Measured: over 5,823
+     * summaries of tool results and of exchanges, the median stayed between 415 and 1,128
+     * tokens whether the text summarized was 2,000 tokens or 50,000.
+     */
+    static final int SUMMARY_TOKENS = 1_000;
+    /**
+     * The least the average round is taken as, so that a run of small rounds does not set a
+     * margin smaller than one large tool result.
+     */
+    static final int ROUND_FLOOR_TOKENS = 10_000;
     private final ModelSpec model;
     private final Identifiable parent;
     private final int comfortContextTokens;
@@ -82,9 +103,26 @@ public class ContextWindowManager {
         return model.estimate(context);
     }
 
+    /** The input at which compaction is considered: the effective limit times the trigger. */
+    int triggerLine() {
+        return (int)(effectiveLimit() * compactionTrigger);
+    }
+
+    /**
+     * The conversation's average round, the measure of every decision here: the tokens it has
+     * gained per call to its model, never taken as less than {@link #ROUND_FLOOR_TOKENS}.
+     */
+    int averageRound(ConversationContext context) {
+        Integer gained = context.averageRoundTokens();
+        // null: no round has been counted yet, so the floor is all there is to go by
+        return gained == null ? ROUND_FLOOR_TOKENS : Math.max(ROUND_FLOOR_TOKENS, gained);
+    }
+
     /**
      * Whether the conversation needs compaction: compactable, and its estimated input above
-     * the effective limit times the trigger.
+     * the trigger line by more than one average round, or above the model's hard context
+     * times the trigger whatever the round. A conversation over the line by one round or less
+     * is left as it is: a compaction there buys less than it costs.
      *
      * @param context  the conversation
      * @param estimate the model's estimate of it, as the caller holds it
@@ -93,23 +131,37 @@ public class ContextWindowManager {
         if (!context.isCompactable()) {
             return false;
         }
-        return estimate.inputTokens() > effectiveLimit() * compactionTrigger;
+        int input = estimate.inputTokens();
+        return input > triggerLine() + averageRound(context) || input > model.getMaxContextTokens() * compactionTrigger;
     }
 
     /**
-     * Ensures the conversation fits within acceptable limits, compacting if needed. A
-     * compaction first removes the artifacts shown by every message before the model's
-     * latest turn ({@link ConversationContext#removeShownArtifactsBeforeNewestExchange}) and
-     * stops there when the conversation then fits; the results that answer that turn keep
-     * theirs until AGGRESSIVE, which summarizes them and so begins by removing the artifacts
-     * they show too ({@link ConversationContext#removeShownArtifacts}), stopping there when
-     * that is enough. Otherwise the ladder walks LIGHT, MODERATE and AGGRESSIVE as best-effort rungs (a failed summary keeps the
-     * originals and the walk continues), then MAXIMUM, whose failures propagate loudly instead
-     * of degrading. The summaries of LIGHT and MODERATE come from a model of the compactor's
-     * grade whose context window is at least {@link #effectiveLimit()}; the one summary of the
-     * whole history at AGGRESSIVE and MAXIMUM comes from this manager's model, read from a
-     * copy of the conversation taken before the artifacts were removed. Each rung is measured once, by a fresh estimate of the compacted
-     * conversation.
+     * Ensures the conversation fits within acceptable limits, compacting if needed, and aims
+     * to leave it two average rounds under the trigger line, so that the calls after it are
+     * not each compacted in turn. The steps, each followed by one fresh estimate, the next
+     * step decided on it:
+     * <ol>
+     *   <li>The artifacts shown by every message before the model's latest turn are removed
+     *       ({@link ConversationContext#removeShownArtifactsBeforeNewestExchange}).
+     *   <li>LIGHT summarizes the tool results not yet summarized.
+     *   <li>The oldest exchanges become one summary each
+     *       ({@link ContextCompactor#summarizeOldestExchanges}), only as many as are needed to
+     *       reach the aim. How many is sized before any summary is asked for, a summary
+     *       counted as {@link #SUMMARY_TOKENS}; the later exchanges stay as LIGHT left them.
+     * </ol>
+     * The walk ends at the first step that reaches the aim. When none does, the result is
+     * accepted if a compaction would not be started for it ({@link #needsCompaction}): it is
+     * within one average round of the trigger line. Only otherwise does the walk go on, each
+     * step ending it when the conversation no longer needs compaction: the summaries standing
+     * before the model's first turn are merged into one
+     * ({@link ContextCompactor#mergeOpeningSummaries}), the artifacts of the newest exchange
+     * are removed too ({@link ConversationContext#removeShownArtifacts}), and AGGRESSIVE and
+     * then MAXIMUM run. LIGHT, the summaries of exchanges and AGGRESSIVE are best-effort (a
+     * failed summary keeps the originals and the walk continues); the failures of MAXIMUM
+     * propagate. The summaries of the first steps come from a model of the compactor's grade
+     * whose context window is at least {@link #effectiveLimit()}; the one summary of the whole
+     * history at AGGRESSIVE and MAXIMUM comes from this manager's model, read from a copy of
+     * the conversation taken before the artifacts were removed.
      *
      * @TODO gh-1: MAXIMUM currently performs the same collapse as AGGRESSIVE, so this
      * method cannot yet GUARANTEE a fit - a conversation whose non-compactable messages
@@ -124,40 +176,71 @@ public class ContextWindowManager {
         if (!needsCompaction(context, estimate)) {
             return context;
         }
-        log.info("Context needs compaction: {} tokens exceeds threshold", Formats.compactNumber(estimate.inputTokens()));
-        CompactionLevel[] levels = {
-                CompactionLevel.LIGHT, CompactionLevel.MODERATE, CompactionLevel.AGGRESSIVE, CompactionLevel.MAXIMUM};
+        int aim = triggerLine() - 2 * averageRound(context);
+        log.info("Context needs compaction: {} tokens, aiming for {}", Formats.compactNumber(estimate.inputTokens()), Formats.compactNumber(aim));
         ConversationContext current = context;
         // Kept as it stands, before anything is shortened: the last rungs ask the conversation's
         // own model for the summary of the whole history, and it reads this
         ConversationContext uncompacted = context.copy();
         // The artifacts go first: the registry holds them, a model reads them by reference,
-        // and no summary is written from them. Often nothing more is needed. The results the
-        // model has not answered yet keep theirs: it is about to read them.
+        // and no summary is written from them. The results the model has not answered yet
+        // keep theirs: it is about to read them.
         current.removeShownArtifactsBeforeNewestExchange();
         ContextCompactor compactor = newCompactor(uncompacted);
         TokenLedger measured = estimate(current);
-        if (!needsCompaction(current, measured)) {
+        if (measured.inputTokens() <= aim) {
             log.info("Context fits without the artifacts its earlier messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
-            return current;
+            return settled(current, measured);
         }
-        for (CompactionLevel level : levels) {
-            if (level == CompactionLevel.AGGRESSIVE) {
-                // the rungs from here on summarize the newest exchange too, and no summary is written from an artifact
-                current.removeShownArtifacts();
-                measured = estimate(current);
-                if (!needsCompaction(current, measured)) {
-                    log.info("Context fits without the artifacts its newest exchange showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
-                    return current;
-                }
+        current = compactor.compact(current, CompactionLevel.LIGHT);
+        // the artifacts the compacted text no longer names leave with the text that showed them
+        current.releaseUnnamedArtifacts();
+        measured = estimate(current);
+        if (measured.inputTokens() <= aim) {
+            log.info("Context compacted with LIGHT to {} tokens", Formats.compactNumber(measured.inputTokens()));
+            return settled(current, measured);
+        }
+        int oldest = oldestExchangesToReach(current, aim);
+        while (oldest > 0) {
+            current = compactor.summarizeOldestExchanges(current, oldest);
+            current.releaseUnnamedArtifacts();
+            TokenLedger after = estimate(current);
+            // a summary that failed keeps the originals: a step that freed nothing is not asked again
+            boolean freed = after.inputTokens() < measured.inputTokens();
+            measured = after;
+            if (measured.inputTokens() <= aim) {
+                log.info("Context compacted with its {} oldest exchanges summarized to {} tokens", oldest, Formats.compactNumber(measured.inputTokens()));
+                return settled(current, measured);
             }
+            oldest = freed ? oldestExchangesToReach(current, aim) : 0;
+        }
+        // The aim is out of reach. What a compaction is not started for is no reason to go on with one:
+        // within one round of the line the conversation is left as the steps so far made it
+        if (!needsCompaction(current, measured)) {
+            log.info("Context compacted to {} tokens, over the aim of {}", Formats.compactNumber(measured.inputTokens()), Formats.compactNumber(aim));
+            return settled(current, measured);
+        }
+        current = compactor.mergeOpeningSummaries(current);
+        current.releaseUnnamedArtifacts();
+        measured = estimate(current);
+        if (!needsCompaction(current, measured)) {
+            log.info("Context compacted with its earlier summaries merged to {} tokens", Formats.compactNumber(measured.inputTokens()));
+            return settled(current, measured);
+        }
+        // the rungs from here on summarize the newest exchange too, and no summary is written from an artifact
+        current.removeShownArtifacts();
+        measured = estimate(current);
+        if (!needsCompaction(current, measured)) {
+            log.info("Context fits without the artifacts its newest exchange showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
+            return settled(current, measured);
+        }
+        for (CompactionLevel level : new CompactionLevel[] {CompactionLevel.AGGRESSIVE, CompactionLevel.MAXIMUM}) {
             current = compactor.compact(current, level);
-            // the artifacts the compacted text no longer names leave with the text that showed them
             current.releaseUnnamedArtifacts();
             measured = estimate(current);
             if (!needsCompaction(current, measured)) {
                 log.info("Context compacted with {} to {} tokens", level, Formats.compactNumber(measured.inputTokens()));
-                return current;
+                return settled(current, measured);
             }
             log.info("After {} compaction: {} tokens (still too large)", level, Formats.compactNumber(measured.inputTokens()));
         }
@@ -166,11 +249,39 @@ public class ContextWindowManager {
         int absoluteLimit = model.getMaxContextTokens();
         if (measured.inputTokens() <= absoluteLimit) {
             log.warn("Context {} exceeds optimal but fits model limit", Formats.compactNumber(measured.inputTokens()));
-            return current;
+            return settled(current, measured);
         }
         throw new ContextOverflowException(
                 "Cannot fit context even with maximum compaction. Size: " + Formats.compactNumber(measured.inputTokens())
                 + ", limit: " + Formats.compactNumber(absoluteLimit) + "; by part: " + measured.inputByPart());
+    }
+
+    /** Records what the compaction left, so that the conversation's next round is counted from there. */
+    private static ConversationContext settled(ConversationContext current, TokenLedger measured) {
+        current.measuredAfterCompaction(measured.inputTokens());
+        return current;
+    }
+
+    /**
+     * How many of the oldest exchanges to summarize so that the conversation reaches the aim,
+     * sized before any summary is asked for: the conversation is estimated without them, and
+     * each is counted back in as one summary of {@link #SUMMARY_TOKENS}.
+     *
+     * @return the fewest that reach the aim, every one that may be summarized when none does, 0 when there is none
+     */
+    private int oldestExchangesToReach(ConversationContext current, int aim) {
+        List<LLMContextCompactor.Exchange> summarizable = LLMContextCompactor.summarizableExchanges(LLMContextCompactor.exchanges(current.getMessages()));
+        ConversationContext without = current.copy();
+        int removed = 0;
+        for (int count = 1; count <= summarizable.size(); count++) {
+            LLMContextCompactor.Exchange exchange = summarizable.get(count - 1);
+            without.getMessages().subList(exchange.startIdx - removed, exchange.startIdx - removed + exchange.size()).clear();
+            removed += exchange.size();
+            if (estimate(without).inputTokens() + count * SUMMARY_TOKENS <= aim) {
+                return count;
+            }
+        }
+        return summarizable.size();
     }
 
     /**
