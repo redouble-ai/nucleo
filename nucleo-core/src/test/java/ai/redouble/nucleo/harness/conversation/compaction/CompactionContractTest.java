@@ -1001,6 +1001,11 @@ public class CompactionContractTest {
         small.measuredBeforeCall(3_000);
         assertEquals(2_000, small.averageRoundTokens());
         assertEquals(ContextWindowManager.ROUND_FLOOR_TOKENS, manager.averageRound(small), "a round under the floor is taken as the floor");
+        ConversationContext huge = TestModels.conversation(model);
+        huge.measuredBeforeCall(1_000);
+        huge.measuredBeforeCall(1_000 + 3 * manager.effectiveLimit());
+        assertEquals(3 * manager.effectiveLimit(), huge.averageRoundTokens());
+        assertEquals(manager.effectiveLimit(), manager.averageRound(huge), "and a round over the effective limit is taken as the effective limit");
     }
 
     /** A window manager that counts the estimates its ladder asks for. */

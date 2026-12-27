@@ -30,7 +30,7 @@ no part of its arithmetic: if the input is small and the reserve is what does no
 compaction can help, and the client's pre-flight is the check that says so. The trigger
 line is the effective limit times the trigger. `needsCompaction` answers yes when the input
 is over the line by more than one average round (`averageRound`: the conversation's
-`averageRoundTokens`, never less than `ROUND_FLOOR_TOKENS`), or over `max_context_tokens`
+`averageRoundTokens`, never less than `ROUND_FLOOR_TOKENS` nor more than `effectiveLimit`), or over `max_context_tokens`
 times the trigger whatever the round. A conversation still above the
 comfort window after every step is accepted as long as its input fits `max_context_tokens`;
 only that failure is a `ContextOverflowException`, and it names the input by part. A caller

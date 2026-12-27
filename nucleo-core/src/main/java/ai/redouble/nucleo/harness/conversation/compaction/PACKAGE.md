@@ -32,7 +32,8 @@ Compaction does not start at the line itself. It is measured in the conversation
 rounds, a round being one call to the model with the results of the tools it asked for:
 
 - **The average round** is the number of tokens the conversation has gained per round since
-  it began, and it is never taken as less than 10,000.
+  it began. It is never taken as less than 10,000, nor as more than the limit above, so an
+  agent with very large rounds is left alone at most one limit over the line.
 - **Compaction starts** when the conversation is over the line by more than one average
   round. Closer to the line it is left alone, because a compaction there buys less than it
   costs: it rewrites messages the model has read, which drops the model's thinking and ends

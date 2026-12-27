@@ -110,12 +110,14 @@ public class ContextWindowManager {
 
     /**
      * The conversation's average round, the measure of every decision here: the tokens it has
-     * gained per call to its model, never taken as less than {@link #ROUND_FLOOR_TOKENS}.
+     * gained per call to its model, never taken as less than {@link #ROUND_FLOOR_TOKENS} and
+     * never as more than {@link #effectiveLimit()}. The ceiling bounds what an agent with
+     * very large rounds is left alone at: one effective limit over the trigger line.
      */
     int averageRound(ConversationContext context) {
         Integer gained = context.averageRoundTokens();
         // null: no round has been counted yet, so the floor is all there is to go by
-        return gained == null ? ROUND_FLOOR_TOKENS : Math.max(ROUND_FLOOR_TOKENS, gained);
+        return Math.min(effectiveLimit(), gained == null ? ROUND_FLOOR_TOKENS : Math.max(ROUND_FLOOR_TOKENS, gained));
     }
 
     /**
