@@ -38,7 +38,9 @@ rounds, a round being one call to the model with the results of the tools it ask
   costs: it rewrites messages the model has read, which drops the model's thinking and ends
   the prefix the provider had cached.
 - **Compaction aims** to leave the conversation two average rounds under the limit, so that
-  the calls after it are not each compacted in turn.
+  the calls after it are not each compacted in turn. The aim is never less than half the
+  limit, 64,000 tokens with the default comfort window: an agent with large rounds would
+  otherwise be given an aim smaller than its newest exchange, which no step can reach.
 - A conversation over the model's hard limit times the trigger is compacted whatever its
   round.
 

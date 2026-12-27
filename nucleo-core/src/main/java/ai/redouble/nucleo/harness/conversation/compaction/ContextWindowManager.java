@@ -45,8 +45,9 @@ import java.util.*;
  * ({@link ConversationContext#averageRoundTokens}). It starts when the input is over the
  * effective limit by more than one average round, since a compaction rewrites messages the
  * model has read and so costs the model's thinking and the cached prefix; and it aims to
- * leave the conversation two average rounds under the effective limit, so that the calls
- * after it are not each compacted in turn ({@link #ensureFits}).
+ * leave the conversation two average rounds under the effective limit, and never less than
+ * half of it, so that the calls after it are not each compacted in turn
+ * ({@link #ensureFits}).
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2025-11-15)
@@ -70,6 +71,16 @@ public class ContextWindowManager {
      * catalog entry declares: 12,800 tokens at the default comfort window.
      */
     static final double ROUND_FLOOR_FRACTION = 0.1;
+    /**
+     * The least a compaction aims for, a fraction of the effective limit. Two average rounds
+     * under the limit is a size no step can reach when the rounds are large: the newest
+     * exchange, about one round, stays as it is, so an aim under it sends every compaction
+     * through to AGGRESSIVE for nothing. At a half, a conversation compacted when it is one
+     * round over the limit is still left two calls before the next compaction for any round
+     * up to half the limit. Measured on four recorded runs of 44 to 200 calls: a half added
+     * no compaction to any of them, two thirds added 9 to the 48 of the longest.
+     */
+    static final double AIM_FLOOR_FRACTION = 0.5;
     private final ModelSpec model;
     private final Identifiable parent;
     private final int comfortContextTokens;
@@ -116,6 +127,14 @@ public class ContextWindowManager {
         Integer gained = context.averageRoundTokens();
         // null: no round has been counted yet, so the floor is all there is to go by
         return Math.min(effectiveLimit(), gained == null ? roundFloor() : Math.max(roundFloor(), gained));
+    }
+
+    /**
+     * What a compaction aims to leave: the effective limit less two average rounds, and never
+     * less than {@link #AIM_FLOOR_FRACTION} of the effective limit.
+     */
+    int aim(ConversationContext context) {
+        return Math.max((int)(effectiveLimit() * AIM_FLOOR_FRACTION), effectiveLimit() - 2 * averageRound(context));
     }
 
     /** The least the average round is taken as: {@link #ROUND_FLOOR_FRACTION} of the effective limit. */
@@ -184,7 +203,7 @@ public class ContextWindowManager {
         if (!needsCompaction(context, estimate)) {
             return context;
         }
-        int aim = effectiveLimit() - 2 * averageRound(context);
+        int aim = aim(context);
         log.info("Context needs compaction: {} tokens, aiming for {}", Formats.compactNumber(estimate.inputTokens()), Formats.compactNumber(aim));
         ConversationContext current = context;
         // Kept as it stands, before anything is shortened: the last rungs ask the conversation's

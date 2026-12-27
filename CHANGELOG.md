@@ -16,7 +16,8 @@ group `ai.redouble`; a published version is never changed in place.
   level that brought it back under, however little room was left, so a long run was
   compacted on every second call. It is now measured in the conversation's own rounds: it
   starts when the conversation is over the comfort window by more than one average round,
-  and aims to leave it two average rounds under. `LIGHT` runs first; the oldest exchanges
+  and aims to leave it two average rounds under, never less than half the comfort window.
+  `LIGHT` runs first; the oldest exchanges
   then become one summary each, only as many as the aim needs, sized before any summary is
   asked for; and `AGGRESSIVE` follows when that is not enough. On four recorded runs of 44
   to 200 calls the compactions fell from 11, 29, 61 and 98 to 7, 13, 36 and 48. Requests
@@ -209,6 +210,11 @@ group `ai.redouble`; a published version is never changed in place.
   entry without the field is sent the tool as before. Breaking: a class that implements
   `ModelSpec` itself, instead of extending `AbstractModelSpec`, has the new method to
   implement.
+- Security: the BOM now pins `io.projectreactor:reactor-core` 3.8.10, past two published
+  advisories (CVE-2026-47857, CVE-2026-47863) that 3.8.0 to 3.8.6 are open to. Nucleo's own
+  use of Reactor, in the MCP transport, calls neither operator the advisories name
+  (`Flux.windowTimeout`, `Flux.bufferTimeout`); an application that imports the BOM got
+  3.8.3 for everything in it that runs on Reactor, and takes the fix with this release.
 
 ## 0.1.7 (2026-12-22)
 

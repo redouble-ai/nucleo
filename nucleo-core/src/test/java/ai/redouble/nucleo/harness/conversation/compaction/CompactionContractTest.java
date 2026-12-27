@@ -1041,6 +1041,7 @@ public class CompactionContractTest {
         context.measuredBeforeCall(120_000);
         assertEquals(50_000, context.averageRoundTokens(), "two rounds, of 40,000 and of 60,000");
         assertEquals(50_000, manager.averageRound(context));
+        assertEquals(manager.effectiveLimit() / 2, manager.aim(context), "two rounds of 50,000 under the limit is less than half of it, so the aim is half the limit");
         context.measuredAfterCompaction(30_000);
         context.measuredBeforeCall(40_000);
         assertEquals(36_666, context.averageRoundTokens(), "the third round is counted from what the compaction left: 10,000");
@@ -1049,6 +1050,7 @@ public class CompactionContractTest {
         small.measuredBeforeCall(3_000);
         assertEquals(2_000, small.averageRoundTokens());
         assertEquals(manager.roundFloor(), manager.averageRound(small), "a round under the floor is taken as the floor");
+        assertEquals(manager.effectiveLimit() - 2 * manager.roundFloor(), manager.aim(small), "a small round aims two rounds under the limit");
         ConversationContext huge = TestModels.conversation(model);
         huge.measuredBeforeCall(1_000);
         huge.measuredBeforeCall(1_000 + 3 * manager.effectiveLimit());

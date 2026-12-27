@@ -46,7 +46,8 @@ window manager is never applied to them, so compaction does not recurse.
 
 ## The ladder
 
-`ensureFits` aims to leave the conversation two average rounds under the effective limit
+`ensureFits` aims to leave the conversation two average rounds under the effective limit,
+never less than `AIM_FLOOR_FRACTION` of it (`aim`),
 and ends at the first step that does: the removal of the artifacts shown before the model's
 latest turn, LIGHT, then `ContextCompactor.summarizeOldestExchanges` for as many of the
 oldest exchanges as `oldestExchangesToReach` sized (the conversation estimated without
