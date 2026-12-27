@@ -107,10 +107,13 @@ orphan on either side is a compactor bug, thrown as `IllegalStateException` nami
 - **LIGHT** summarizes each tool result of a compactable exchange before the anchor on its
   own, one `ToolResultTask` per `ToolResultBlock`, and the summary replaces the payload
   inside a copy of the block that keeps its id (`OutgoingMessage.copyWithBlocks`) and is
-  marked `ToolResultBlock.summarized`. A block that carries the mark is given no task, so a
+  marked `ToolResultBlock.summarized`. A result of `ContextWindowManager.SUMMARY_TOKENS`
+  or fewer, counted by the tokenizer of the conversation's model, is given no task and
+  stays unmarked: its summary would free nothing. The request of a task shows the one call
+  that asked for the result, with the text and the reasoning of its turn
+  (`LLMContextCompactor.callWithReasoning`), and none of the turn's other calls. A block that carries the mark is given no task, so a
   compaction summarizes only the results added since the one before it; the mark is stored
-  with the conversation (`ContentBlockSnapshot`). The request shows the call with the
-  reasoning of its turn (`LLMContextCompactor.withReasoning`). Nothing moves; every pairing
+  with the conversation (`ContentBlockSnapshot`). Nothing moves; every pairing
   holds by construction.
 - **MODERATE** summarizes each compactable exchange before the anchor as one `ExchangeTask`:
   the assistant turn with its calls and the turns that answered it become one summary

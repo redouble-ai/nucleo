@@ -163,7 +163,7 @@ public class LLMContextCompactor implements ContextCompactor {
         List<Message> compacted;
         switch (level) {
         case LIGHT:
-            compacted = compactLight(messages, exchanges);
+            compacted = compactLight(messages, exchanges, counterOf(context));
             break;
         case MODERATE:
             compacted = compactModerate(messages, exchanges, exchange -> true);
@@ -309,11 +309,25 @@ public class LLMContextCompactor implements ContextCompactor {
     }
 
     /**
+     * The tokenizer a result is measured by at LIGHT: that of the model the conversation runs
+     * on, or ran on last when no model is resolved now. Null for a conversation that never
+     * resolved a model: there is nothing to measure by, and LIGHT then summarizes every result.
+     */
+    private static TokenCounter counterOf(ConversationContext context) {
+        ModelSpec spec = context.isModelResolved() ? context.getModel() : Models.findSpec(context.getPriorSpecId());
+        return spec == null ? null : spec.tokenCounter();
+    }
+
+    /**
      * LIGHT: every tool result in a compactable exchange before the anchor is summarized on its
      * own, and the summary replaces the payload inside the result's block. Nothing else moves;
-     * every id, every pairing and every message stay where they were.
+     * every id, every pairing and every message stay where they were. A result no longer than
+     * a summary is counted as ({@link ContextWindowManager#SUMMARY_TOKENS}) stays as the tool
+     * returned it, unmarked: its summary would be a call to a model that frees nothing.
+     *
+     * @param counter the tokenizer a result is measured by, or null to summarize every result
      */
-    private List<Message> compactLight(List<Message> messages, List<Exchange> exchanges) {
+    private List<Message> compactLight(List<Message> messages, List<Exchange> exchanges, TokenCounter counter) {
         List<CompactionTask> tasks = new ArrayList<>();
         for (Exchange exchange : exchanges.subList(0, exchanges.size() - 1)) {
             if (!exchange.compactable()) {
@@ -323,7 +337,8 @@ public class LLMContextCompactor implements ContextCompactor {
                 if (follower instanceof OutgoingMessage<?> outgoing) {
                     for (ContentBlock block : outgoing.getContentBlocks()) {
                         // a result an earlier compaction summarized stays as that summary: a summary of it would hardly be smaller, and further from what the tool returned
-                        if (block instanceof ToolResultBlock result && !result.summarized()) {
+                        if (block instanceof ToolResultBlock result && !result.summarized()
+                                && (counter == null || counter.countTokens(result.resultJson()) > ContextWindowManager.SUMMARY_TOKENS)) {
                             tasks.add(new ToolResultTask(exchange, outgoing, result));
                         }
                     }
@@ -638,6 +653,32 @@ public class LLMContextCompactor implements ContextCompactor {
      */
     static String withReasoning(Message message, ConversationContext uncompacted) {
         return withReasoning(ModelText.render(message), reasoningOf(message, uncompacted));
+    }
+
+    /**
+     * What a summary model reads of the call that asked for one tool result: the model's turn
+     * as {@link #withReasoning} gives it, without the other tool calls of that turn. A turn
+     * that called eight tools is read eight times at LIGHT, once per result, and each reading
+     * needs the one call its result answers.
+     *
+     * @param turn      the model's turn that made the call
+     * @param toolUseId the id of the call whose result is summarized
+     */
+    static String callWithReasoning(IncomingMessage<?> turn, String toolUseId, ConversationContext uncompacted) {
+        if (!turn.hasContentBlocks()) {
+            return withReasoning(turn, uncompacted);
+        }
+        StringBuilder text = new StringBuilder();
+        for (ContentBlock block : turn.getContentBlocks()) {
+            if (block instanceof ToolUseBlock use && !use.toolUseId().equals(toolUseId)) {
+                continue;
+            }
+            String rendered = ModelText.render(block);
+            if (!rendered.isEmpty()) {
+                text.append(text.isEmpty() ? "" : "\n\n").append(rendered);
+            }
+        }
+        return withReasoning(text.toString(), reasoningOf(turn, uncompacted));
     }
 
     /** A turn's text with its reasoning after it under {@link #REASONING_HEADER}; the text alone when there is no reasoning. */

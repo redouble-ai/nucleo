@@ -209,8 +209,9 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
 
     /**
      * Builds the prompt for one tool result (LIGHT): the call that asked for it, with the
-     * reasoning of its turn ({@link LLMContextCompactor#withReasoning}), and the payload it
-     * returned, both material, each whole.
+     * text and the reasoning of its turn and none of the turn's other calls
+     * ({@link LLMContextCompactor#callWithReasoning}), and the payload it returned, both
+     * material, each whole.
      */
     private SummaryPrompt buildToolResultPrompt(LLMContextCompactor.ToolResultTask task) {
         LLMContextCompactor.Exchange exchange = task.exchange();
@@ -219,7 +220,7 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         opening.append("A tool was called and returned a result.\n\n");
         List<String> material = new ArrayList<>();
         if (exchange.assistant != null) {
-            material.add("The call:\n" + LLMContextCompactor.withReasoning(exchange.assistant, uncompacted) + "\n\n");
+            material.add("The call:\n" + LLMContextCompactor.callWithReasoning(exchange.assistant, task.result().toolUseId(), uncompacted) + "\n\n");
         }
         material.add("The result to summarize" + (toolName != null ? " (" + toolName + ")" : "") + ":\n" + "=".repeat(50) + "\n" + task.result().resultJson() + "\n");
         StringBuilder closing = new StringBuilder();

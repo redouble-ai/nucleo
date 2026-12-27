@@ -63,6 +63,8 @@ import static org.junit.jupiter.api.Assertions.*;
 public class CompactionContractTest {
 
     private static final String CANNED = "CANNED-SUMMARY";
+    /** Repeats of the filler in a tool result of {@link #results}: enough that the result is longer than a summary is counted as, so LIGHT summarizes it. */
+    private static final int VERBOSE = 800;
     private static final Identifiable ROOT = Job.workflow("compaction-test", "compaction-test");
 
     /** Compactor whose LLM is a constant - selection logic runs for real, summaries are canned. */
@@ -111,7 +113,7 @@ public class CompactionContractTest {
         OutgoingMessage<String> msg = new OutgoingMessage<>(StringResponseHandler.instance);
         msg.setRole("user");
         for (String id : toolUseIds) {
-            msg.addToolResult(id, "{\"hits\": \"" + "verbose payload ".repeat(40) + "\", \"for\": \"" + id + "\"}", false);
+            msg.addToolResult(id, "{\"hits\": \"" + "verbose payload ".repeat(VERBOSE) + "\", \"for\": \"" + id + "\"}", false);
         }
         msg.setCompactable(compactable);
         return msg;
@@ -222,6 +224,42 @@ public class CompactionContractTest {
         assertSame(before.get(8), after.get(8), "the anchor is never touched below AGGRESSIVE");
         assertNotEquals(CANNED, payloadOf(after.get(8), "C"));
         LLMContextCompactor.requirePaired(after);
+    }
+
+    /** LIGHT leaves a result no longer than a summary is counted as: a summary of it would be a call to a model that frees nothing. */
+    @Test
+    void lightLeavesAResultNoLongerThanASummaryAsTheToolReturnedIt_andSummarizesALongerOneBesideIt() {
+        ModelSpec model = TestModels.small();
+        ConversationContext context = TestModels.conversation(model);
+        context.getMessages().add(user("USER-QUESTION", false));
+        context.getMessages().add(assistantCalling("looking", true, "SMALL", "LARGE"));
+        OutgoingMessage<String> answers = results(true, "LARGE");
+        String small = "{\"hits\": \"" + "short payload ".repeat(40) + "\"}";
+        answers.addToolResult("SMALL", small, false);
+        context.getMessages().add(answers);
+        context.getMessages().add(assistantCalling("checking", true, "C"));
+        context.getMessages().add(results(true, "C"));
+        assertTrue(model.tokenCounter().countTokens(small) <= ContextWindowManager.SUMMARY_TOKENS, "fixture: the small result is no longer than a summary is counted as");
+        assertTrue(model.tokenCounter().countTokens(payloadOf(answers, "LARGE")) > ContextWindowManager.SUMMARY_TOKENS, "fixture: the large result is longer than that");
+        List<LLMContextCompactor.CompactionTask> asked = new ArrayList<>();
+        LLMContextCompactor compactor = new CannedCompactor() {
+            @Override
+            Map<CompactionTask, String> runSummaries(List<CompactionTask> tasks, List<Message> messages) {
+                asked.addAll(tasks);
+                return super.runSummaries(tasks, messages);
+            }
+        };
+        compactor.compact(context, CompactionLevel.LIGHT);
+        Message after = context.getMessages().get(2);
+        assertEquals(1, asked.size(), "one summary is asked for, of the large result alone");
+        assertEquals(CANNED, payloadOf(after, "LARGE"), "the result longer than a summary became its summary");
+        assertEquals(small, payloadOf(after, "SMALL"), "the result no longer than a summary stays as the tool returned it");
+        for (ContentBlock block : ((OutgoingMessage<?>)after).getContentBlocks()) {
+            if (block instanceof ToolResultBlock result && result.toolUseId().equals("SMALL")) {
+                assertFalse(result.summarized(), "and is not marked as a summary");
+            }
+        }
+        LLMContextCompactor.requirePaired(context.getMessages());
     }
 
     /** A turn of the model that thought before it called a tool: thinking, redacted thinking, text, the call. */

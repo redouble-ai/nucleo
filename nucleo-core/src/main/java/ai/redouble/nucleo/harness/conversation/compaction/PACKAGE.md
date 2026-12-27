@@ -59,7 +59,7 @@ There are four levels of summary, `CompactionLevel`:
 
 | Level | What is summarized |
 |-------|--------------------|
-| `LIGHT` | Only tool results: each result's payload becomes a summary inside the result itself, so every call keeps its result; a result an earlier compaction summarized stays as that summary; everything else stays as it was |
+| `LIGHT` | Only tool results: each result's payload becomes a summary inside the result itself, so every call keeps its result; a result of 1,000 tokens or fewer stays as the tool returned it, because a summary would be no smaller; a result an earlier compaction summarized stays as that summary; everything else stays as it was |
 | `MODERATE` | Each exchange becomes one summary, the call and what it returned together; the older the exchange, the shorter its summary |
 | `AGGRESSIVE` | Everything before the newest exchange that may be compacted becomes one summary |
 | `MAXIMUM` | The same, and the newest exchange becomes a summary too: the last level before the conversation is refused |
@@ -128,7 +128,8 @@ everything it contains, and the model reads it whole with `read_artifacts`.
   compaction that changed nothing keeps the thinking.
 - **What the model reasoned is shown to the model that writes a summary.** A summary that
   replaces a turn reads the text of that turn's thinking as one more part of the turn, and
-  the summary of a tool result at `LIGHT` reads it with the call that asked for the result; a
+  the summary of a tool result at `LIGHT` reads it with the one call that asked for the
+  result, and no other call of that turn; a
   turn whose thinking an earlier step of the compaction dropped is read from the copy taken
   before the compaction began. No prompt says what to do with it: the summary model decides
   what of it the summary keeps. The conversation's own model, when it writes the summary of

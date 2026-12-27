@@ -22,8 +22,9 @@ package ai.redouble.nucleo.harness.conversation.compaction;
 public enum CompactionLevel {
     /**
      * Light compaction - summarize tool results only. Every tool result of an exchange that
-     * may be compacted shrinks to a summary inside its own block; every other message, and
-     * every exchange pinned by a non-compactable message, is preserved verbatim.
+     * may be compacted shrinks to a summary inside its own block, unless it is no longer than
+     * a summary is counted as; every other message, and every exchange pinned by a
+     * non-compactable message, is preserved verbatim.
      */
     LIGHT,
     /**

@@ -149,7 +149,8 @@ class CompactionCoverageContractTest {
         context.addSkill(TestSkills.skill("late-skill", marker(SkillBlock.class)));
         OutgoingMessage<CoverageAnswer> reply = new OutgoingMessage<>(new PojoResponseHandler<>(CoverageAnswer.class));
         reply.setRole("user");
-        reply.addToolResult("A", "{\"found\":\"" + marker(ToolResultBlock.class) + "\"}", false);
+        // longer than a summary is counted as, so that LIGHT summarizes it
+        reply.addToolResult("A", "{\"found\":\"" + marker(ToolResultBlock.class) + "\",\"rows\":\"" + "row of the result ".repeat(800) + "\"}", false);
         Finding finding = new Finding();
         finding.setFinding(marker(PojoBlock.class));
         reply.addPojo(finding);
@@ -287,6 +288,29 @@ class CompactionCoverageContractTest {
         String ofTheResult = compactor.prompts.stream().filter(prompt -> prompt.contains("The result to summarize")).findFirst().orElseThrow();
         assertTrue(ofTheResult.contains(LLMContextCompactor.REASONING_HEADER + marker(ThinkingBlock.class)),
                 "the request for a tool result's summary shows the call without the reasoning of its turn");
+    }
+
+    /** The request for one result of a turn that made two calls shows the call that asked for it, with the turn's text, and not the other call. */
+    @Test
+    void lightShowsTheSummaryOfOneResultTheCallThatAskedForIt_andNoOtherCallOfTheTurn() {
+        ConversationContext context = TestModels.conversation(TestModels.small());
+        context.getMessages().add(CompactionContractTest.user("THE-TASK", false));
+        IncomingMessage<String> turn = new IncomingMessage<>(StringResponseHandler.instance);
+        turn.setContentBlocks(List.of(new TextBlock("TEXT-OF-THE-TURN"),
+                new ToolUseBlock("A", "search", "{\"q\":\"INPUT-OF-CALL-A\"}"), new ToolUseBlock("B", "search", "{\"q\":\"INPUT-OF-CALL-B\"}")));
+        turn.overwriteRawContent("TEXT-OF-THE-TURN");
+        context.getMessages().add(turn);
+        context.getMessages().add(CompactionContractTest.results(true, "A", "B"));
+        context.getMessages().add(CompactionContractTest.assistantCalling("checking", true, "C"));
+        context.getMessages().add(CompactionContractTest.results(true, "C"));
+        ReadingCompactor compactor = new ReadingCompactor();
+        compactor.compact(context, CompactionLevel.LIGHT);
+        assertEquals(2, compactor.prompts.size(), "one request per result of the turn");
+        String ofA = compactor.prompts.stream().filter(prompt -> prompt.contains("\"for\": \"A\"")).findFirst().orElseThrow();
+        String theCall = ofA.substring(ofA.indexOf("The call:"), ofA.indexOf("The result to summarize"));
+        assertTrue(theCall.contains("INPUT-OF-CALL-A"), "the request shows the call that asked for the result");
+        assertFalse(theCall.contains("INPUT-OF-CALL-B"), "and not the other call of the turn, which its own request shows");
+        assertTrue(theCall.contains("TEXT-OF-THE-TURN"), "the text of the turn stays with the call");
     }
 
     /**

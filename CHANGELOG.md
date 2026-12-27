@@ -5,6 +5,12 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **Fixed: a `LIGHT` compaction no longer asks for summaries that free nothing.** A tool
+  result of 1,000 tokens or fewer, the size a summary is counted as, now stays as the tool
+  returned it; it used to cost a call to a model and come back about as long. The request
+  for the summary of one result now shows the one call that asked for it, with the text and
+  the reasoning of its turn; it used to repeat every call of the turn, so a turn of eight
+  calls sent its eight calls eight times.
 - **A compaction now runs only when it can leave the conversation room for several calls.**
   It used to start as soon as the conversation passed the trigger and stop at the first
   level that brought it back under, however little room was left, so a long run was
