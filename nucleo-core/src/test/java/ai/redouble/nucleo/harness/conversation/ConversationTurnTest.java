@@ -65,12 +65,12 @@ class ConversationTurnTest {
     }
 
     @Test
-    void anUtteranceKeepsItsTurnVerbatim() {
+    void anUtteranceKeepsItsTurnVerbatimUntilTheLastLevelOfCompaction() {
         ConversationContext conversation = TestModels.conversation(TestModels.small());
         conversation.addText("Context the application wrote.");
         conversation.addUtterance("What the person actually said.");
         OutgoingMessage<?> turn = conversation.getLastOutgoingMessage();
-        assertEquals(CompactFrom.NEVER, turn.getCompactFrom(), "a turn carrying a person's words is never summarized away");
+        assertEquals(CompactFrom.MAXIMUM, turn.getCompactFrom(), "a turn carrying a person's words is summarized at the last level of compaction and at no level before it");
         assertEquals(1, conversation.getMessages().size(), "the utterance joined the turn already open");
     }
 
@@ -97,13 +97,13 @@ class ConversationTurnTest {
     }
 
     @Test
-    void aMessageOfOneBlockKeepsItsTurnVerbatimAndItsTypeThroughTheStore() {
+    void aMessageOfOneBlockIsKeptAsAPersonsWordsAre_andKeepsItsTypeThroughTheStore() {
         ConversationContext conversation = TestModels.conversation(TestModels.small());
         conversation.addText("Context the application wrote.");
         InfoBlock note = new InfoBlock("a link in the last answer names nothing on the page", null, "The page found a broken link", UserNotificationEvent.Severity.WARNING, Instant.now());
         conversation.addUtterance(note);
         OutgoingMessage<?> turn = conversation.getLastOutgoingMessage();
-        assertEquals(CompactFrom.NEVER, turn.getCompactFrom(), "a message that starts an exchange is never summarized away, whatever block it is");
+        assertEquals(CompactFrom.MAXIMUM, turn.getCompactFrom(), "a message that starts an exchange is kept as long as a person's words are, whatever block it is");
         assertEquals(1, conversation.getMessages().size(), "the message joined the turn already open");
         assertSame(note, turn.getContentBlocks().getLast(), "the block is added as it is: a note stays a note, never a person's text");
         ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);

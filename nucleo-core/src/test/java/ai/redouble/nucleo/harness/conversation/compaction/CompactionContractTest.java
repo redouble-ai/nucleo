@@ -1165,6 +1165,59 @@ public class CompactionContractTest {
         assertEquals(List.of("LIGHT", "AGGRESSIVE", "release", "MAXIMUM", "release"), walked, "the release follows each step that makes one summary of the history");
     }
 
+    /** A chat in which a person asks and the model answers with no tool, the latest question still unanswered; every question is about a tenth of the model's hard context. */
+    private static ConversationContext longChat(ModelSpec model, CompactFrom markOfAQuestion) {
+        ConversationContext chat = TestModels.conversation(model);
+        for (int i = 1; i <= 14; i++) {
+            OutgoingMessage<String> question = user("QUESTION-" + i + " " + "what the person said ".repeat(model.getMaxContextTokens() / 40), true);
+            question.setCompactFrom(markOfAQuestion);
+            chat.getMessages().add(question);
+            if (i < 14) {
+                chat.getMessages().add(assistant("ANSWER-" + i, true));
+            }
+        }
+        return chat;
+    }
+
+    private static List<String> questionsIn(ConversationContext chat) {
+        List<String> questions = new ArrayList<>();
+        for (Message message : chat.getMessages()) {
+            if (message.getRawContent() != null && message.getRawContent().startsWith("QUESTION-")) {
+                questions.add(message.getRawContent().substring(0, message.getRawContent().indexOf(' ')));
+            }
+        }
+        return questions;
+    }
+
+    /**
+     * A chat of any length can be made to fit: what a person said stays word for word through
+     * AGGRESSIVE and becomes part of the one summary at MAXIMUM, the question being answered
+     * excepted. The same chat with its questions marked NEVER is refused.
+     */
+    @Test
+    void aChatWhoseQuestionsAloneExceedTheHardContextFitsAtMaximum_andIsRefusedWhenTheyAreMarkedNever() throws Exception {
+        ModelSpec model = TestModels.small();
+        ManagedWindow window = new ManagedWindow(model, new CannedCompactor());
+        assertEquals(CompactFrom.MAXIMUM, ConversationContext.OF_AN_UTTERANCE, "a person's words are given up at the last level and at no level before it");
+        ConversationContext chat = longChat(model, ConversationContext.OF_AN_UTTERANCE);
+        List<String> all = questionsIn(chat);
+        assertEquals(14, all.size(), "fixture: every question is found by its number");
+        assertTrue(window.estimate(chat).inputTokens() > model.getMaxContextTokens(), "fixture: the questions alone exceed the model's hard context at " + window.estimate(chat).inputTokens());
+
+        ConversationContext throughAggressive = longChat(model, ConversationContext.OF_AN_UTTERANCE);
+        new CannedCompactor().compact(throughAggressive, CompactionLevel.AGGRESSIVE);
+        assertEquals(all, questionsIn(throughAggressive), "AGGRESSIVE leaves every question word for word");
+
+        ConversationContext fitted = window.ensureFits(chat, window.estimate(chat));
+        assertTrue(window.estimate(fitted).inputTokens() <= window.effectiveLimit(), "the chat fits after MAXIMUM, at " + window.estimate(fitted).inputTokens());
+        assertEquals(List.of("QUESTION-14"), questionsIn(fitted), "only the question being answered is still word for word; the earlier ones are in the summary");
+        assertEquals(1, fitted.getMessages().stream().filter(message -> message.getRawContent() != null && message.getRawContent().contains("=== CONVERSATION SUMMARY ===")).count(), "one summary stands for the history");
+
+        ConversationContext pinned = longChat(model, CompactFrom.NEVER);
+        assertThrows(ContextOverflowException.class, () -> window.ensureFits(pinned, window.estimate(pinned)), "questions marked NEVER are kept at every level, so this chat cannot fit");
+        assertEquals(all, questionsIn(pinned), "and the refused conversation is as it was");
+    }
+
     /** The average round is what the conversation gained per call since it began to be measured, and a compaction's removal is no part of it. */
     @Test
     void theAverageRoundIsTheGrowthPerCall_neverLessThanTheFloor_andACompactionIsNotCountedAsGrowth() {

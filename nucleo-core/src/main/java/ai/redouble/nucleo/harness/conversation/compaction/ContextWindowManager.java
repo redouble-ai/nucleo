@@ -235,10 +235,10 @@ public class ContextWindowManager {
      * history at AGGRESSIVE and MAXIMUM comes from this manager's model, read from a copy of
      * the conversation taken before the artifacts were removed.
      *
-     * @TODO gh-1: MAXIMUM summarizes the newest exchange and nothing else that AGGRESSIVE
-     * may not, so this method cannot yet GUARANTEE a fit - a conversation whose
-     * non-compactable messages alone exceed the hard limit still ends in the overflow
-     * refusal below.
+     * <p>The overflow refusal below is left for a conversation in which what no compaction
+     * touches exceeds the hard limit by itself: the system part and the tool definitions,
+     * messages the application marked {@link CompactFrom#NEVER}, and a newest exchange
+     * without tool results.
      *
      * @param context  the conversation to check and potentially compact
      * @param estimate the model's estimate of it, as the caller holds it

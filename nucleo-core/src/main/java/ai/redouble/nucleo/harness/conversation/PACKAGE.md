@@ -270,8 +270,9 @@ limit, older parts are summarized to make room:
 [Compaction](compaction/PACKAGE.md). You choose how long a message survives word for word:
 its mark, `Message.setCompactFrom`, names the first level of compaction that may shorten
 it, from `CompactFrom.LIGHT`, the mark of a message nobody marked, to `CompactFrom.NEVER`.
-`addUtterance` marks a person's words `NEVER`; the chat thinkers add the user's messages
-with it, and the answer a message replies to stays with it.
+`addUtterance` marks a person's words `MAXIMUM`, so they stay word for word until the last
+level; the chat thinkers add the user's messages with it, and the answer a message replies
+to stays with it.
 `ConversationContext.setCompactable(false)`
 keeps a whole conversation as it is; when such a conversation does not fit, the call fails
 with `NonCompactableContextException`. A conversation that cannot fit even after the

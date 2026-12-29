@@ -50,9 +50,9 @@ public enum CompactionLevel {
      * so that {@code ContextWindowManager.ensureFits} can promise what its name says. Unlike
      * the best-effort levels below it, a MAXIMUM failure propagates loudly.
      *
-     * @TODO gh-1: MAXIMUM guarantees no fit yet - a conversation whose non-compactable
-     * messages alone exceed the window still overflows; what else it may touch is an open
-     * design question tracked there.
+     * <p>After it, only what no compaction touches is left as it was: the content of the
+     * system part and the tool definitions, a message the application marked
+     * {@link CompactFrom#NEVER}, and a newest exchange that carries no tool results.
      */
     MAXIMUM;
 

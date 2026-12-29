@@ -143,9 +143,11 @@ A compaction first moves what was declared after the first call into the system 
 it leaves is accepted as long as it is within one average round of the limit, which is
 where a compaction would not have been started. Only past that does `MAXIMUM` run.
 
-`@TODO` [gh-1](https://github.com/redouble-ai/nucleo/issues/1): `MAXIMUM` touches nothing
-beyond the newest exchange that `AGGRESSIVE` may not, so it cannot yet guarantee a fit: a
-conversation whose marked messages alone exceed the model's hard limit is still refused.
+`MAXIMUM` also summarizes, with the rest of the history, every message marked
+`CompactFrom.MAXIMUM`, which is the mark of a person's words: a chat of any length can be
+made to fit. A conversation is still refused when what no compaction touches exceeds the
+model's hard limit by itself: the system part and the tool definitions, messages the
+application marked `CompactFrom.NEVER`, and a newest exchange without tool results.
 
 The newest exchange is left as it is below `MAXIMUM`, because its results are what the
 model is about to read; at `MAXIMUM`, when it may be compacted and the turns answering the
@@ -195,9 +197,12 @@ everything it contains, and the model reads it whole with `read_artifacts`.
   together: the exchange is shortened at the latest mark among its messages. So a kept
   answer keeps the results of the tools it called, kept results keep the answer that called
   for them, and a person's message keeps the answer it replies to.
-  `ConversationContext.addUtterance` marks a person's words `NEVER`
+  `ConversationContext.addUtterance` marks a person's words `MAXIMUM`
   (`ConversationContext.OF_AN_UTTERANCE`), and the chat thinkers add the user's messages
-  with it, so the dialogue itself survives and the tool output around it is what shrinks.
+  with it, so the dialogue itself survives every level before the last and the tool output
+  around it is what shrinks first. At `MAXIMUM` what the person said becomes part of the
+  one summary of the history, the question the model is answering included when tool
+  results have followed it.
 - **The model's thinking does not survive a compaction that changes the conversation.** A
   model that thinks ties each thinking block to everything that preceded it, and a provider
   may refuse a block sent back after content that has since changed. So a compaction that

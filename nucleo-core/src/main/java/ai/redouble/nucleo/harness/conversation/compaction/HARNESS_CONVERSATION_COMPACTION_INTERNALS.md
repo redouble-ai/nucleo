@@ -67,11 +67,11 @@ pre-flight overflow forces (`AbstractThinker.forceCompaction`) refuses such a co
 with `IllegalStateException`, since an overflow was measured under some model and none is in
 reach, and refuses a non-compactable one with `NonCompactableContextException`.
 
-`@TODO` [gh-1](https://github.com/redouble-ai/nucleo/issues/1): MAXIMUM summarizes the
-newest exchange and touches nothing else that AGGRESSIVE may not, so `ensureFits` cannot
-yet promise what its name says - a conversation whose non-compactable messages alone
-exceed the hard limit still ends in the overflow refusal. What else MAXIMUM may touch is
-the open design question tracked there.
+MAXIMUM summarizes the newest exchange and, with the history, every message marked
+`CompactFrom.MAXIMUM`, which is the mark of a person's words. The overflow refusal is left
+for a conversation in which what no compaction touches exceeds the hard limit by itself:
+the system part and the tool definitions, messages the application marked
+`CompactFrom.NEVER`, and a newest exchange without tool results.
 
 ### Failure discipline: best effort below MAXIMUM, loud at MAXIMUM
 

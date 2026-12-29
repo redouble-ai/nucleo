@@ -184,10 +184,9 @@ public class LLMContextCompactor implements ContextCompactor {
             }
             break;
         case MAXIMUM:
-            // @TODO gh-1: MAXIMUM summarizes the newest exchange too and touches nothing
-            // else that AGGRESSIVE may not, so it guarantees no fit: a conversation whose
-            // non-compactable messages alone exceed the window still overflows. The
-            // failure contract is final: MAXIMUM is not best-effort, its failures propagate.
+            // MAXIMUM summarizes the newest exchange too, and with the history every message
+            // marked for it, a person's words among them. It is not best-effort: its
+            // failures propagate.
             try {
                 compacted = compactWholeHistory(messages, exchanges, level);
             }

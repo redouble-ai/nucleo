@@ -276,13 +276,17 @@ public class ConversationContext implements Serializable {
         pendingTurn().addText(text);
     }
 
-    /** The mark of a turn that carries what a person said: no level of compaction shortens it. */
-    public static final CompactFrom OF_AN_UTTERANCE = CompactFrom.NEVER;
+    /**
+     * The mark of a turn that carries what a person said: it stays word for word through
+     * every level before MAXIMUM, which summarizes it with the rest of the history, so that a
+     * chat of any length can be made to fit.
+     */
+    public static final CompactFrom OF_AN_UTTERANCE = CompactFrom.MAXIMUM;
 
     /**
-     * Adds a human's words to the turn about to be sent, kept verbatim through compaction: what
-     * a person actually said is never summarized away, whatever else the turn carries
-     * ({@link #OF_AN_UTTERANCE}).
+     * Adds a human's words to the turn about to be sent, kept verbatim until the last level of
+     * compaction: what a person actually said is summarized only when nothing milder makes the
+     * conversation fit, whatever else the turn carries ({@link #OF_AN_UTTERANCE}).
      */
     public void addUtterance(String text) {
         OutgoingMessage<?> turn = pendingTurn();
@@ -292,7 +296,7 @@ public class ConversationContext implements Serializable {
 
     /**
      * Adds one block that comes from outside the conversation to the turn about to be sent, kept
-     * verbatim through compaction as a person's words are: a note no person typed, an image, a
+     * verbatim as long as a person's words are ({@link #OF_AN_UTTERANCE}): a note no person typed, an image, a
      * file, text, JSON or an object ({@link #isMessageBlock}). The block keeps its own type in
      * the stored conversation, so a note is never taken for the person's words.
      *

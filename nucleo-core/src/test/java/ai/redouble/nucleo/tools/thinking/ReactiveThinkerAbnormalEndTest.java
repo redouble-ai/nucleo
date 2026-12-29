@@ -97,7 +97,7 @@ public class ReactiveThinkerAbnormalEndTest {
         OutgoingMessage<?> turn = (OutgoingMessage<?>) messages.getFirst();
         assertEquals(List.of("the question", "note:MARKER-TEXT", "the next question"), written(turn),
                 "the two questions are text blocks and the note between them is not");
-        assertEquals(CompactFrom.NEVER, turn.getCompactFrom(), "a turn carrying a person's words stays verbatim through compaction");
+        assertEquals(CompactFrom.MAXIMUM, turn.getCompactFrom(), "a turn carrying a person's words stays verbatim until the last level of compaction");
     }
 
     @Test
@@ -131,7 +131,7 @@ public class ReactiveThinkerAbnormalEndTest {
         assertEquals(3, messages.size(), "the conversation rolls back to the note, the message that started the failed exchange");
         OutgoingMessage<?> anchored = (OutgoingMessage<?>) messages.getLast();
         assertEquals(List.of("note:PAGE-NOTE", "note:MARKER-TEXT"), written(anchored), "the note stays a note, never a person's text");
-        assertEquals(CompactFrom.NEVER, anchored.getCompactFrom(), "a turn started by a note stays verbatim through compaction, as a person's words do");
+        assertEquals(CompactFrom.MAXIMUM, anchored.getCompactFrom(), "a turn started by a note stays verbatim until the last level of compaction, as a person's words do");
     }
 
     @Test

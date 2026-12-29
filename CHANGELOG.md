@@ -5,6 +5,14 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A long chat can now be compacted to fit.** What a person said used to be kept word for
+  word at every level of compaction, so a chat grew until its questions alone exceeded the
+  model's context and the call was refused with `ContextOverflowException`.
+  `ConversationContext.addUtterance` now marks a person's words `CompactFrom.MAXIMUM`
+  (`ConversationContext.OF_AN_UTTERANCE`): they stay word for word through `LIGHT`,
+  `MODERATE` and `AGGRESSIVE`, and `MAXIMUM` writes them into the one summary of the
+  history. A conversation stored before this change loads with the same mark. An
+  application that wants a message kept at every level marks it `CompactFrom.NEVER`.
 - **A message now says from which level of compaction it may be shortened.** The yes or no
   a message carried is replaced by a mark, `CompactFrom`, that names the first level allowed
   to shorten it: `LIGHT` (the mark of a message nobody marked), `MODERATE`, `AGGRESSIVE`,
