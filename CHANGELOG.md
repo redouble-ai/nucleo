@@ -5,6 +5,14 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A large tool result no longer makes a compaction summarize the whole history.** The aim
+  of a compaction was compared with the whole history, the newest exchange included, which
+  no step before `MAXIMUM` shortens. When that exchange was larger than the aim by itself,
+  no step could reach the aim, and every such compaction went on to `AGGRESSIVE` and made
+  one summary of the earlier history, replacing the summaries `LIGHT` had just written. The
+  aim (`ContextWindowManager.aim`) is now for the history before the newest exchange, and a
+  compaction ends at the mildest step that reaches it and leaves the whole where no
+  compaction would be started.
 - **A long chat can now be compacted to fit.** What a person said used to be kept word for
   word at every level of compaction, so a chat grew until its questions alone exceeded the
   model's context and the call was refused with `ContextOverflowException`.

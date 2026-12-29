@@ -169,8 +169,11 @@ public class ContextWindowManager {
     }
 
     /**
-     * What a compaction aims to leave of the history: its room ({@link #historyLimit}) less
-     * two average rounds, and never less than {@link #AIM_FLOOR_FRACTION} of that room.
+     * What a compaction aims to leave of the history before the newest exchange, which is
+     * what its steps before MAXIMUM may shorten: the room of the history
+     * ({@link #historyLimit}) less two average rounds, and never less than
+     * {@link #AIM_FLOOR_FRACTION} of that room. The newest exchange is counted on top of it
+     * by {@link #ensureFits}.
      *
      * @param estimate the model's estimate of the conversation, which says how much of it is no history
      */
@@ -205,8 +208,11 @@ public class ContextWindowManager {
 
     /**
      * Ensures the conversation fits within acceptable limits, compacting if needed, and aims
-     * to leave its history two average rounds under the room it has ({@link #aim}), so that
-     * the calls after it are not each compacted in turn. The steps, each followed by one
+     * to leave its history before the newest exchange two average rounds under the room it
+     * has ({@link #aim}), so that the calls after it are not each compacted in turn. The
+     * newest exchange is no part of the aim, because no step before MAXIMUM shortens it; it
+     * counts in one way only: a step's result is also one no compaction would be started for
+     * ({@link #needsCompaction}). The steps, each followed by one
      * fresh estimate, the next step decided on it:
      * <ol>
      *   <li>What the turns carry of the head is moved into it: the tools, skills and reply
@@ -257,9 +263,12 @@ public class ContextWindowManager {
         // formats declared since the first call. The cache past the head is lost to this
         // compaction anyway, and from here on they are counted as what they are, no history
         TokenLedger before = current.moveDeclarationsToHead() ? estimate(current) : estimate;
-        int aim = aim(current, before);
-        log.info("Context needs compaction: {} tokens, {} of them history, aiming for a history of {}", Formats.compactNumber(before.inputTokens()),
-                Formats.compactNumber(history(before)), Formats.compactNumber(aim));
+        // The aim is for what the steps before MAXIMUM may shorten, so the newest exchange is
+        // counted on top of it; and the whole is never aimed past where a compaction starts
+        int newest = newestExchangeTokens(current, before);
+        int aim = Math.min(aim(current, before) + newest, historyLimit(before) + averageRound(current));
+        log.info("Context needs compaction: {} tokens, {} of them history, {} of that the newest exchange, aiming for a history of {}",
+                Formats.compactNumber(before.inputTokens()), Formats.compactNumber(history(before)), Formats.compactNumber(newest), Formats.compactNumber(aim));
         // The artifacts go first: the registry holds them, a model reads them by reference,
         // and no summary is written from them. The results the model has not answered yet
         // keep theirs: it is about to read them.
@@ -332,6 +341,17 @@ public class ContextWindowManager {
         throw new ContextOverflowException(
                 "Cannot fit context even with maximum compaction. Size: " + Formats.compactNumber(measured.inputTokens())
                 + ", limit: " + Formats.compactNumber(absoluteLimit) + "; by part: " + measured.inputByPart());
+    }
+
+    /**
+     * The tokens of the newest exchange: the model's latest turn and what answers it, which
+     * no step before MAXIMUM shortens. Measured as what the history loses without it.
+     */
+    int newestExchangeTokens(ConversationContext current, TokenLedger estimate) {
+        LLMContextCompactor.Exchange newest = LLMContextCompactor.exchanges(current.getMessages()).getLast();
+        ConversationContext earlier = current.copy();
+        earlier.getMessages().subList(newest.startIdx, newest.startIdx + newest.size()).clear();
+        return history(estimate) - history(estimate(earlier));
     }
 
     /** Records what the compaction left, so that the conversation's next round is counted from there. */

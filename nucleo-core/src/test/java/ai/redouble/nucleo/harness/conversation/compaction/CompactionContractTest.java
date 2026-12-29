@@ -963,10 +963,11 @@ public class CompactionContractTest {
     }
 
     /**
-     * The rule a compaction decides by. LIGHT runs first; when it leaves the conversation less
-     * than two average rounds under the trigger line, the oldest exchanges become one summary
-     * each, only as many as the aim needs, sized before any summary is asked for. The
-     * exchanges after them stay as they were, and no later step runs.
+     * The rule a compaction decides by. The aim is for the history before the newest exchange,
+     * which is what the steps may shorten. LIGHT runs first; when it leaves that history less
+     * than two average rounds under its limit, the oldest exchanges become one summary each,
+     * only as many as the aim needs, sized before any summary is asked for. The exchanges
+     * after them stay as they were, and no later step runs.
      */
     @Test
     void theOldestExchangesAreSummarizedOnlyAsFarAsTheAimNeeds_andTheLaterOnesStayAsTheyWere() throws Exception {
@@ -983,14 +984,20 @@ public class CompactionContractTest {
         }
         TokenLedger estimate = manager.estimate(context);
         assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
-        Message third = context.getMessages().get(5);
+        int newest = manager.newestExchangeTokens(context, estimate);
+        int earlier = ContextWindowManager.history(estimate) - newest;
+        assertTrue(earlier > aim && earlier - newest < aim, "fixture: the four earlier exchanges are over the aim by less than one of them, at " + earlier + " with a newest exchange of " + newest);
+        Message second = context.getMessages().get(3);
+        Message newestCall = context.getMessages().get(9);
         manager.ensureFits(context, estimate);
-        assertEquals(List.of("LIGHT", "oldest 2"), compactor.steps,
-                "LIGHT first; it freed nothing here, so the two oldest exchanges were summarized, which the sizing said is enough, and nothing ran after them");
-        assertTrue(manager.estimate(context).inputTokens() <= aim, "the conversation is left two average rounds under the trigger line");
-        assertEquals(9, context.getMessages().size(), "the question, two summaries, and three exchanges of two messages each");
-        assertSame(third, context.getMessages().get(3), "the third exchange stands where the summaries end, as it was");
-        assertInstanceOf(IncomingMessage.class, context.getMessages().get(7), "and the newest exchange is untouched");
+        assertEquals(List.of("LIGHT", "oldest 1"), compactor.steps,
+                "LIGHT first; it freed nothing here, so the oldest exchange was summarized, which the sizing said is enough, and nothing ran after it");
+        TokenLedger left = manager.estimate(context);
+        assertTrue(ContextWindowManager.history(left) - manager.newestExchangeTokens(context, left) <= aim, "the history before the newest exchange is left two average rounds under its limit");
+        assertTrue(ContextWindowManager.history(left) > aim, "and the newest exchange, which no step here may shorten, is no part of that aim: with it the history is at " + ContextWindowManager.history(left));
+        assertEquals(10, context.getMessages().size(), "the question, one summary, and four exchanges of two messages each");
+        assertSame(second, context.getMessages().get(2), "the second exchange stands where the summary ends, as it was");
+        assertSame(newestCall, context.getMessages().get(8), "and the newest exchange is untouched");
     }
 
     /** One earlier exchange and a newest exchange of the given sizes, as one copy of the unit counts; repeated, the unit tokenizes about a tenth tighter. */
@@ -1003,23 +1010,46 @@ public class CompactionContractTest {
     }
 
     /**
-     * When every exchange is summarized and the aim is still out of reach, AGGRESSIVE runs.
-     * It leaves the newest exchange, so what it leaves is accepted as soon as a compaction
-     * would not be started for it: within one average round of the effective limit MAXIMUM,
-     * which would summarize results the model has not read, does not run.
+     * A newest exchange larger than the aim does not send the walk on: the aim is for the
+     * history before it. The mildest step that brings that history to its aim, and the whole
+     * to where no compaction would be started, ends the compaction, and AGGRESSIVE does not
+     * make one summary of a history a milder step had already shortened enough.
      */
     @Test
-    void whenTheOldestExchangesDoNotReachTheAimAggressiveRuns_andItsResultIsAcceptedWithinOneRoundOfTheLimit() throws Exception {
+    void aNewestExchangeLargerThanTheAimIsNoReasonForAggressive_theMildestStepThatShortensTheEarlierHistoryEnds() throws Exception {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(null);
         ManagedWindow manager = new ManagedWindow(model, compactor);
         ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, manager.effectiveLimit());
         TokenLedger estimate = manager.estimate(context);
         assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
+        assertTrue(manager.newestExchangeTokens(context, estimate) > manager.aim(context, estimate), "fixture: the newest exchange alone is over the aim, at " + manager.newestExchangeTokens(context, estimate));
+        Message newestCall = context.getMessages().get(3);
+        Message newestResults = context.getMessages().get(4);
         manager.ensureFits(context, estimate);
-        int left = manager.estimate(context).inputTokens();
-        assertTrue(left > manager.effectiveLimit() - 2 * manager.roundFloor(), "fixture: the newest exchange alone keeps the conversation over the aim, at " + left);
-        assertEquals(List.of("LIGHT", "oldest 1", "AGGRESSIVE"), compactor.steps, "the one earlier exchange was summarized, AGGRESSIVE followed because the aim was not reached, and MAXIMUM did not run");
+        assertEquals(List.of("LIGHT", "oldest 1"), compactor.steps, "the one earlier exchange was summarized, and neither AGGRESSIVE nor MAXIMUM ran");
+        assertSame(newestCall, context.getMessages().get(2), "the newest exchange is as it was");
+        assertSame(newestResults, context.getMessages().get(3));
+        assertFalse(manager.needsCompaction(context, manager.estimate(context)));
+    }
+
+    /**
+     * When the summaries of exchanges cannot bring the earlier history to its aim, AGGRESSIVE
+     * runs: here the history before the newest exchange is one long opening, which only the
+     * one summary of the whole history shortens. It leaves the newest exchange, so what it
+     * leaves is accepted as soon as a compaction would not be started for it, and MAXIMUM,
+     * which would summarize what the model has not read, does not run.
+     */
+    @Test
+    void whenTheOldestExchangesDoNotReachTheAimAggressiveRuns_andItsResultIsAcceptedWithinOneRoundOfTheLimit() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.AGGRESSIVE);
+        ManagedWindow manager = new ManagedWindow(model, compactor);
+        ConversationContext context = conversationPastTheTrigger(manager);
+        Message newest = context.getMessages().getLast();
+        manager.ensureFits(context, manager.estimate(context));
+        assertEquals(List.of("LIGHT", "AGGRESSIVE"), compactor.steps, "no exchange stands before the newest, so none was summarized; AGGRESSIVE followed because the aim was not reached, and MAXIMUM did not run");
+        assertSame(newest, context.getMessages().getLast(), "the newest exchange is as it was");
         assertFalse(manager.needsCompaction(context, manager.estimate(context)));
     }
 
@@ -1359,7 +1389,7 @@ public class CompactionContractTest {
         TokenLedger estimate = manager.estimate(context);
         assertEquals(1, manager.estimates);
         manager.ensureFits(context, estimate);
-        assertEquals(1 + 1 + 3 + 1, manager.estimates, "the caller's estimate decides that a compaction is needed; one estimate follows the removal of the artifacts shown before the latest turn, "
+        assertEquals(1 + 1 + 1 + 3 + 1, manager.estimates, "the caller's estimate decides that a compaction is needed; one estimate measures the newest exchange, which the aim leaves out; one follows the removal of the artifacts shown before the latest turn, "
                 + "each of the three steps run here (LIGHT, AGGRESSIVE, MAXIMUM) re-estimates once, and one more follows the removal of the newest exchange's artifacts before MAXIMUM; "
                 + "with no exchange before the newest, sizing the oldest exchanges asks for none");
     }

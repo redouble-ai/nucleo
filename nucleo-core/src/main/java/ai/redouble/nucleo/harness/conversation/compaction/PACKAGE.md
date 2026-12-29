@@ -44,10 +44,15 @@ rounds, a round being one call to the model with the results of the tools it ask
   round. Closer to the limit it is left alone, because a compaction there buys less than it
   costs: it rewrites messages the model has read, which drops the model's thinking and ends
   the prefix the provider had cached.
-- **Compaction aims** to leave the history two average rounds under the limit, so that
-  the calls after it are not each compacted in turn. The aim is never less than half the
-  limit, 64,000 tokens with the default comfort window: an agent with large rounds would
-  otherwise be given an aim smaller than its newest exchange, which no step can reach.
+- **Compaction aims** to leave the history before the newest exchange two average rounds
+  under the limit, so that the calls after it are not each compacted in turn. The newest
+  exchange, the model's latest turn and the results that answer it, is no part of the aim:
+  no step before `MAXIMUM` shortens it, so a large tool result is never the reason the
+  earlier history is summarized harder. It counts in one way only: what a step leaves, the
+  newest exchange included, is also something no compaction would be started for. The aim
+  is never less than half the limit, 64,000 tokens with the default comfort window, so an
+  agent with large rounds is not made to give up nearly all of its earlier history at each
+  compaction.
 - A conversation whose whole request, system prompt and tool definitions included, is over
   the model's hard limit times the trigger is compacted whatever its round.
 
