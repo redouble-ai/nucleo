@@ -102,6 +102,45 @@ tool's description, and of its input's and output's fields, outside the code:
 `@ToolDescription`, the earlier way to describe a tool and mark it read-only, is deprecated
 and will be removed in 1.0. A tool that still carries it is read as before.
 
+Every tool needs a description: a tool class that carries neither annotation is refused when
+it is registered, and so is a tool an MCP server lists without one. The description reaches
+the model as a `Prompt`, so the prompt guardrails of the application check it as they check
+any other text the model reads.
+
+### A tool that needs another tool or a skill
+
+A tool can depend on other tools and on skills. `@Requires` names what it cannot work
+without, `@Suggests` what it works better with:
+
+```java
+@ToolName("search_cases")
+@LLMDescription("Searches the support cases")
+@Requires("record-search")
+@Suggests("get_case_thread")
+public class CaseSearchTool extends AbstractTool<CaseSearchInput, CaseSearchResult> {
+```
+
+The rules, wherever a thinker is offered the tool, in its palette or in the catalog its model
+pulls from:
+
+- **Required** - the dependency is held from the first turn: a required tool is in the
+  palette, a required skill in the conversation
+- **Suggested** - the dependency is added to what the model may pull in; the tool is
+  offered whether or not its suggested dependencies are
+- A dependency grants nothing. It passes the same admission a declaration would: the
+  application's admission rules, the sub-agent's caller and the thinker's impact ceiling
+- A tool whose required dependency is refused, or that no tool or skill of the process
+  provides, is not available. It stays out of the palette, and the model that asks for it
+  or calls it is told which dependency is missing and why, so it can decide what to do
+  instead. A suggested dependency that is refused or missing is left out
+- Dependencies are transitive, and two capabilities may require each other
+
+A dependency is a name, so it can name a tool an MCP server offers. Tools and skills share
+one name space: a skill cannot be registered under a
+tool's name, nor a tool under a skill's. Both annotations are inherited, so a base class
+states what all its tools need. A skill states its dependencies in its `SKILL.md`:
+[How an agent gets a skill](../prompt/skill/PACKAGE.md#how-an-agent-gets-a-skill).
+
 ### A result with a long field
 
 A tool whose result holds a text or a structure too long to show a model in full returns an

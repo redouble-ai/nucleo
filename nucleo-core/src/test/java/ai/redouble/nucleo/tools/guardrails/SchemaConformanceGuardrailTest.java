@@ -10,6 +10,7 @@ import ai.redouble.nucleo.guardrails.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.prompt.*;
 import ai.redouble.nucleo.prompt.skill.*;
+import ai.redouble.nucleo.tools.*;
 import com.fasterxml.jackson.databind.node.*;
 import org.junit.jupiter.api.*;
 
@@ -23,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>The line it draws is the one {@code ai.redouble.nucleo.prompt.skill}'s documentation draws:
  * structure is refused, semantics are not claimed. A Skill without a name or without a body
- * cannot be rendered into a system prompt, so it is refused. A Skill whose suggested tools
+ * cannot be rendered into a system prompt, so it is refused. A Skill whose dependencies
  * this process has never heard of is admitted with a warning, because a bundle may ship
  * ahead of the tools it expects and refusing it would make publication order a hard
  * dependency. Nothing here reads the body: prompt-injection resistance is not a promise this
@@ -41,8 +42,8 @@ public class SchemaConformanceGuardrailTest {
         return new TextPrompt(key, TextNode.valueOf(content));
     }
 
-    private static Skill skill(String name, Prompt body, List<String> suggestedTools) {
-        return new TextSkill(name, text("desc", "what it is for"), body, Map.of(), suggestedTools,
+    private static Skill skill(String name, Prompt body, List<Dependency> dependencies) {
+        return new TextSkill(name, text("desc", "what it is for"), body, Map.of(), dependencies,
                 new SkillMetadata());
     }
 
@@ -90,13 +91,14 @@ public class SchemaConformanceGuardrailTest {
     }
 
     @Test
-    void anUnknownSuggestedToolWarnsAndStillAdmits() {
+    void anUnknownDependencyWarnsAndStillAdmits() {
         SchemaConformanceGuardrail guard = new SchemaConformanceGuardrail(TEST_ROOT);
         Skill ahead = skill("test.ahead-of-its-tools", text("body", "x"),
-                List.of("a_tool_this_process_has_never_registered"));
+                List.of(Dependency.suggested("a_tool_this_process_has_never_registered"),
+                        Dependency.required("a_skill_this_process_has_never_registered")));
         assertDoesNotThrow(() -> guard.validate(ahead),
                 "a bundle may be published before its tools are admitted, so an unresolved name warns "
-                        + "and does not refuse");
+                        + "and does not refuse; the thinker that resolves it tells its model");
     }
 
     @Test

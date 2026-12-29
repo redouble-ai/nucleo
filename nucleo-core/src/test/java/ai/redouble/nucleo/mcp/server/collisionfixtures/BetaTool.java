@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.mcp.server.collisionfixtures;
 
 import ai.redouble.nucleo.harness.*;
+import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.mcp.*;
 import ai.redouble.nucleo.mcp.server.fixtures.*;
 import ai.redouble.nucleo.tools.*;
@@ -19,6 +20,7 @@ import ai.redouble.nucleo.tools.*;
  */
 @MCP
 @ToolName("mcp_twin")
+@LLMDescription("The other of two tools that claim one name")
 @Impact(ToolImpact.READ_ONLY)
 public class BetaTool extends AbstractTool<NoFieldsInput, String> {
     public BetaTool(Identifiable parent) {

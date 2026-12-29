@@ -55,8 +55,13 @@ final class SubThinkerProvider implements ToolProvider {
     }
 
     @Override
-    public String description() {
+    public ai.redouble.nucleo.prompt.Prompt description() {
         return declared.description();
+    }
+
+    @Override
+    public List<Dependency> dependencies() {
+        return declared.dependencies();
     }
 
     @Override

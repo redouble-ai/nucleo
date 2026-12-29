@@ -6,17 +6,18 @@ full frontmatter mapping, the rendering and cache placement per provider, the or
 metadata, and the structural validation.
 
 A Skill is a packaging layer on top of `Prompt`: it carries a name, description, body,
-named resources, suggested tools, and provenance metadata. The Skill itself is not a
-Prompt; it *contains* Prompts.
+named resources, dependencies, and provenance metadata. The Skill itself is not a
+Prompt; it *contains* Prompts. A Skill is a `Capability`, as a tool is: the two share one
+name space, and either may require or suggest the other.
 
 ## Surface
 
 | Type | Role |
 |------|------|
-| `Skill` | Interface. Name, description, body, resources, suggested tools, metadata. |
+| `Skill` | Interface, a `Capability`. Name, description, body, resources, dependencies, metadata. |
 | `TextSkill` | Baseline record impl. |
 | `SkillMetadata` | Extends `PromptContext`; adds author, license, origin, bundleId, triggerKeyword. |
-| `SkillRegistry` | Name-indexed lookup for admission (`register`, `lookup`, `all`, `contains`). Auto-triggers `SkillJarsLoader.scan()` on first access. |
+| `SkillRegistry` | Name-indexed lookup for admission (`register`, `lookup`, `all`, `contains`). Auto-triggers `SkillJarsLoader.scan()` on first access. `register` refuses a name a tool holds. |
 | `SkillJarsLoader` | Discovers classpath-resident skill bundles under `META-INF/skills/` and registers them. Matches the SkillsJars / Anthropic Agent Skills convention: YAML frontmatter + markdown body. |
 | `SkillLoadException` | Raised when a skilljar bundle fails to parse or register. |
 
@@ -29,7 +30,9 @@ Prompt; it *contains* Prompts.
 | `name` | top-level | string | `Skill.name()` (defaults to the leaf directory name when absent) |
 | `description` | top-level | string | `Skill.description()` (required, &le; 1024 chars - a longer one fails the bundle) |
 | `license` | top-level | string | `SkillMetadata.license` |
-| `allowed-tools` | top-level | list of strings | `Skill.suggestedTools()` |
+| `requires` | top-level | list of strings | `Skill.dependencies()`, each required |
+| `suggests` | top-level | list of strings | `Skill.dependencies()`, each suggested (a name also in `requires` fails the bundle) |
+| `allowed-tools` | top-level | list of strings | `Skill.dependencies()`, each suggested unless `requires` or `suggests` names it |
 | `compatibility` | top-level | string | parsed, currently ignored |
 | `metadata` | top-level | nested map | see below |
 | `metadata.author` | nested | string | `SkillMetadata.author` |
@@ -118,8 +121,9 @@ structural check:
 
 - `name` non-blank.
 - `body` non-null.
-- `suggestedTools` entries warn (not fail) if unresolved against the `ToolHub` catalog -
-  a Skill may be published before every suggested tool is admitted.
+- `dependencies` entries warn (not fail) when a name is neither a tool `ToolHub` knows nor
+  a skill of the `SkillRegistry` - a Skill may be published before every tool it depends
+  on is admitted, and the thinker that resolves it tells its model what is missing.
 
 Framework does not claim semantic safety for any skill. Structural invariants are validated;
 prompt injection resistance and output quality are not, whichever artifact the bundle came

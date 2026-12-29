@@ -9,6 +9,7 @@ package ai.redouble.nucleo.tools.guardrails;
 import ai.redouble.nucleo.guardrails.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.prompt.skill.*;
+import ai.redouble.nucleo.tools.*;
 import ai.redouble.nucleo.tools.thinking.*;
 import org.slf4j.*;
 
@@ -17,10 +18,10 @@ import org.slf4j.*;
  * <ul>
  *   <li>{@code name} present and non-blank.</li>
  *   <li>{@code body} non-null.</li>
- *   <li>{@code suggestedTools} entries are known to {@link ToolHub#isKnownTool}.
- *       Unresolved names surface as a WARN log rather than a rejection, because
- *       Skills may be published before every suggested tool is registered in the running
- *       process.</li>
+ *   <li>each of its {@code dependencies} names a tool {@link ToolHub#isKnownTool} knows or
+ *       a skill of the {@link SkillRegistry}. An unresolved name surfaces as a WARN log
+ *       rather than a rejection, because a dependency can be a tool an MCP server offers
+ *       later, and the thinker that resolves it tells its model when it is missing.</li>
  * </ul>
  *
  * <p>Structural failures (missing name or body) throw {@link GuardrailException}.
@@ -55,11 +56,10 @@ public class SchemaConformanceGuardrail extends AbstractContentGuardrail<Skill> 
         if (target.body() == null) {
             throw new GuardrailException("Skill '" + target.name() + "' has no body");
         }
-        if (target.suggestedTools() != null) {
-            for (String toolName : target.suggestedTools()) {
-                if (!ToolHub.getInstance().isKnownTool(toolName)) {
-                    log.warn("Skill '{}' suggests unknown tool: {}", target.name(), toolName);
-                }
+        for (Dependency dependency : target.dependencies()) {
+            if (!ToolHub.getInstance().isKnownTool(dependency.name()) && SkillRegistry.lookup(dependency.name()) == null) {
+                log.warn("Skill '{}' depends on '{}' ({}), which is neither a known tool nor a skill", target.name(),
+                        dependency.name(), dependency.strength());
             }
         }
     }

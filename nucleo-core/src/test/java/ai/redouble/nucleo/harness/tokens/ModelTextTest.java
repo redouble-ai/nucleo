@@ -115,7 +115,7 @@ class ModelTextTest {
                 return Map.of();
             }
 
-            public List<String> suggestedTools() {
+            public List<ai.redouble.nucleo.tools.Dependency> dependencies() {
                 return List.of();
             }
 

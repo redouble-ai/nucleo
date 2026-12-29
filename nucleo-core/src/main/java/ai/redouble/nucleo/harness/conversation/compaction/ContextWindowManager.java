@@ -88,6 +88,7 @@ public class ContextWindowManager {
     private final Identifiable parent;
     private final int comfortContextTokens;
     private final double compactionTrigger;
+    private CatalogReleaser catalogReleaser;
 
     /**
      * @param model           the spec accounting runs under
@@ -108,6 +109,21 @@ public class ContextWindowManager {
         this.comfortContextTokens = comfortOverride != null ? comfortOverride
                 : entryComfort != null ? entryComfort : DEFAULT_COMFORT_CONTEXT_TOKENS;
         this.compactionTrigger = triggerOverride != null ? triggerOverride : DEFAULT_COMPACTION_TRIGGER;
+    }
+
+    /**
+     * Who gives up tools and skills after a compaction replaced the history with one summary; null,
+     * the value a manager starts with, releases none.
+     */
+    public void setCatalogReleaser(CatalogReleaser catalogReleaser) {
+        this.catalogReleaser = catalogReleaser;
+    }
+
+    /** Lets the releaser, when there is one, give up the tools and skills the conversation can do without. */
+    private void releaseFromCatalog(ConversationContext current) {
+        if (catalogReleaser != null) {
+            catalogReleaser.release(current);
+        }
     }
 
     /** The smaller of the resolved comfort window and the model's hard context. */
@@ -204,7 +220,8 @@ public class ContextWindowManager {
      *       reach the aim. How many is sized before any summary is asked for, a summary
      *       counted as {@link #SUMMARY_TOKENS}; the later exchanges stay as LIGHT left them.
      *   <li>AGGRESSIVE makes one summary of everything before the newest exchange, which
-     *       stays as it is with the artifacts it shows.
+     *       stays as it is with the artifacts it shows. The tools and skills the model can
+     *       ask for again are then released ({@link CatalogReleaser}), and again after MAXIMUM.
      * </ol>
      * The walk ends at the first step that reaches the aim. AGGRESSIVE is the last step that
      * leaves the model the results it has not read, so what it leaves is accepted when a
@@ -278,6 +295,8 @@ public class ContextWindowManager {
         // The summaries of exchanges did not reach the aim: everything before the newest exchange becomes one
         current = compactor.compact(current, CompactionLevel.AGGRESSIVE);
         current.releaseUnnamedArtifacts();
+        // the history is one summary now: the tools and skills the model can ask for again leave the request
+        releaseFromCatalog(current);
         measured = estimate(current);
         // What is left is the newest exchange, which the model has not read. It is given up only
         // for a conversation a compaction would be started for
@@ -295,6 +314,8 @@ public class ContextWindowManager {
         }
         current = compactor.compact(current, CompactionLevel.MAXIMUM);
         current.releaseUnnamedArtifacts();
+        // the newest exchange is a summary too, so the tools it called can go as well
+        releaseFromCatalog(current);
         measured = estimate(current);
         if (!needsCompaction(current, measured)) {
             log.info("Context compacted with MAXIMUM to {} tokens", Formats.compactNumber(measured.inputTokens()));

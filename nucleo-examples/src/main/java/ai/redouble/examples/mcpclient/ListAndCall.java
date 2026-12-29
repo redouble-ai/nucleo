@@ -9,6 +9,7 @@ package ai.redouble.examples.mcpclient;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.schema.*;
 import ai.redouble.nucleo.mcp.*;
+import ai.redouble.nucleo.tools.*;
 import com.fasterxml.jackson.databind.node.*;
 
 /**
@@ -39,7 +40,7 @@ public class ListAndCall {
         MCPConnector connector = MCPConnectorRegistry.attach(new MCPHandle("orders"), endpoint);
         try {
             for (MCPToolProvider provider : connector.providers()) {
-                System.out.println(provider.name() + ": " + provider.description());
+                System.out.println(provider.name() + ": " + Capability.descriptionText(provider));
             }
             MCPToolProvider orderStatus = connector.providers().get(0);
             ObjectNode arguments = NucleoJsonSerializer.createObjectNode();

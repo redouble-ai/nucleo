@@ -6,11 +6,13 @@
 
 package ai.redouble.nucleo.tools.registry;
 
+import ai.redouble.nucleo.guardrails.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.annotations.*;
 import ai.redouble.nucleo.harness.conversation.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.schema.*;
+import ai.redouble.nucleo.prompt.*;
 import ai.redouble.nucleo.tools.*;
 import ai.redouble.nucleo.tools.thinking.*;
 import com.fasterxml.jackson.databind.*;
@@ -26,8 +28,9 @@ import java.util.concurrent.*;
  * {@link ToolProvider} that wraps a {@code Class<? extends Tool>}. Reads
  * {@link ToolName}, {@link LLMDescription}, {@link Impact}, {@link DisplayName} and
  * {@link ToolWeight}, and the deprecated {@code @ReadOnly} and {@code @ToolDescription} on
- * a tool that still carries them. Its name, its impact and its input and output types are
- * the code's alone. Its description, its display name, its weight and its schemas are read
+ * a tool that still carries them, and {@link Requires} and {@link Suggests}. Its name, its
+ * impact, its dependencies and its input and output types are the code's alone. A tool with
+ * no description is refused. Its description, its display name, its weight and its schemas are read
  * through {@link Annotations}, so a deployment's store can override them: they are generated
  * once via {@link PojoResponseHandler} and kept until {@link Annotations#changed()} says the
  * store changed.
@@ -47,6 +50,7 @@ public final class ClassToolProvider implements ToolProvider {
     private final String name;
     private final Class<?> inputType;
     private final Class<?> outputType;
+    private final List<Dependency> dependencies;
     private volatile Described described;
 
     /**
@@ -55,7 +59,7 @@ public final class ClassToolProvider implements ToolProvider {
      */
     private static final class Described {
         private long generation;
-        private String description;
+        private Prompt description;
         private ToolImpact impact;
         private String displayName;
         private String actionVerb;
@@ -74,6 +78,7 @@ public final class ClassToolProvider implements ToolProvider {
         this.name = nameAnn.value();
         this.inputType = resolveInputType(toolClass);
         this.outputType = resolveTypeArgument(toolClass, 1);
+        this.dependencies = declaredDependencies(toolClass);
         // Described here and not at the first question, so that a tool that cannot be
         // described is refused where it is registered
         this.described = describe(Annotations.generation());
@@ -107,11 +112,20 @@ public final class ClassToolProvider implements ToolProvider {
             // What a read-only thinker may call is a fact about the code
             throw new AnnotationOverrideException(oldDescAnn.key(), "readOnly is decided in the code and cannot be stored");
         }
-        if (descAnn != null) {
-            fresh.description = descAnn.text();
+        // A tool the model is told nothing about is refused where it is registered, and the
+        // description is a Prompt under its annotation's own key, so the deployment's prompt
+        // guardrails read it; the annotation store is the one place to replace its text
+        ResolvedAnnotation<?> describing = descAnn != null ? descAnn : oldDescAnn;
+        if (describing == null) {
+            throw new IllegalArgumentException("Tool class " + toolClass.getName() + " (" + name
+                    + ") has no description: describe it with @LLMDescription");
         }
-        else {
-            fresh.description = oldDescAnn != null ? oldDescAnn.text() : "Tool: " + name;
+        try {
+            fresh.description = Prompts.declared(describing.key(), describing.text());
+        }
+        catch (GuardrailException e) {
+            throw new IllegalArgumentException("A prompt guardrail refused the description of tool " + name + " ("
+                    + toolClass.getName() + "): " + e.getMessage(), e);
         }
         fresh.impact = declaredImpact(toolClass, oldDescAnn != null && oldDescAnn.declared().readOnly());
         ResolvedAnnotation<DisplayName> displayAnn = Annotations.of(toolClass, DisplayName.class);
@@ -381,8 +395,45 @@ public final class ClassToolProvider implements ToolProvider {
     }
 
     @Override
-    public String description() {
+    public Prompt description() {
         return described().description;
+    }
+
+    @Override
+    public List<Dependency> dependencies() {
+        return dependencies;
+    }
+
+    /**
+     * What a tool class declares it depends on, from the code alone: {@link Requires} and
+     * {@link Suggests}, inherited from the classes it extends. A name both requires and
+     * suggests is a contradiction in the declaration, and the tool is refused.
+     */
+    private static List<Dependency> declaredDependencies(Class<? extends Tool> toolClass) {
+        List<Dependency> declared = new ArrayList<>();
+        Set<String> required = new LinkedHashSet<>();
+        Requires requires = toolClass.getAnnotation(Requires.class);
+        if (requires != null) {
+            for (String name : requires.value()) {
+                if (required.add(name)) {
+                    declared.add(Dependency.required(name));
+                }
+            }
+        }
+        Suggests suggests = toolClass.getAnnotation(Suggests.class);
+        if (suggests != null) {
+            Set<String> suggested = new LinkedHashSet<>();
+            for (String name : suggests.value()) {
+                if (required.contains(name)) {
+                    throw new IllegalArgumentException("Tool class " + toolClass.getName() + " both requires and suggests '" + name
+                            + "': a dependency is one or the other");
+                }
+                if (suggested.add(name)) {
+                    declared.add(Dependency.suggested(name));
+                }
+            }
+        }
+        return List.copyOf(declared);
     }
 
     @Override

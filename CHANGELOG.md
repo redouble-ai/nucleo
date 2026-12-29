@@ -5,6 +5,31 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A tool or a skill can now depend on other tools and skills.** `@Requires` and
+  `@Suggests` on a tool class, and `requires` and `suggests` in a `SKILL.md`, name them. A
+  required dependency is held from the first turn wherever its dependent is offered, and a
+  suggested one joins what the model may pull in. A dependency grants nothing: it passes the
+  admission a declaration would. A tool or skill whose required dependency is refused or
+  missing is not available, and the model that asks for it or calls it is told which
+  dependency and why. Tools and skills now share one name space under the new `Capability`
+  interface, and a tool's description is now a `Prompt` the prompt guardrails check.
+  Breaking: `ToolProvider.description()` returns a `Prompt`, so a caller that wants the
+  text reads `Capability.descriptionText(provider)`; `Skill.suggestedTools()` gave way to
+  `Skill.dependencies()`, where `allowed-tools` is read as suggested; a tool without a
+  description, which used to be described as `Tool: <name>`, is now refused; a tool and a
+  skill can no longer share a name.
+- **A compaction that makes one summary of the history now releases the tools and skills
+  the model took from its catalogs.** A tool activated with `request_tools` and a skill
+  admitted with `request_skill` used to be sent with every call until the run ended, and
+  such a tool's definition is often several times the size of a tool the thinker starts
+  with. After `AGGRESSIVE` and after `MAXIMUM`, each of these tools now leaves the thinker
+  and the tool definitions, and each of these skills leaves the conversation, when its
+  catalog still offers it and admission grants it again at that moment; a tool also stays
+  while a message the compaction kept holds a call to it. The turn sent next carries a
+  note that names each released tool and skill with its description, and `request_tools`
+  and `request_skill` bring them back. A tool or skill the thinker starts with, or that
+  its code adds, is never released. Breaking: a tool declared to a `ConversationContext`
+  could never be removed, and `ConversationContext.releaseTools` now removes one.
 - **The comfort window is now a measure of the history, and a compaction moves late tools,
   skills and reply formats to the start of the request.** A compaction used to start, and
   aim, by the size of the whole request, so an agent with a long system prompt or many

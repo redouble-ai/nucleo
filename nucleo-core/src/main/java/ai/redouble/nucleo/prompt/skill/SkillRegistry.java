@@ -6,7 +6,7 @@
 
 package ai.redouble.nucleo.prompt.skill;
 
-
+import ai.redouble.nucleo.tools.thinking.*;
 import org.slf4j.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -29,7 +29,17 @@ public final class SkillRegistry {
     private SkillRegistry() {
     }
 
+    /**
+     * Registers a skill under its name, replacing a prior skill of that name.
+     *
+     * @throws IllegalArgumentException when a tool already holds the name: tools and skills
+     *     share one name space, so that a dependency names exactly one capability
+     */
     public static void register(Skill skill) {
+        if (ToolHub.getInstance().isKnownTool(skill.name())) {
+            throw new IllegalArgumentException("Skill '" + skill.name() + "' is refused: a tool already holds that name,"
+                    + " and tools and skills share one name space");
+        }
         Skill prior = REGISTRY.put(skill.name(), skill);
         if (prior != null) {
             log.warn("SkillRegistry: replacing existing skill '{}'", skill.name());

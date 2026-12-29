@@ -8,6 +8,7 @@ package ai.redouble.nucleo.prompt.skill;
 
 import ai.redouble.nucleo.guardrails.*;
 import ai.redouble.nucleo.prompt.*;
+import ai.redouble.nucleo.tools.*;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.dataformat.yaml.*;
 import org.reflections.*;
@@ -51,10 +52,14 @@ import java.util.regex.*;
  * name: claim-triage                           &lt;- required
  * description: Triages hospital-indemnity...   &lt;- required, &le; 1024 chars
  * license: Apache-2.0                          &lt;- optional, top-level
- * allowed-tools:                               &lt;- optional, list of tool names
+ * requires:                                    &lt;- optional, tools and skills it cannot work without
+ *   - record-search
+ * suggests:                                    &lt;- optional, tools and skills it works better with
+ *   - get_artifact_field
+ * allowed-tools:                               &lt;- optional, tool names, read as suggested
  *   - get_claim_fax_data
  *   - search_supporting_documents
- * metadata:                                    &lt;- optional, nested author extensions
+ * metadata:                                   &lt;- optional, nested author extensions
  *   author: Redouble AI
  *   origin: skillsjars
  *   bundle_id: ai.redouble.skills.claim-triage
@@ -95,6 +100,8 @@ public final class SkillJarsLoader {
     private static final Logger log = LoggerFactory.getLogger(SkillJarsLoader.class);
     private static final String RESOURCE_ROOT = "META-INF/skills/";
     private static final String ALLOWED_TOOLS = "allowed-tools";
+    private static final String REQUIRES = "requires";
+    private static final String SUGGESTS = "suggests";
     /** The Agent Skills specification's ceiling for a skill description. */
     static final int MAX_DESCRIPTION_CHARS = 1024;
     private static final Pattern SKILL_MD_DIR = Pattern.compile(
@@ -253,14 +260,14 @@ public final class SkillJarsLoader {
             throw new SkillLoadException("SKILL.md 'description' exceeds " + MAX_DESCRIPTION_CHARS
                 + " characters (" + description.length() + ") at " + skillMdPath);
         }
-        List<String> allowedTools = allowedTools(frontmatter);
+        List<Dependency> dependencies = dependencies(frontmatter, skillMdPath);
         SkillMetadata metadata = buildMetadata(frontmatter);
 
         Prompt bodyPrompt = toPrompt("skillsjars:" + name + ":body", body, skillMdPath);
         Prompt descriptionPrompt = toPrompt("skillsjars:" + name + ":description", description, skillMdPath);
         Map<String, Prompt> resources = loadResources(loader, dirPath, name, allPaths);
 
-        return new TextSkill(name, descriptionPrompt, bodyPrompt, resources, allowedTools, metadata);
+        return new TextSkill(name, descriptionPrompt, bodyPrompt, resources, dependencies, metadata);
     }
 
     private static Map<String, Object> parseFrontmatter(String yamlText, String pathForError) {
@@ -279,14 +286,38 @@ public final class SkillJarsLoader {
         return v == null ? fallback : v.toString();
     }
 
-    /** The {@code allowed-tools} list of the front matter; absent means the skill names no tools. */
-    private static List<String> allowedTools(Map<String, Object> fm) {
-        Object v = fm.get(ALLOWED_TOOLS);
+    /**
+     * The skill's dependencies from its front matter: {@code requires}, then {@code suggests},
+     * then the tools of {@code allowed-tools}, which are suggested and grant nothing. A name
+     * that is both required and suggested is a contradiction in the bundle, which fails to
+     * load; a tool of {@code allowed-tools} that the skill also names is held once, with the
+     * strength the skill gave it.
+     */
+    private static List<Dependency> dependencies(Map<String, Object> fm, String pathForError) {
+        Map<String, Dependency> byName = new LinkedHashMap<>();
+        for (String name : names(fm, REQUIRES)) {
+            byName.putIfAbsent(name, Dependency.required(name));
+        }
+        for (String name : names(fm, SUGGESTS)) {
+            if (byName.containsKey(name)) {
+                throw new SkillLoadException("SKILL.md both requires and suggests '" + name + "' at " + pathForError);
+            }
+            byName.put(name, Dependency.suggested(name));
+        }
+        for (String name : names(fm, ALLOWED_TOOLS)) {
+            byName.putIfAbsent(name, Dependency.suggested(name));
+        }
+        return new ArrayList<>(byName.values());
+    }
+
+    /** A front matter list of names; absent means the skill names none there. */
+    private static List<String> names(Map<String, Object> fm, String field) {
+        Object v = fm.get(field);
         if (v == null) {
             return List.of();
         }
         if (!(v instanceof List<?> list)) {
-            throw new SkillLoadException("Frontmatter field '" + ALLOWED_TOOLS + "' must be a list, got " + v.getClass().getSimpleName());
+            throw new SkillLoadException("Frontmatter field '" + field + "' must be a list, got " + v.getClass().getSimpleName());
         }
         List<String> out = new ArrayList<>(list.size());
         for (Object item : list) {

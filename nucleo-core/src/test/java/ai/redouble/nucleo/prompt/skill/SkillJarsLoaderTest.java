@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.prompt.skill;
 
 import ai.redouble.nucleo.prompt.*;
+import ai.redouble.nucleo.tools.*;
 import ch.qos.logback.classic.*;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.*;
@@ -118,12 +119,16 @@ public class SkillJarsLoaderTest {
     }
 
     @Test
-    void parsesAllowedTools() {
+    void parsesDependenciesWithAllowedToolsAsSuggested() {
         SkillJarsLoader.scan();
         Skill skill = SkillRegistry.lookup("test-skill");
-        assertEquals(2, skill.suggestedTools().size());
-        assertTrue(skill.suggestedTools().contains("get_artifact_field"));
-        assertTrue(skill.suggestedTools().contains("search_supporting_documents"));
+        assertEquals(List.of(
+                        Dependency.required("test_required_tool"),
+                        Dependency.suggested("test_suggested_skill"),
+                        Dependency.suggested("get_artifact_field"),
+                        Dependency.suggested("search_supporting_documents")),
+                skill.dependencies(),
+                "requires, then suggests, then the allowed-tools read as suggested; a name both suggested and allowed is held once");
     }
 
     @Test

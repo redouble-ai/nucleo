@@ -102,7 +102,7 @@ public final class RequestToolsProvider implements ToolProvider {
             for (ToolProvider provider : catalog) {
                 ObjectNode entry = oneOf.addObject();
                 entry.put("const", provider.name());
-                entry.put("description", provider.description());
+                entry.put("description", Capability.descriptionText(provider));
             }
         }
         else {
@@ -121,8 +121,8 @@ public final class RequestToolsProvider implements ToolProvider {
     }
 
     @Override
-    public String description() {
-        return listed ? DESCRIPTION : UNLISTED_DESCRIPTION;
+    public ai.redouble.nucleo.prompt.Prompt description() {
+        return ProviderDescriptions.of(NAME, listed ? DESCRIPTION : UNLISTED_DESCRIPTION);
     }
 
     @Override

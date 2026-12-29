@@ -1096,6 +1096,26 @@ public class CompactionContractTest {
         }
     }
 
+    /** The tools and skills the model can ask for again are released once the history is one summary, after AGGRESSIVE and after MAXIMUM, and at no milder step. */
+    @Test
+    void theCatalogReleaseFollowsAggressiveAndMaximum_andNotACompactionThatEndsBeforeThem() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor mild = new RecordingCompactor(CompactionLevel.LIGHT);
+        ManagedWindow endsAtLight = new ManagedWindow(model, mild);
+        endsAtLight.setCatalogReleaser(conversation -> mild.steps.add("release"));
+        ConversationContext first = conversationPastTheTrigger(endsAtLight);
+        endsAtLight.ensureFits(first, endsAtLight.estimate(first));
+        assertEquals(List.of("LIGHT"), mild.steps, "a compaction that ends at LIGHT releases nothing");
+
+        RecordingCompactor last = new RecordingCompactor(CompactionLevel.MAXIMUM);
+        ManagedWindow reachesMaximum = new ManagedWindow(model, last);
+        reachesMaximum.setCatalogReleaser(conversation -> last.steps.add("release"));
+        ConversationContext second = conversationPastTheTrigger(reachesMaximum);
+        reachesMaximum.ensureFits(second, reachesMaximum.estimate(second));
+        List<String> walked = last.steps.stream().filter(step -> !step.startsWith("oldest")).toList();
+        assertEquals(List.of("LIGHT", "AGGRESSIVE", "release", "MAXIMUM", "release"), walked, "the release follows each step that makes one summary of the history");
+    }
+
     /** The average round is what the conversation gained per call since it began to be measured, and a compaction's removal is no part of it. */
     @Test
     void theAverageRoundIsTheGrowthPerCall_neverLessThanTheFloor_andACompactionIsNotCountedAsGrowth() {

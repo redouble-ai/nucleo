@@ -69,6 +69,46 @@ part stays as it is until the next compaction. What is declared in between goes 
 turn being sent, as before. A compaction that finds none of these in the turns leaves the
 system prompt and the tool definitions byte for byte as they were.
 
+## What a compaction releases
+
+A tool the model activated from its catalog with `request_tools`
+([Tool registry](../../../tools/registry/PACKAGE.md)) is sent with every call from then
+on, and its definition is often several times the size of a tool the thinker starts with.
+Once a compaction has made one summary of the history, at `AGGRESSIVE` or at `MAXIMUM`,
+the thinker releases those tools: each leaves the thinker and the tool definitions of the
+request. A compaction that ends at a milder step releases none.
+
+A tool is released only when the model is sure to get it back. All of these hold at that
+moment, or the tool stays:
+
+- the model activated it from the catalog during this run. A tool the thinker was built
+  with, or that its code added, is never released
+- the thinker's catalog still offers it
+- the admission that `request_tools` runs grants it to this thinker again
+- no message the compaction kept holds a call to it. After `AGGRESSIVE` that is the newest
+  exchange; after `MAXIMUM` no call is left
+
+A skill the model asked for with `request_skill` is released at the same two steps, and
+leaves the conversation: the system prompt and every turn. It is released only when all
+of these hold, or it stays:
+
+- the model asked for it during this run. A skill the thinker starts with, or that the
+  application admitted with `ConversationContext.addSkill`, is never released, and neither
+  is one that a tool or skill the thinker offers requires
+- the thinker's skill catalog still offers it
+- the admission that `request_skill` runs grants it to this thinker again
+
+Nothing in a conversation shows that the model is following a skill, so a skill has no
+counterpart of the kept call: the model that still needs it asks for it again.
+
+The turn sent after the compaction carries one note that names each released tool and
+skill with its description and says that `request_tools` activates a tool again and
+`request_skill` admits a skill again. Getting one back is the same as the first time,
+admission included.
+
+`ContextWindowManager` calls a `CatalogReleaser` for this, which a thinker sets
+(`AbstractThinker` does); a manager without one releases nothing.
+
 ## How much is summarized
 
 The unit of compaction is the exchange: one answer of the model together with the messages
@@ -96,7 +136,8 @@ A compaction first moves what was declared after the first call into the system 
    needs. How many is worked out before any summary is asked for, from the sizes of the
    exchanges, a summary counted as 1,000 tokens. The later exchanges stay as `LIGHT` left
    them, with the model's calls and one summary per result.
-3. `AGGRESSIVE` makes one summary of everything before the newest exchange.
+3. `AGGRESSIVE` makes one summary of everything before the newest exchange, and the tools
+   and skills the model can get again are released (above).
 
 `AGGRESSIVE` is the last step that leaves the model the results it has not read yet. What
 it leaves is accepted as long as it is within one average round of the limit, which is

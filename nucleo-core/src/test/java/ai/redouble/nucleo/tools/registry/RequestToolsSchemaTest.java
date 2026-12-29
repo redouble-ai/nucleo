@@ -63,8 +63,8 @@ public class RequestToolsSchemaTest {
     void theDescriptionSaysAToolAlreadyAmongTheModelsToolsIsCalledWithoutActivatingItAgain() {
         Set<ToolProvider> catalog = Set.of(ClassToolProvider.of(CurrentTimeTool.class));
         String told = "A tool that is already among your tools is active, even when the catalog lists it too: call it directly, without activating it again.";
-        String listed = new RequestToolsProvider(catalog).description();
-        String unlisted = new RequestToolsProvider(catalog, false).description();
+        String listed = new RequestToolsProvider(catalog).description().content().asText();
+        String unlisted = new RequestToolsProvider(catalog, false).description().content().asText();
         assertTrue(listed.endsWith(told), listed);
         assertTrue(unlisted.endsWith(told), unlisted);
         assertTrue(unlisted.contains("find_tools"), "a catalog too long to list still points at find_tools: " + unlisted);

@@ -57,6 +57,18 @@ goes on using them. The description of `request_tools` tells the model so: a too
 among its tools is called directly, without being activated again. A name that is in neither the palette nor the thinker's catalog for the
 turn is answered "Unknown tool".
 
+A tool the model activated does not stay for the whole run. When a compaction makes one
+summary of the conversation's history, the thinker releases the tools that came from the
+catalog on the model's request: they leave the palette, and their definitions are no longer
+sent ([Compaction](../../harness/conversation/compaction/PACKAGE.md)). A tool goes only
+when the catalog still offers it and admission grants it again at that moment, so the model
+gets it back the way it got it the first time, with `request_tools` or with a call by name.
+The turn after the compaction names each released tool with its description.
+`ToolRegistry.admittedFromCatalog` is the record of which tools came that way; a tool the
+thinker declares, or that its code adds, is not among them and is never released. A skill
+the model asked for with `request_skill` is released at the same moment and under the
+same conditions, and `request_skill` brings it back.
+
 A catalog of more than `SommelierSettings.listedTools` tools, 30 as shipped, is not listed.
 The input of `request_tools` then names no tool and takes any name, a name the catalog does
 not hold comes back rejected, and the palette also holds `find_tools`, to which the model

@@ -82,8 +82,8 @@ public final class RequestSkillProvider implements ToolProvider {
     }
 
     @Override
-    public String description() {
-        return DESCRIPTION;
+    public ai.redouble.nucleo.prompt.Prompt description() {
+        return ProviderDescriptions.of(NAME, DESCRIPTION);
     }
 
     @Override

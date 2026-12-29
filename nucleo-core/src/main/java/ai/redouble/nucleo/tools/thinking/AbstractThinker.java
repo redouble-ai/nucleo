@@ -138,6 +138,10 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     private final ToolImpact impactCeiling;
     /** What the model reads, in the tag after a tool's description, about a tool that declared no {@link Impact}. */
     static final String IMPACT_UNSPECIFIED = "impact unspecified";
+    /** What the model reads, in a note with their names and descriptions, about the tools and skills a compaction released. */
+    static final String RELEASED = "The tools and skills listed here were released to make room and are no longer with you. "
+            + "Each is still in its catalog: when you need one again, activate a tool with " + RequestToolsProvider.NAME
+            + " and admit a skill with " + RequestSkillProvider.NAME + ".";
 
     /**
      * Seed registry conveyed before execution (e.g. a fan-out doer seeding a
@@ -201,21 +205,30 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
     /**
      * Subclasses call this once at conversation initialization to install whichever skills
-     * the thinker declared via {@link #declareDefaultSkills()}. Each skill name is looked
-     * up in {@link ai.redouble.nucleo.prompt.skill.SkillRegistry}; unknown names log a warning
-     * and are skipped. Mirrors the toolRegistry seeding done in the constructor.
+     * the thinker declared via {@link #declareDefaultSkills()}, then the skills a capability
+     * it is offered requires. Each declared name is looked up in
+     * {@link ai.redouble.nucleo.prompt.skill.SkillRegistry}; unknown names log a warning
+     * and are skipped, and so is a skill whose required dependency is refused or missing.
+     * Mirrors the toolRegistry seeding done in the constructor.
      */
     protected void admitConfiguredSkills(ConversationContext conversation) {
         List<String> skillNames = declareDefaultSkills();
-        if (skillNames == null || skillNames.isEmpty()) {
-            return;
-        }
-        for (String name : skillNames) {
-            ai.redouble.nucleo.prompt.skill.Skill skill = ai.redouble.nucleo.prompt.skill.SkillRegistry.lookup(name);
-            if (skill == null) {
-                log.warn("Thinker {} declared skill '{}' which is not in SkillRegistry; skipping", getClass().getSimpleName(), name);
-                continue;
+        if (skillNames != null) {
+            for (String name : skillNames) {
+                ai.redouble.nucleo.prompt.skill.Skill skill = ai.redouble.nucleo.prompt.skill.SkillRegistry.lookup(name);
+                if (skill == null) {
+                    log.warn("Thinker {} declared skill '{}' which is not in SkillRegistry; skipping", getClass().getSimpleName(), name);
+                    continue;
+                }
+                String unavailable = unavailableReason(name);
+                if (unavailable != null) {
+                    log.warn("Thinker {} declared skill '{}' which is not available: {}; skipping", getClass().getSimpleName(), name, unavailable);
+                    continue;
+                }
+                conversation.addSkill(skill);
             }
+        }
+        for (ai.redouble.nucleo.prompt.skill.Skill skill : capabilityResolution.requiredSkills()) {
             conversation.addSkill(skill);
         }
     }
@@ -231,6 +244,10 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     private Duration finalRetainDuration;
     /** The last run's conversation as {@link Transcript} text, taken before the conversation was released. */
     private volatile String transcript;
+    /** What the dependencies of this thinker's capabilities came to at the last turn ({@link #resolveDependencies}). */
+    private volatile CapabilityResolution capabilityResolution = CapabilityResolution.NONE;
+    /** Tools of the palette taken out because a required dependency is missing, put back when a turn finds them available. */
+    private final Map<String, ToolProvider> withheldForDependencies = new LinkedHashMap<>();
 
     /**
      * Creates a thinker with standard tool constructor.
@@ -568,6 +585,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         else {
             toolRegistry.unregister(SubThinker.class);
         }
+        resolveDependencies();
 
         // A catalog short enough to list travels as a typed enum inside the input schema of
         // request_tools, which the provider validates natively; it is never injected into
@@ -592,13 +610,68 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
         // The same for skills: request_skill carries the reconciled skill catalog as a typed
         // enum, and leaves the palette when there is nothing to offer.
-        Set<ai.redouble.nucleo.prompt.skill.Skill> skillCatalog = reconcileSkillCatalog(ToolHub.getInstance().resolveCompatibleSkills(this));
+        Set<ai.redouble.nucleo.prompt.skill.Skill> skillCatalog = ToolHub.getInstance().skillCatalogOf(this);
         if (skillCatalog != null && !skillCatalog.isEmpty()) {
             toolRegistry.register(new RequestSkillProvider(skillCatalog));
         }
         else {
             toolRegistry.unregister(RequestSkillProvider.NAME);
         }
+    }
+
+    /**
+     * Resolves the dependencies of everything this thinker is offered this turn
+     * ({@link DependencyResolver}): the tools some capability requires join the palette, and
+     * a tool of the palette whose required dependency is refused or missing is withheld until
+     * a later turn finds it available again, as a tool an MCP server stops and starts
+     * offering does. The suggested tools and skills reach the catalogs through
+     * {@link ToolHub#catalogOf} and {@link ToolHub#skillCatalogOf}, and the required skills
+     * the conversation through {@link #admitConfiguredSkills}.
+     */
+    private void resolveDependencies() {
+        for (ToolProvider provider : withheldForDependencies.values()) {
+            toolRegistry.register(provider);
+        }
+        withheldForDependencies.clear();
+        ToolHub hub = ToolHub.getInstance();
+        List<ai.redouble.nucleo.prompt.skill.Skill> defaultSkills = new ArrayList<>();
+        List<String> skillNames = declareDefaultSkills();
+        if (skillNames != null) {
+            for (String name : skillNames) {
+                ai.redouble.nucleo.prompt.skill.Skill skill = ai.redouble.nucleo.prompt.skill.SkillRegistry.lookup(name);
+                if (skill != null) {
+                    defaultSkills.add(skill);
+                }
+            }
+        }
+        CapabilityResolution resolved = DependencyResolver.resolve(this, hub, toolRegistry.getAllProviders(), hub.baseCatalogOf(this),
+                defaultSkills, reconcileSkillCatalog(hub.resolveCompatibleSkills(this)));
+        for (ToolProvider provider : resolved.requiredTools()) {
+            toolRegistry.register(provider);
+        }
+        for (ToolProvider provider : toolRegistry.getAllProviders()) {
+            if (resolved.unavailableReason(provider.name()) != null) {
+                withheldForDependencies.put(provider.name(), provider);
+                toolRegistry.unregister(provider.name());
+            }
+        }
+        capabilityResolution = resolved;
+    }
+
+    /**
+     * What the dependencies of this thinker's capabilities came to at the last turn: what was
+     * added, and what is not available with the reason its model is told.
+     */
+    CapabilityResolution capabilityResolution() {
+        return capabilityResolution;
+    }
+
+    /**
+     * Why a tool or a skill is not available to this thinker, in the words its model is
+     * told, or null when no dependency withholds it.
+     */
+    public String unavailableReason(String capabilityName) {
+        return capabilityResolution.unavailableReason(capabilityName);
     }
 
     /**
@@ -717,7 +790,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         List<ToolDefinitionBlock> blocks = new ArrayList<>();
         for (ToolProvider provider : toolRegistry.getAllProviders()) {
             String name = provider.name();
-            String desc = provider.description();
+            String desc = Capability.descriptionText(provider);
             ToolWeight tw = provider.weight();
             String typeLabel = tw.type().name().toLowerCase().replace('_', ' ');
             if (tw.type() == ToolType.THINKER) {
@@ -902,6 +975,11 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         // is untouched and the model sees the tool appear when it appeared. Declarations
         // are add-only: a drifted definition of an already-declared name is discarded.
         conversation.addTools(buildToolDefinitionBlocks());
+        // A skill a capability requires is held from the turn its capability is offered,
+        // which a tool reached through a catalog can make later than the first
+        for (ai.redouble.nucleo.prompt.skill.Skill skill : capabilityResolution.requiredSkills()) {
+            conversation.addSkill(skill);
+        }
     }
 
     /**
@@ -1001,18 +1079,6 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     }
 
     /**
-     * Admits a tool the model called by name when the tool is in this thinker's catalog and
-     * not yet in its palette, through the admission a {@code request_tools} goes through,
-     * and reads the call's input as that tool's. A conversation that continues on a new
-     * thinker still shows the model the tools granted earlier, and the model calls them
-     * without asking again.
-     *
-     * <p>A name that is in neither place is left alone and answered "Unknown tool" where the
-     * tool is created.
-     *
-     * @throws GuardrailException when admission refuses the tool, with its reason
-     */
-    /**
      * Whether a call to this name is one this thinker admits from its catalog: the tool is
      * in the catalog of this turn and not in the palette yet.
      */
@@ -1032,8 +1098,26 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         return false;
     }
 
+    /**
+     * Admits a tool the model called by name when the tool is in this thinker's catalog and
+     * not yet in its palette, through the admission a {@code request_tools} goes through,
+     * and reads the call's input as that tool's. A conversation that continues on a new
+     * thinker still shows the model the tools granted earlier, and the model calls them
+     * without asking again.
+     *
+     * <p>A name that is in neither place is left alone and answered "Unknown tool" where the
+     * tool is created, unless a required dependency withholds it: then the answer names the
+     * dependency and why it is missing.
+     *
+     * @throws GuardrailException when admission refuses the tool, or a dependency withholds
+     *     it, with its reason
+     */
     private void admitFromCatalog(ToolCall toolCall) throws LLMReadableCheckedException {
         String name = toolCall.getToolName();
+        String unavailable = unavailableReason(name);
+        if (unavailable != null) {
+            throw new GuardrailException("Tool '" + name + "' is not available: " + unavailable);
+        }
         if (!offersFromCatalog(name)) {
             return;
         }
@@ -1218,12 +1302,65 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         log.info("Starting compaction at iteration {}", iteration);
         context.publishUserNotification(UserNotificationEvent.Severity.INFO, "Context Compaction", "Context approaching limit, starting compaction");
 
+        manager.setCatalogReleaser(this::releaseFromCatalog);
         try {
             return manager.ensureFits(conversation, estimate);
         }
         catch (ContextOverflowException overflow) {
             dumpContextForDiagnosis(conversation, accountingSpec);
             throw overflow;
+        }
+    }
+
+    /**
+     * Gives up the tools and skills the model took from its catalogs, after a compaction
+     * replaced the history with one summary: a tool leaves this thinker's registry and the
+     * conversation, a skill leaves the conversation, so neither is sent any longer. Only
+     * what the model is sure to get back goes ({@link ToolHub#releasableTools},
+     * {@link ToolHub#releasableSkills}), and no tool that a message the compaction kept
+     * holds a call to. The turn about to be sent gains a note, {@link #RELEASED}, that
+     * names each released tool and skill with its description, so the model knows what
+     * {@code request_tools} and {@code request_skill} bring back whether its catalog is
+     * listed or not. What this thinker was built with, or that its code added, stays.
+     *
+     * @param conversation the conversation as the compaction left it
+     */
+    void releaseFromCatalog(ConversationContext conversation) {
+        Set<String> called = conversation.toolsCalled();
+        List<String> tools = new ArrayList<>();
+        List<String> skills = new ArrayList<>();
+        com.fasterxml.jackson.databind.node.ObjectNode details = NucleoJsonSerializer.createObjectNode();
+        com.fasterxml.jackson.databind.node.ArrayNode toolsNamed = details.putArray("tools");
+        com.fasterxml.jackson.databind.node.ArrayNode skillsNamed = details.putArray("skills");
+        for (ToolProvider provider : ToolHub.getInstance().releasableTools(this, toolRegistry)) {
+            if (called.contains(provider.name())) {
+                log.info("Tool {} stays: a message the compaction kept holds a call to it", provider.name());
+                continue;
+            }
+            toolRegistry.unregister(provider.name());
+            tools.add(provider.name());
+            named(toolsNamed, provider);
+        }
+        for (ai.redouble.nucleo.prompt.skill.Skill skill : ToolHub.getInstance().releasableSkills(this, conversation)) {
+            skills.add(skill.name());
+            named(skillsNamed, skill);
+        }
+        if (tools.isEmpty() && skills.isEmpty()) {
+            return;
+        }
+        conversation.releaseTools(tools);
+        conversation.releaseSkills(skills);
+        conversation.addInfo(RELEASED, details.toString(), null, UserNotificationEvent.Severity.INFO);
+        log.info("Released what the model can take again: tools {}, skills {}", tools, skills);
+    }
+
+    /** Adds a capability to a note's list, by its name and, when it has one, its description: a skill may be written without. */
+    private static void named(com.fasterxml.jackson.databind.node.ArrayNode list, Capability capability) {
+        com.fasterxml.jackson.databind.node.ObjectNode entry = list.addObject();
+        entry.put("name", capability.name());
+        ai.redouble.nucleo.prompt.Prompt description = capability.description();
+        if (description != null && description.content() != null) {
+            entry.put("description", description.content().asText());
         }
     }
 

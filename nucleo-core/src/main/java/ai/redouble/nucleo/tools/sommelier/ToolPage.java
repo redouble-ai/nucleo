@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.tools.sommelier;
 
 import ai.redouble.nucleo.harness.schema.*;
+import ai.redouble.nucleo.tools.*;
 import ai.redouble.nucleo.tools.registry.*;
 import com.fasterxml.jackson.databind.*;
 
@@ -31,7 +32,7 @@ public final class ToolPage {
     }
 
     public static String of(ToolProvider provider) throws IOException {
-        return render(provider.name(), provider.description(), provider.schemaJson(), provider.outputSchemaJson());
+        return render(provider.name(), Capability.descriptionText(provider), provider.schemaJson(), provider.outputSchemaJson());
     }
 
     /**

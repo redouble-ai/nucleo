@@ -7,9 +7,11 @@
 package ai.redouble.nucleo.mcp;
 
 import ai.redouble.nucleo.*;
+import ai.redouble.nucleo.guardrails.*;
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.schema.*;
+import ai.redouble.nucleo.prompt.*;
 import ai.redouble.nucleo.tools.*;
 import ai.redouble.nucleo.tools.registry.*;
 import com.fasterxml.jackson.databind.*;
@@ -38,8 +40,15 @@ public final class MCPToolProvider implements ToolProvider {
     private final MCPToolDescriptor descriptor;
     private final String namespacedName;
     private final String schemaJson;
-    private final String description;
+    private final Prompt description;
 
+    /**
+     * Wraps one tool a server listed. The server's description is someone else's text, so
+     * it becomes a {@link Prompt} the deployment's prompt guardrails read.
+     *
+     * @throws IllegalArgumentException when the server listed the tool with no description,
+     *     or a prompt guardrail refused it: the connector leaves such a tool out
+     */
     public MCPToolProvider(MCPHandle handle, MCPEndpoint endpoint, MCPToolDescriptor descriptor) {
         this.handle = handle;
         this.endpoint = endpoint;
@@ -47,7 +56,16 @@ public final class MCPToolProvider implements ToolProvider {
         this.namespacedName = handle.namespacedToolName(descriptor.getName());
         JsonNode normalized = MCPSchemaNormalizer.normalize(descriptor.getInputSchema());
         this.schemaJson = NucleoJsonSerializer.write(normalized);
-        this.description = truncate(descriptor.getDescription(), Settings.get(McpSettings.class).descMaxChars);
+        String text = truncate(descriptor.getDescription(), Settings.get(McpSettings.class).descMaxChars);
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("the server lists it with no description");
+        }
+        try {
+            this.description = Prompts.declared("mcp:" + namespacedName + ":description", text);
+        }
+        catch (GuardrailException e) {
+            throw new IllegalArgumentException("a prompt guardrail refused its description: " + e.getMessage(), e);
+        }
     }
 
     private static String truncate(String s, int max) {
@@ -66,7 +84,7 @@ public final class MCPToolProvider implements ToolProvider {
     }
 
     @Override
-    public String description() {
+    public Prompt description() {
         return description;
     }
 

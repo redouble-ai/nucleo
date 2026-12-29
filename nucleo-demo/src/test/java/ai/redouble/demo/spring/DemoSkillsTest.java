@@ -50,7 +50,8 @@ class DemoSkillsTest {
                 .andExpect(jsonPath("$[*].name", hasItems("concise-answers", "show-your-work")))
                 .andExpect(jsonPath("$[?(@.name=='concise-answers')].bundleId", contains("ai.redouble.demo.concise-answers")))
                 .andExpect(jsonPath("$[?(@.name=='concise-answers' || @.name=='show-your-work')].origin", contains("skillsjars", "skillsjars")))
-                .andExpect(jsonPath("$[?(@.name=='show-your-work')].suggestedTools[*]", hasItems("get_current_time", "calculate_dates")))
+                .andExpect(jsonPath("$[?(@.name=='show-your-work')].dependencies[*].name", hasItems("get_current_time", "calculate_dates")))
+                .andExpect(jsonPath("$[?(@.name=='show-your-work')].dependencies[*].strength", everyItem(is("SUGGESTED"))))
                 .andExpect(jsonPath("$[*].name", hasItems("delegation", "capability-tree")))
                 .andExpect(jsonPath("$[?(@.name=='delegation')].bundleId", contains("ai.redouble.skills.delegation")))
                 .andExpect(jsonPath("$[*].description", everyItem(not(emptyString()))));

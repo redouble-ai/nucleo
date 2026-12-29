@@ -42,7 +42,7 @@ Read the claim's diagnosis codes first...
 `name` defaults to the directory name; `description` is required and tells the model when
 the skill applies, so it is worth writing the way a tool's description is. Every other file
 in the skill's directory becomes a named resource of the skill. The full frontmatter
-(license, author, suggested tools, a trigger keyword) is in
+(license, author, dependencies, a trigger keyword) is in
 [Inside skills](PROMPT_SKILL_INTERNALS.md).
 
 Because a skill ships in a jar, it arrives with the release, reviewed like any code in that
@@ -72,6 +72,23 @@ request is judged as the thinker that started it and then as the sub-agent. The 
 every skill passes the same guardrails as any prompt: wire
 `Prompts.addBaselineGuardrail` and every produced prompt is checked, skill bodies and
 descriptions included. Nothing is attached by default.
+
+A skill can depend on tools and on other skills, by the rules a tool's dependencies follow
+([A tool that needs another tool or a skill](../../tools/PACKAGE.md#a-tool-that-needs-another-tool-or-a-skill)).
+Its front matter names them: `requires` for what it cannot work without, `suggests` for
+what it works better with. The tools of `allowed-tools` are read as suggested, and grant
+nothing.
+
+```
+---
+name: claim-review
+description: Reviews a claim against its policy
+requires:
+  - get_claim
+suggests:
+  - policy-lookup
+---
+```
 
 ## How it works inside
 

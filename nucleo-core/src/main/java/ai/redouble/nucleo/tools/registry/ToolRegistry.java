@@ -8,6 +8,7 @@ package ai.redouble.nucleo.tools.registry;
 
 import ai.redouble.nucleo.harness.*;
 import ai.redouble.nucleo.harness.errors.*;
+import ai.redouble.nucleo.prompt.skill.*;
 import ai.redouble.nucleo.tools.*;
 import ai.redouble.nucleo.tools.thinking.*;
 import org.slf4j.*;
@@ -38,6 +39,7 @@ public class ToolRegistry {
     private static final Logger log = LoggerFactory.getLogger(ToolRegistry.class);
 
     private final ConcurrentHashMap<String, ToolProvider> providersByName = new ConcurrentHashMap<>();
+    private final Set<String> admittedFromCatalog = ConcurrentHashMap.newKeySet();
 
     /**
      * Returns the names of every registered tool.
@@ -61,10 +63,14 @@ public class ToolRegistry {
 
     /**
      * Registers a provider under {@link ToolProvider#name()}. Upserts when an existing
-     * entry has the same provider type and name; throws on conflict.
+     * entry has the same provider type and name; throws on conflict, and when a skill holds
+     * the name, since tools and skills share one name space.
      */
     public void register(ToolProvider provider) {
         String name = provider.name();
+        if (SkillRegistry.contains(name)) {
+            throw new IllegalStateException("Tool name '" + name + "' is already a skill's name, and tools and skills share one name space");
+        }
         providersByName.compute(name, (key, existing) -> {
             if (existing == null) {
                 return provider;
@@ -99,9 +105,26 @@ public class ToolRegistry {
     }
 
     /**
+     * Registers a provider that was admitted from the thinker's catalog on the model's
+     * request, and records that it came from there. Such a tool can be asked for again, so
+     * it is what a compaction may release ({@link #admittedFromCatalog}); a tool registered
+     * any other way is the thinker's own and stays.
+     */
+    public void registerAdmitted(ToolProvider provider) {
+        register(provider);
+        admittedFromCatalog.add(provider.name());
+    }
+
+    /** The names of the registered tools that were admitted from the catalog on the model's request. */
+    public Set<String> admittedFromCatalog() {
+        return Collections.unmodifiableSet(admittedFromCatalog);
+    }
+
+    /**
      * Unregisters by name. No-op if the name is not registered.
      */
     public void unregister(String toolName) {
+        admittedFromCatalog.remove(toolName);
         ToolProvider removed = providersByName.remove(toolName);
         if (removed != null) {
             log.info("Unregistered tool: {}", toolName);

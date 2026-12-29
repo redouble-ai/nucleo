@@ -67,8 +67,9 @@ public class McpToolCatalogTest {
             }
 
             @Override
-            public String description() {
-                return "no schema";
+            public ai.redouble.nucleo.prompt.Prompt description() {
+                return new ai.redouble.nucleo.prompt.TextPrompt("mcp_schemaless:description",
+                        com.fasterxml.jackson.databind.node.TextNode.valueOf("no schema"));
             }
 
             @Override

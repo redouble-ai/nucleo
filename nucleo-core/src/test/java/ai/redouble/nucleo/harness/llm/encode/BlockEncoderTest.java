@@ -96,7 +96,7 @@ class BlockEncoderTest {
             @Override public Prompt description() { return null; }
             @Override public Prompt body() { return null; }
             @Override public Map<String, Prompt> resources() { return null; }
-            @Override public List<String> suggestedTools() { return null; }
+            @Override public List<ai.redouble.nucleo.tools.Dependency> dependencies() { return null; }
             @Override public SkillMetadata metadata() { return null; }
         };
         assertEquals(Skill.renderBody(skill), encode(new SkillBlockEncoder<>(), w, new SkillBlock(skill)));

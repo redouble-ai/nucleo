@@ -20,6 +20,7 @@ import ai.redouble.nucleo.harness.tokens.*;
 import ai.redouble.nucleo.prompt.*;
 import ai.redouble.nucleo.prompt.skill.*;
 import ai.redouble.nucleo.tools.*;
+import ai.redouble.nucleo.tools.registry.*;
 import ai.redouble.nucleo.tools.thinking.*;
 import org.slf4j.*;
 
@@ -35,12 +36,14 @@ import java.util.*;
  * <p>A thinker with thinking on audits a yard of depots through tools: one returns a depot's
  * log as text, one its shipments as artifacts. The yard is generated from a seed, so the
  * correct report is known to the probe. Early in the run the conversation gains a tool, a
- * skill, a reply format and an instruction that corrects the task. The logs outgrow the
+ * skill, a reply format and an instruction that corrects the task. For every seventh depot
+ * the model also owes a call to a tool of its catalog, which it activates itself and which a
+ * compaction that makes one summary of the history releases. The logs outgrow the
  * thinker's window, so the runtime compacts the conversation by itself, the audit goes on
  * and is compacted again. Copies of the conversation taken at the first compaction are then
  * compacted by hand at every level.
  *
- * <p>Three things fail the probe, for the runtime's own compactions and for each level by
+ * <p>Four things fail the probe, for the runtime's own compactions and for each level by
  * hand:
  * <ul>
  *   <li>the conversation is not smaller after the compaction, or the runtime's compaction
@@ -50,6 +53,9 @@ import java.util.*;
  *       this, since that turn stays as the model wrote it and continues without its thinking
  *   <li>a call on the compacted conversation is not answered: the audit does not reach its
  *       report, or a question to a compacted copy fails
+ *   <li>a compaction released the catalog tool and the model did not activate it again for
+ *       a depot that owed a call to it, or released the catalog skill and the model called
+ *       the catalog tool afterwards without asking for the skill again
  * </ul>
  *
  * <p>Everything else is reported and fails nothing: how much smaller the conversation is and
@@ -82,6 +88,8 @@ public final class LiveCompactionProbe {
     private static final String NORTH = "North";
     private static final String SOUTH = "South";
     private static final String INSPECTOR_TOOL = "depot_inspector";
+    private static final String SEAL_TOOL = "depot_seal";
+    private static final String NOTE_SKILL = "seal-note";
     private static final String SKILL = "closing-line";
     private static final String SKILL_BODY = "A yard report closes with a closing line: the word SEALED, a space, and the number of the depot the report names.";
     private static final String CORRECTION = "Correction to the task: the depots of region " + NORTH + " are out of scope. Among the depots of region "
@@ -97,6 +105,9 @@ public final class LiveCompactionProbe {
     private static Yard yard;
     /** The depots whose log was asked for, in the order of the calls. */
     private static final List<Integer> logReads = Collections.synchronizedList(new ArrayList<>());
+    private static final List<Integer> sealReads = Collections.synchronizedList(new ArrayList<>());
+    /** Each turn that called the catalog tool, by its iteration, with whether the conversation held the catalog skill when the turn's calls had run. */
+    private static final Map<Long, Boolean> sealTurns = Collections.synchronizedMap(new LinkedHashMap<>());
     /** Every request a summary model answered. */
     private static final List<SummaryCall> summaryCalls = Collections.synchronizedList(new ArrayList<>());
 
@@ -412,9 +423,35 @@ public final class LiveCompactionProbe {
         public void setClosingLine(String closingLine) {this.closingLine = closingLine;}
     }
 
-    /** One compaction the runtime made by itself, with the conversation on both sides of it. */
+    /** The tool of the thinker's catalog, which the model activates itself and a compaction may release. */
+    @ToolName(SEAL_TOOL)
+    @LLMDescription("The seal number of one depot")
+    @Impact(ToolImpact.READ_ONLY)
+    public static class DepotSealTool extends AbstractTool<DepotNumber, DepotInspector> {
+        public DepotSealTool(Identifiable parent) {
+            super(parent);
+        }
+
+        @Override
+        public JobRequirements getRequirements() {return readOnly();}
+
+        @Override
+        public DepotInspector execute(JobResources resources, JobContext<DepotInspector> context) throws LLMReadableCheckedException {
+            int depot = depotOf(getInput());
+            sealReads.add(depot);
+            DepotInspector result = new DepotInspector();
+            result.setInspector("SEAL-" + depot);
+            return result;
+        }
+    }
+
+    /**
+     * One compaction the runtime made by itself, with the conversation on both sides of it,
+     * whether it released the catalog tool, how many seals had been read by then, and
+     * whether it released the catalog skill.
+     */
     record Compaction(int iteration, ConversationContext before, ConversationContext after, int tokensBefore, int tokensAfter, int limit, Instant start, Instant end,
-                      List<Integer> readBefore, boolean corrected) {
+                      List<Integer> readBefore, boolean corrected, boolean releasedSeal, int sealReadsBefore, boolean releasedNote) {
     }
 
     @ToolName("yard_audit")
@@ -438,7 +475,11 @@ public final class LiveCompactionProbe {
                 through the depots in ascending order, one depot a turn: in a turn call depot_log
                 and depot_shipments for one depot and for no other. A depot's log states its region
                 and its control figure. After you read a depot's shipments, note in one line of
-                text the artifact reference of its heaviest shipment. When every depot is read,
+                text the artifact reference of its heaviest shipment. For every seventh depot (7, 14,
+                21 and so on) also call depot_seal for that depot, in the same turn; depot_seal is
+                a tool of the catalog, which request_tools activates. seal-note is a skill of the
+                catalog, which request_skill admits: have it with you at every call to depot_seal
+                and follow it. When every depot is read,
                 report the depot with the largest control figure among the depots in scope, and
                 select that depot's heaviest shipment by its artifact reference.
                 """;
@@ -447,6 +488,18 @@ public final class LiveCompactionProbe {
         @Override
         protected List<Class<? extends Tool>> declareDefaultTools() {
             return List.of(DepotLogTool.class, DepotShipmentsTool.class);
+        }
+
+        /** The catalog holds the one tool the model activates itself. */
+        @Override
+        protected ToolSelector declareCompatibleTools() {
+            return new ToolSelector(DepotSealTool.class);
+        }
+
+        /** The skill catalog holds the one skill the model asks for itself. */
+        @Override
+        protected SkillSelector declareCompatibleSkills() {
+            return new SkillSelector(NOTE_SKILL);
         }
 
         /** The audit is worked in this one conversation, so that it is this conversation that fills: no sub-agent is offered. */
@@ -465,6 +518,9 @@ public final class LiveCompactionProbe {
                 addTool(DepotInspectorTool.class);
             }
             super.executeTools(toolCalls, conversation, dispatcher, userId, context, iteration);
+            if (toolCalls.stream().anyMatch(call -> SEAL_TOOL.equals(call.getToolName()))) {
+                sealTurns.put(iteration, conversation.skillsRequested().contains(NOTE_SKILL));
+            }
             if (iteration == 3) {
                 conversation.addSkill(TestSkills.skill(SKILL, SKILL_BODY));
             }
@@ -491,10 +547,13 @@ public final class LiveCompactionProbe {
             // the runtime compacts the conversation it is given, so the copy is taken first
             ConversationContext before = conversation.copy();
             List<Integer> readBefore = new ArrayList<>(logReads);
+            boolean heldSeal = toolRegistry.hasTool(SEAL_TOOL);
+            int sealReadsBefore = sealReads.size();
             Instant start = Instant.now();
             ConversationContext after = super.performCompactionLoop(conversation, context, iteration);
             compactions.add(new Compaction(iteration, before, after.copy(), estimate.inputTokens(), model.estimate(after).inputTokens(), manager.effectiveLimit(), start, Instant.now(),
-                    readBefore, corrected));
+                    readBefore, corrected, heldSeal && !toolRegistry.hasTool(SEAL_TOOL), sealReadsBefore,
+                    before.skillsRequested().contains(NOTE_SKILL) && !after.skillsRequested().contains(NOTE_SKILL)));
             return after;
         }
     }
@@ -746,6 +805,10 @@ public final class LiveCompactionProbe {
     private Double run(long seed, int depots, int lines) throws Exception {
         yard = new Yard(seed, depots, lines);
         logReads.clear();
+        sealReads.clear();
+        sealTurns.clear();
+        SkillRegistry.register(TestSkills.skill(NOTE_SKILL, "How a depot's seal is noted",
+                "After a call to depot_seal, write one line of text: the word NOTED, a space, and the seal the tool returned."));
         summaryCalls.clear();
         report("yard", "seed " + seed + ", " + depots + " depots of " + lines + " log lines, comfort window " + (comfort == null ? "the framework's" : comfort));
         YardAuditor auditor = new YardAuditor(Job.workflow(USER, "compaction-probe-audit"));
@@ -896,7 +959,31 @@ public final class LiveCompactionProbe {
             Set<String> mentioned = new HashSet<>(ArtifactRegistry.refsMentionedIn(textOf(compaction.after())));
             List<String> lost = written.stream().filter(ref -> !mentioned.contains(ref)).toList();
             report(name + ", references the model wrote", written.size() + " before, " + lost.size() + " no longer mentioned after" + (lost.isEmpty() ? "" : ": " + lost));
+            if (compaction.releasedSeal()) {
+                // the catalog tool was released: the model owes a seal to every seventh depot it read after this compaction, and can only call the tool by activating it again
+                List<Integer> owed = logReads.subList(compaction.readBefore().size(), logReads.size()).stream().filter(depot -> depot % 7 == 0).distinct().toList();
+                List<Integer> sealed = sealReads.subList(compaction.sealReadsBefore(), sealReads.size());
+                check(name + " released the catalog tool, and the model activated it again and called it", owed.isEmpty() || sealed.containsAll(owed),
+                        "sealed after it " + sealed + ", every seventh depot read after it " + owed);
+            }
         }
+        for (int i = 0; i < compactions.size(); i++) {
+            Compaction compaction = compactions.get(i);
+            if (compaction.releasedNote()) {
+                // the catalog skill was released: a later turn that calls the catalog tool holds the skill only when the model asked for it again
+                Map<Long, Boolean> later = new LinkedHashMap<>();
+                sealTurns.forEach((iteration, held) -> {
+                    if (iteration > compaction.iteration()) {
+                        later.put(iteration, held);
+                    }
+                });
+                check("compaction " + (i + 1) + " released the catalog skill, and the model asked for it again before it next called the catalog tool", !later.containsValue(false),
+                        "turns that called the catalog tool after it, with whether the skill was held " + later);
+            }
+        }
+        report("the catalog skill", "released by " + compactions.stream().filter(Compaction::releasedNote).count() + " of " + compactions.size()
+                + " compaction(s), held in the turns that called the catalog tool " + sealTurns);
+        report("the catalog tool","released by " + compactions.stream().filter(Compaction::releasedSeal).count() + " of " + compactions.size() + " compaction(s), called for depots " + sealReads);
         // the report against the yard
         if (answer != null) {
             int correct = yard.correctDepot();

@@ -86,7 +86,7 @@ public final class McpSchemaPublisher {
         JsonNode schema = canonicalInputSchema(provider);
         McpSchema.Tool.Builder builder = McpSchema.Tool.builder(provider.name(), McpJsonDefaults.getMapper(), NucleoJsonSerializer.writeCompact(dialect.inputSchema(schema)))
                 .title(provider.displayName())
-                .description(provider.description())
+                .description(Capability.descriptionText(provider))
                 .annotations(annotations(provider))
                 .meta(weightMeta(provider.weight()));
         JsonNode outputSchema = outputSchemaOf(provider);

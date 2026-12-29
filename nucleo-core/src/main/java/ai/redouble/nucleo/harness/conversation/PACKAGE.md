@@ -161,6 +161,13 @@ where a first call writes them, and stays there
 ([Compaction](compaction/PACKAGE.md)). What is declared after a compaction is written into
 the turn being sent again.
 
+A declared tool stays declared: `addTool` with a name the conversation holds changes
+nothing. The one way a tool leaves is `releaseTools`, which a compaction that made one
+summary of the history calls for the tools the model can activate again. The same
+compaction calls `releaseSkills` for the skills the model asked for
+(`addRequestedSkill`, recorded in `skillsRequested`) and can ask for again; a skill
+admitted with `addSkill` stays.
+
 The shape of the answer you declared ([Answers as Java objects](../schema/PACKAGE.md)) is
 appended to the outgoing message. Two fields of it are left out when they would make the
 model do needless work: the field for tool calls, when the provider has native tool calls,

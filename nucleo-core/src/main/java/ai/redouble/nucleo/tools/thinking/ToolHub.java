@@ -115,34 +115,41 @@ public class ToolHub {
      * Check whether a tool name resolves to a known provider anywhere ToolHub has seen
      * one: system-wide tools, cached package scans, or per-thinker compatibility sets.
      *
-     * <p>Used by {@code SchemaConformanceGuardrail} to warn about Skills that suggest
-     * tools unknown to the running process.
+     * <p>Used by {@code SchemaConformanceGuardrail} to warn about Skills that depend on
+     * tools unknown to the running process, and by {@code SkillRegistry} to keep a skill
+     * off a tool's name.
      */
     public boolean isKnownTool(String toolName) {
-        if (toolName == null || toolName.isEmpty()) {
-            return false;
-        }
+        return toolName != null && !toolName.isEmpty() && findKnownTool(toolName) != null;
+    }
+
+    /**
+     * The provider of a tool name anywhere ToolHub has seen one: system-wide tools, cached
+     * package scans, or per-thinker compatibility sets. This is how a dependency on a tool
+     * that the depending thinker does not declare resolves. Null when none is known.
+     */
+    public ToolProvider findKnownTool(String toolName) {
         for (Class<? extends Tool> cls : systemWideTools) {
             ToolName ann = cls.getAnnotation(ToolName.class);
             if (ann != null && toolName.equals(ann.value())) {
-                return true;
+                return ClassToolProvider.of(cls);
             }
         }
         for (List<ToolProvider> providers : packageCache.values()) {
             for (ToolProvider provider : providers) {
                 if (toolName.equals(provider.name())) {
-                    return true;
+                    return provider;
                 }
             }
         }
         for (Set<ToolProvider> providers : thinkerToolCache.values()) {
             for (ToolProvider provider : providers) {
                 if (toolName.equals(provider.name())) {
-                    return true;
+                    return provider;
                 }
             }
         }
-        return false;
+        return null;
     }
 
     // --- Package scanning ---
@@ -319,7 +326,6 @@ public class ToolHub {
             List<String> toolNames,
             ToolRegistry targetRegistry) throws LLMReadableCheckedException {
         Set<ToolProvider> compatible = catalogOf(thinker);
-
         Map<String, ToolProvider> nameToProvider = new HashMap<>();
         for (ToolProvider provider : compatible) {
             nameToProvider.put(provider.name(), provider);
@@ -339,15 +345,14 @@ public class ToolHub {
                         toolName, "Tool not found in compatible tools catalog"));
                 continue;
             }
-
-            // A thinker that works for another is judged as that thinker first, and as
-            // itself only when that passed: it adds what both would be granted
-            String rejectionReason = toolRefusalAsCaller(thinker, provider);
-            if (rejectionReason == null) {
-                rejectionReason = toolRefusalFor(thinker, provider);
+            String unavailable = ((AbstractThinker<?, ?>) thinker).unavailableReason(toolName);
+            if (unavailable != null) {
+                rejected.add(new RequestToolsResult.RejectedTool(toolName, "Tool is not available: " + unavailable));
+                continue;
             }
+            String rejectionReason = refusalOf(thinker, provider);
             if (rejectionReason == null) {
-                targetRegistry.register(provider);
+                targetRegistry.registerAdmitted(provider);
                 admitted.add(toolName);
                 log.info("ToolHub: admitted tool {} for {}", toolName, thinker.getClass().getSimpleName());
             }
@@ -362,7 +367,105 @@ public class ToolHub {
     }
 
     /**
-     * Why this thinker is refused this tool, or null when it is granted: the rules
+     * The tools of a thinker's registry that it can give up and be sure to get back: each
+     * was admitted from the catalog on the model's request
+     * ({@link ToolRegistry#admittedFromCatalog}), the thinker's catalog still offers it, and
+     * the admission that {@link #requestTools} runs grants it at this moment. A tool that
+     * fails any of the three is left out, so what is returned can be unregistered and asked
+     * for again with {@code request_tools}. Registers and unregisters nothing.
+     *
+     * @param thinker  the thinker that holds the tools
+     * @param registry the thinker's tool registry
+     * @return the releasable tools, in no particular order; empty when there is none
+     */
+    public List<ToolProvider> releasableTools(Thinker<?, ?> thinker, ToolRegistry registry) {
+        List<ToolProvider> releasable = new ArrayList<>();
+        Set<String> admitted = registry.admittedFromCatalog();
+        if (admitted.isEmpty()) {
+            return releasable;
+        }
+        for (ToolProvider provider : catalogOf(thinker)) {
+            if (!admitted.contains(provider.name())) {
+                continue;
+            }
+            String refusal = refusalOf(thinker, provider);
+            if (refusal == null) {
+                releasable.add(provider);
+            }
+            else {
+                log.info("ToolHub: tool {} stays with {}, it would not be granted again: {}", provider.name(), thinker.getClass().getSimpleName(), refusal);
+            }
+        }
+        return releasable;
+    }
+
+    /**
+     * The skills of a conversation that its thinker can give up and be sure to get back,
+     * the counterpart of {@link #releasableTools}: each was admitted on the model's request
+     * ({@link ConversationContext#skillsRequested}), the thinker's skill catalog still offers
+     * it, nothing withholds it, and the admission that {@link #requestSkills} runs grants it
+     * at this moment. A skill that a capability the thinker offers requires is left out, as
+     * is one that fails any of the others. Attaches and removes nothing.
+     *
+     * @param thinker      the thinker the conversation belongs to
+     * @param conversation the conversation that holds the skills
+     * @return the releasable skills; empty when there is none
+     */
+    public List<Skill> releasableSkills(Thinker<?, ?> thinker, ConversationContext conversation) {
+        List<Skill> releasable = new ArrayList<>();
+        Set<String> requested = conversation.skillsRequested();
+        Set<Skill> catalog = skillCatalogOf(thinker);
+        if (requested.isEmpty() || catalog == null) {
+            return releasable;
+        }
+        AbstractThinker<?, ?> owner = (AbstractThinker<?, ?>) thinker;
+        Set<String> required = new HashSet<>();
+        for (Skill skill : owner.capabilityResolution().requiredSkills()) {
+            required.add(skill.name());
+        }
+        for (Skill skill : catalog) {
+            if (!requested.contains(skill.name()) || required.contains(skill.name())) {
+                continue;
+            }
+            String refusal = owner.unavailableReason(skill.name());
+            if (refusal == null) {
+                refusal = refusalOf(thinker, skill);
+            }
+            if (refusal == null) {
+                releasable.add(skill);
+            }
+            else {
+                log.info("ToolHub: skill {} stays with {}, it would not be granted again: {}", skill.name(), thinker.getClass().getSimpleName(), refusal);
+            }
+        }
+        return releasable;
+    }
+
+    /**
+     * Why this thinker is refused this tool, or null when it is granted, as
+     * {@link #requestTools} judges it: a thinker that works for another is judged as that
+     * thinker first, and as itself only when that passed, so it adds what both would be
+     * granted. A tool reached as a dependency is judged the same way. Registers nothing.
+     */
+    String refusalOf(Thinker<?, ?> thinker, ToolProvider provider) {
+        String refusal = toolRefusalAsCaller(thinker, provider);
+        if (refusal == null) {
+            refusal = toolRefusalFor(thinker, provider);
+        }
+        return refusal;
+    }
+
+    /** Why this thinker is refused this skill, or null when it is granted; the counterpart of {@link #refusalOf(Thinker, ToolProvider)}. */
+    String refusalOf(Thinker<?, ?> thinker, Skill skill) {
+        String refusal = skillRefusalAsCaller(thinker, skill);
+        if (refusal == null) {
+            refusal = skillRefusalFor(thinker, skill);
+        }
+        return refusal;
+    }
+
+    /**
+     * Why this thinker is refused this tool by its own rules, or null when it is granted: the rules
      * registered here that apply to the thinker, then the admission guardrails the tool
      * declares. Registers nothing. The same guardrails are enforced again at dispatch for
      * the tool's own declarations, which is the guarantee; the rules registered here run
@@ -515,8 +618,7 @@ public class ToolHub {
             Thinker<?, ?> thinker,
             List<String> skillNames,
             ConversationContext conversation) throws LLMReadableCheckedException {
-        Set<Skill> compatible = ((AbstractThinker<?, ?>) thinker)
-                .reconcileSkillCatalog(resolveCompatibleSkills(thinker));
+        Set<Skill> compatible = skillCatalogOf(thinker);
         Map<String, Skill> nameToSkill = new HashMap<>();
         for (Skill skill : compatible) {
             nameToSkill.put(skill.name(), skill);
@@ -537,12 +639,14 @@ public class ToolHub {
                 rejected.add(new RequestSkillResult.RejectedSkill(skillName, "Skill not found in compatible skills catalog"));
                 continue;
             }
-            String rejectionReason = skillRefusalAsCaller(thinker, skill);
-            if (rejectionReason == null) {
-                rejectionReason = skillRefusalFor(thinker, skill);
+            String unavailable = ((AbstractThinker<?, ?>) thinker).unavailableReason(skillName);
+            if (unavailable != null) {
+                rejected.add(new RequestSkillResult.RejectedSkill(skillName, "Skill is not available: " + unavailable));
+                continue;
             }
+            String rejectionReason = refusalOf(thinker, skill);
             if (rejectionReason == null) {
-                conversation.addSkill(skill);
+                conversation.addRequestedSkill(skill);
                 loaded.add(skillName);
                 admitted.add(skillName);
                 log.debug("ToolHub: admitted skill {} for {}", skillName, thinker.getClass().getSimpleName());
@@ -618,13 +722,44 @@ public class ToolHub {
 
     /**
      * The tools on offer to a thinker this turn: its compatible set after its own
-     * {@link AbstractThinker#reconcileCatalog} hook. The one catalog {@code request_tools}
-     * admits from, {@code find_tools} looks in, and a call by name is admitted from. For a
-     * thinker bound to a ceiling it holds only the tools declared at or below it, so a
-     * read-only thinker is neither shown nor granted a tool that changes something, and a
-     * thinker bound to reversible tools none whose change cannot be undone.
+     * {@link AbstractThinker#reconcileCatalog} hook, with the tools its capabilities suggest
+     * added. The one catalog {@code request_tools} admits from, {@code find_tools} looks in,
+     * and a call by name is admitted from. For a thinker bound to a ceiling it holds only the
+     * tools declared at or below it, so a read-only thinker is neither shown nor granted a
+     * tool that changes something, and a thinker bound to reversible tools none whose change
+     * cannot be undone. A tool whose required dependency is missing stays listed, so the
+     * model that asks for it is told why it cannot have it.
      */
     public Set<ToolProvider> catalogOf(Thinker<?, ?> thinker) {
+        Set<ToolProvider> catalog = baseCatalogOf(thinker);
+        Set<ToolProvider> suggested = ((AbstractThinker<?, ?>) thinker).capabilityResolution().suggestedTools();
+        if (suggested.isEmpty()) {
+            return catalog;
+        }
+        Set<ToolProvider> widened = catalog == null ? new LinkedHashSet<>() : new LinkedHashSet<>(catalog);
+        widened.addAll(suggested);
+        return widened;
+    }
+
+    /**
+     * The skills a thinker's model may pull in this turn: its compatible set after its own
+     * {@link AbstractThinker#reconcileSkillCatalog} hook, with the skills its capabilities
+     * suggest added.
+     */
+    public Set<Skill> skillCatalogOf(Thinker<?, ?> thinker) {
+        AbstractThinker<?, ?> owner = (AbstractThinker<?, ?>) thinker;
+        Set<Skill> catalog = owner.reconcileSkillCatalog(resolveCompatibleSkills(thinker));
+        Set<Skill> suggested = owner.capabilityResolution().suggestedSkills();
+        if (suggested.isEmpty()) {
+            return catalog;
+        }
+        Set<Skill> widened = catalog == null ? new LinkedHashSet<>() : new LinkedHashSet<>(catalog);
+        widened.addAll(suggested);
+        return widened;
+    }
+
+    /** The catalog of {@link #catalogOf} before the tools a capability suggests are added. */
+    Set<ToolProvider> baseCatalogOf(Thinker<?, ?> thinker) {
         AbstractThinker<?, ?> owner = (AbstractThinker<?, ?>) thinker;
         Set<ToolProvider> catalog = owner.reconcileCatalog(resolveCompatibleTools(thinker));
         ToolImpact ceiling = owner.getImpactCeiling();

@@ -13,7 +13,8 @@ import com.fasterxml.jackson.databind.node.*;
 import java.util.*;
 
 /**
- * Skills for tests: a name and a body, with no description, resources or suggested tools.
+ * Skills for tests: a name and a body, with a description when the test reads one, and no
+ * resources or suggested tools.
  *
  * @author Andrey Santrosyan
  * @since 0.1.8 (2026-12-23)
@@ -35,8 +36,21 @@ public final class TestSkills {
             public Prompt description() { return null; }
             public Prompt body() { return text; }
             public Map<String, Prompt> resources() { return Map.of(); }
-            public List<String> suggestedTools() { return List.of(); }
+            public List<ai.redouble.nucleo.tools.Dependency> dependencies() { return List.of(); }
             public SkillMetadata metadata() { return null; }
+        };
+    }
+
+    /** A skill of the given name with a description, as a catalog lists it, and a body. */
+    public static Skill skill(String name, String description, String body) {
+        return new TextSkill(name, text(name + ":description", description), text(name + ":body", body), Map.of(), List.of(), null);
+    }
+
+    private static Prompt text(String key, String content) {
+        return new Prompt() {
+            public String key() { return key; }
+            public JsonNode content() { return TextNode.valueOf(content); }
+            public PromptContext context() { return null; }
         };
     }
 }

@@ -124,6 +124,22 @@ public final class Prompts {
     }
 
     /**
+     * Build a Prompt under an explicit key from text whose one source is somewhere else: a
+     * tool's {@code @LLMDescription}, which a deployment restates through its annotation
+     * resolver, or the description an MCP server lists. Not registered and not
+     * substitutable, so no override, global backend or {@link #replace} reaches it: the text
+     * is replaced where it comes from. The baseline guardrails and the guardrails registered
+     * for the key still run, and the Prompt carries its content hash like any other.
+     *
+     * @throws GuardrailException if a guardrail rejects the text
+     */
+    public static Prompt declared(String key, String text) throws GuardrailException {
+        Prompt prompt = buildPrompt(key, TextNode.valueOf(text));
+        runGuardrailsCached(key, prompt);
+        return prompt;
+    }
+
+    /**
      * Register an inline text prompt as a code-level default under an explicit key and
      * return it. If the key already has a default, the prior registration is replaced
      * (this is the ergonomic entry point for "declare a prompt in code without the

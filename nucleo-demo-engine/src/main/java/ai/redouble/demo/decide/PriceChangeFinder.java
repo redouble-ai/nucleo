@@ -58,7 +58,7 @@ public class PriceChangeFinder extends DecisionThinker<Folder, Statement> {
         List<DecideCapabilities.ToolView> tools = new ArrayList<>();
         for (Class<? extends DecisionTool<?, ?>> tool : TOOLS) {
             ClassToolProvider provider = ClassToolProvider.of(tool);
-            tools.add(new DecideCapabilities.ToolView(provider.name(), provider.description(),
+            tools.add(new DecideCapabilities.ToolView(provider.name(), Capability.descriptionText(provider),
                     TypeAliasRegistry.getAlias(provider.inputType()), TypeAliasRegistry.getAlias(provider.outputType())));
         }
         return new DecideCapabilities(OBJECTIVE, TypeAliasRegistry.getAlias(Folder.class), TypeAliasRegistry.getAlias(Statement.class), tools);

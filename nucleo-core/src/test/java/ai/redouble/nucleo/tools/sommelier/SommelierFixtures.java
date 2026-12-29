@@ -39,7 +39,13 @@ final class SommelierFixtures {
     }
 
     /** A tool that is only ever listed, looked up and admitted, never created. */
-    record CatalogEntry(String name, String description) implements ToolProvider {
+    record CatalogEntry(String name, String descriptionText) implements ToolProvider {
+        @Override
+        public ai.redouble.nucleo.prompt.Prompt description() {
+            return new ai.redouble.nucleo.prompt.TextPrompt("catalog-entry:" + name + ":description",
+                    com.fasterxml.jackson.databind.node.TextNode.valueOf(descriptionText));
+        }
+
         @Override
         public String schemaJson() {
             return "{\"type\":\"object\",\"properties\":{\"query_of_" + name + "\":{\"type\":\"string\",\"description\":\"What to look for\"}}}";

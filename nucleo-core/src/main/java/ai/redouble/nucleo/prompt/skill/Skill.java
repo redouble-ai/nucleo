@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.prompt.skill;
 
 import ai.redouble.nucleo.prompt.*;
+import ai.redouble.nucleo.tools.*;
 
 import java.util.*;
 
@@ -25,11 +26,13 @@ import java.util.*;
  * @author Andrey Santrosyan
  * @since 0.1 (2026-04-21)
  */
-public interface Skill {
-    /** Canonical name; unique across the SkillRegistry. Pattern: {@code <domain>.<skill-name>}. */
+public interface Skill extends Capability {
+    /** Canonical name; unique across the SkillRegistry, and across tools and skills. Pattern: {@code <domain>.<skill-name>}. */
+    @Override
     String name();
 
     /** Short "what/when to use" summary. Matches Anthropic's Skills {@code description}. */
+    @Override
     Prompt description();
 
     /** Instructional body. The main text the LLM reads when the skill is admitted. */
@@ -38,8 +41,13 @@ public interface Skill {
     /** Named sub-prompts referenced from the body (examples, checklists, worked solutions). */
     Map<String, Prompt> resources();
 
-    /** Tool names the skill expects to have available. Unresolved names surface as a warning. */
-    List<String> suggestedTools();
+    /**
+     * The tools and skills this skill depends on: its {@code requires}, then its
+     * {@code suggests}, then the tools of its {@code allowed-tools}, which are suggested and,
+     * like every dependency, grant nothing.
+     */
+    @Override
+    List<Dependency> dependencies();
 
     /** Provenance metadata (author, origin, trigger keyword, etc.) and content lineage. */
     SkillMetadata metadata();

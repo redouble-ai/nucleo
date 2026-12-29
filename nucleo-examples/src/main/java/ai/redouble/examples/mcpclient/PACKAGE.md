@@ -18,7 +18,7 @@ dispatcher.start();
 MCPConnector connector = MCPConnectorRegistry.attach(new MCPHandle("orders"), endpoint);
 try {
     for (MCPToolProvider provider : connector.providers()) {
-        System.out.println(provider.name() + ": " + provider.description());
+        System.out.println(provider.name() + ": " + Capability.descriptionText(provider));
     }
     MCPToolProvider orderStatus = connector.providers().get(0);
     ObjectNode arguments = NucleoJsonSerializer.createObjectNode();

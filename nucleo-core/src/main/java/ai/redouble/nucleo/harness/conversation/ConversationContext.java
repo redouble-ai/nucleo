@@ -153,6 +153,12 @@ public class ConversationContext implements Serializable {
      */
     private transient Set<String> skillsOfTheFrozenHead = Set.of();
     /**
+     * The names of the skills held because the model asked for them from its catalog
+     * ({@link #addRequestedSkill}). In memory only: a restored conversation knows of none,
+     * so a compaction releases none of the skills it was stored with.
+     */
+    private final transient Set<String> skillsRequested = new LinkedHashSet<>();
+    /**
      * The names of the reply formats whose definitions the system content carried when the
      * head froze: those a turn asked for by the first call. A format first asked for later is
      * none of them and its definition goes into the turn that asks for it
@@ -334,7 +340,20 @@ public class ConversationContext implements Serializable {
      * @param severity how a person's text is to be read
      */
     public void addInfo(String text, String humanText, UserNotificationEvent.Severity severity) {
-        pendingTurn().addInfo(new InfoBlock(text, null, humanText, severity, Instant.now()));
+        addInfo(text, null, humanText, severity);
+    }
+
+    /**
+     * Adds a note that states part of what it says as structure, an example or a list of
+     * names, to the turn about to be sent; see {@link #addInfo(String, String, UserNotificationEvent.Severity)}.
+     *
+     * @param text what the model reads
+     * @param detailsJson what the note states as structure, as the text of a JSON value; null for a note of words alone
+     * @param humanText what a person may be shown in its place; null when a person is shown nothing
+     * @param severity how a person's text is to be read
+     */
+    public void addInfo(String text, String detailsJson, String humanText, UserNotificationEvent.Severity severity) {
+        pendingTurn().addInfo(new InfoBlock(text, detailsJson, humanText, severity, Instant.now()));
     }
 
     /** Adds a POJO, rendered by the conversation's serializer, to the turn about to be sent. */
@@ -685,7 +704,8 @@ public class ConversationContext implements Serializable {
      * Declares a tool to this conversation. Add-only and safe from anywhere: a name
      * already declared is a no-op, whatever the new declaration would produce, so
      * per-round refreshes and belt-and-suspenders declarations cost nothing. Tools are
-     * never redefined or removed; conversion to a wire definition happens at the first
+     * never redefined, and removed only by {@link #releaseTools} at a compaction;
+     * conversion to a wire definition happens at the first
      * render or estimate after the declaration ({@link #placeDeclaredTools}), so churn
      * before that render is free.
      */
@@ -900,21 +920,35 @@ public class ConversationContext implements Serializable {
      * @return whether anything was moved
      */
     public boolean moveDeclarationsToHead() {
-        boolean moved = false;
+        boolean moved = takeOutOfTheTurns(ConversationContext::isDeclaration);
+        if (moved) {
+            unfreezeHead();
+        }
+        return moved;
+    }
+
+    /**
+     * Removes from the turns your side sent every block the test names, and a turn that is
+     * left with none.
+     *
+     * @return whether any block was removed
+     */
+    private boolean takeOutOfTheTurns(java.util.function.Predicate<ContentBlock> leaves) {
+        boolean taken = false;
         for (ListIterator<Message> each = messages.listIterator(); each.hasNext(); ) {
             if (!(each.next() instanceof OutgoingMessage<?> outgoing)) {
                 continue;
             }
             List<ContentBlock> kept = new ArrayList<>();
             for (ContentBlock block : outgoing.getContentBlocks()) {
-                if (!isDeclaration(block)) {
+                if (!leaves.test(block)) {
                     kept.add(block);
                 }
             }
             if (kept.size() == outgoing.getContentBlocks().size()) {
                 continue;
             }
-            moved = true;
+            taken = true;
             if (kept.isEmpty()) {
                 // a turn that held nothing else was opened for these blocks alone, after a reply of the model
                 each.remove();
@@ -923,13 +957,19 @@ public class ConversationContext implements Serializable {
                 outgoing.replaceContentBlocks(kept);
             }
         }
-        if (moved) {
-            frozen = false;
-            skillsOfTheFrozenHead = Set.of();
-            formatsOfTheFrozenHead = Set.of();
-            dropThinking();
-        }
-        return moved;
+        return taken;
+    }
+
+    /**
+     * Lets the next call write the head again, as a first call does, and freeze it. What the
+     * model has read is no longer what it will be sent, so its thinking is dropped
+     * ({@link #dropThinking}).
+     */
+    private void unfreezeHead() {
+        frozen = false;
+        skillsOfTheFrozenHead = Set.of();
+        formatsOfTheFrozenHead = Set.of();
+        dropThinking();
     }
 
     /** Whether the block is a piece of the head that a turn carries because it was declared after the head froze. */
@@ -941,6 +981,66 @@ public class ConversationContext implements Serializable {
             case InfoBlock info -> TOOLS_ANNOUNCEMENT.equals(info.text()) || LEGEND_RULES.equals(info.text());
             default -> false;
         };
+    }
+
+    /**
+     * Takes tools out of this conversation: their declarations, their definitions in the
+     * head and in any turn. The one way a declared tool leaves, called by a compaction that
+     * replaced the history with one summary, for tools the model can ask for again
+     * ({@link ai.redouble.nucleo.harness.conversation.compaction.CatalogReleaser}). The head
+     * loses a part, so it is unfrozen as {@link #moveDeclarationsToHead} unfreezes it, and
+     * the model's thinking is dropped. A name that is not declared is ignored. The caller
+     * leaves alone a tool that {@link #toolsCalled} names: a call whose tool is no longer
+     * defined is what a provider may refuse.
+     *
+     * @param names the names of the tools to take out
+     * @return whether any tool was taken out
+     */
+    public boolean releaseTools(Collection<String> names) {
+        boolean released = false;
+        for (String name : names) {
+            released |= declaredTools.remove(name) != null;
+            released |= mainObjective.remove(TOOL_KEY_PREFIX + name) != null;
+        }
+        released |= takeOutOfTheTurns(block -> block instanceof ToolDefinitionBlock definition && names.contains(definition.name()));
+        if (released) {
+            unfreezeHead();
+        }
+        return released;
+    }
+
+    /**
+     * Takes skills out of this conversation: from the skills it holds, and their text from
+     * any turn that carries it. Called, as {@link #releaseTools} is, by a compaction that
+     * replaced the history with one summary, for skills the model can ask for again. The
+     * head is unfrozen and the model's thinking dropped, as there. A name the conversation
+     * does not hold is ignored.
+     *
+     * @param names the names of the skills to take out
+     * @return whether any skill was taken out
+     */
+    public boolean releaseSkills(Collection<String> names) {
+        boolean released = loadedSkills.removeIf(skill -> names.contains(skill.name()));
+        skillsRequested.removeAll(names);
+        released |= takeOutOfTheTurns(block -> block instanceof SkillBlock carried && names.contains(carried.skill().name()));
+        if (released) {
+            unfreezeHead();
+        }
+        return released;
+    }
+
+    /** The names of the tools some message of this conversation holds a call to. */
+    public Set<String> toolsCalled() {
+        Set<String> called = new LinkedHashSet<>();
+        for (Message message : messages) {
+            List<ContentBlock> blocks = message instanceof OutgoingMessage<?> outgoing ? outgoing.getContentBlocks() : ((IncomingMessage<?>) message).getContentBlocks();
+            for (ContentBlock block : blocks) {
+                if (block instanceof ToolUseBlock use) {
+                    called.add(use.toolName());
+                }
+            }
+        }
+        return called;
     }
 
     /**
@@ -1212,6 +1312,25 @@ public class ConversationContext implements Serializable {
             }
         }
         loadedSkills.add(skill);
+    }
+
+    /**
+     * Admits a skill the model asked for from its catalog, and records that it came that
+     * way ({@link #skillsRequested}). Such a skill can be asked for again, so it is what a
+     * compaction may release; a skill admitted with {@link #addSkill} is the application's
+     * and stays. A name already admitted is a no-op and records nothing.
+     */
+    public void addRequestedSkill(ai.redouble.nucleo.prompt.skill.Skill skill) {
+        int held = loadedSkills.size();
+        addSkill(skill);
+        if (loadedSkills.size() > held) {
+            skillsRequested.add(skill.name());
+        }
+    }
+
+    /** The names of the skills this conversation holds because the model asked for them. */
+    public Set<String> skillsRequested() {
+        return Collections.unmodifiableSet(skillsRequested);
     }
 
     public List<ai.redouble.nucleo.prompt.skill.Skill> getLoadedSkills() {
@@ -1856,6 +1975,7 @@ public class ConversationContext implements Serializable {
         copy.frozen = frozen;
         copy.loadedSkills.addAll(loadedSkills);
         copy.skillsOfTheFrozenHead = skillsOfTheFrozenHead;
+        copy.skillsRequested.addAll(skillsRequested);
         copy.formatsOfTheFrozenHead = formatsOfTheFrozenHead;
         copy.grade = grade;
         copy.role = role;

@@ -39,7 +39,7 @@ class SkillRenderingTest {
             public Prompt description() { return description == null ? null : prompt(description); }
             public Prompt body() { return body == null ? null : prompt(body); }
             public Map<String, Prompt> resources() { return Map.of(); }
-            public List<String> suggestedTools() { return List.of(); }
+            public List<ai.redouble.nucleo.tools.Dependency> dependencies() { return List.of(); }
             public SkillMetadata metadata() { return null; }
         };
     }

@@ -587,7 +587,7 @@ public class McpDialectHostileInputTest {
         }
 
         @Override
-        public String description() {
+        public ai.redouble.nucleo.prompt.Prompt description() {
             return delegate.description();
         }
 

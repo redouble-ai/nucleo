@@ -14,7 +14,9 @@ import com.fasterxml.jackson.databind.*;
 import java.util.*;
 
 /**
- * Single abstraction for "a tool the framework can present to an LLM and invoke."
+ * Single abstraction for "a tool the framework can present to an LLM and invoke," and the
+ * {@link Capability} a tool is: named in the one name space of tools and skills, described
+ * by a {@link ai.redouble.nucleo.prompt.Prompt}, with the capabilities it depends on.
  *
  * <p>Carries everything the thinker pipeline used to extract from a class via reflection:
  * name, description, schema, weight, display metadata, input parsing, and a factory
@@ -34,13 +36,29 @@ import java.util.*;
  * @author Andrey Santrosyan
  * @since 0.1 (2026-05-08)
  */
-public interface ToolProvider {
+public interface ToolProvider extends Capability {
 
-    /** Unique name within a registry. Used for LLM-facing tool identity. */
+    /** Unique name within a registry, and across tools and skills. Used for LLM-facing tool identity. */
+    @Override
     String name();
 
-    /** Human/LLM readable description; truncation is the implementation's choice. */
-    String description();
+    /**
+     * What the tool does, as the model reads it: a {@link ai.redouble.nucleo.prompt.Prompt},
+     * so the deployment's prompt guardrails read it and it carries its content hash. Never
+     * null: a tool with no description is refused where it is registered.
+     */
+    @Override
+    ai.redouble.nucleo.prompt.Prompt description();
+
+    /**
+     * The capabilities this tool depends on. A class-backed provider reads them from
+     * {@link Requires} and {@link Suggests}; a tool an MCP server serves has none of its
+     * own. Empty by default: a provider that declares nothing depends on nothing.
+     */
+    @Override
+    default List<Dependency> dependencies() {
+        return List.of();
+    }
 
     /** JSON-Schema bytes that go into the {@code ToolDefinitionBlock} schema field. */
     String schemaJson();

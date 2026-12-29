@@ -133,8 +133,9 @@ public class AnnotationsTest {
         }
     }
 
-    /** A tool that declares nothing but its name. */
+    /** A tool that declares nothing but its name and the description every tool must have. */
     @ToolName("bare_tool")
+    @LLMDescription("Does the bare thing")
     public static class BareTool extends AbstractTool<CaseSearchInput, CaseSearchResult> {
         public BareTool(Identifiable parent) {
             super(parent);
@@ -213,7 +214,7 @@ public class AnnotationsTest {
     void withNoResolverAToolIsDescribedByItsCode() throws Exception {
         Annotations.clearResolver();
         ClassToolProvider provider = ClassToolProvider.of(CaseSearchTool.class);
-        assertEquals("Search the support cases", provider.description());
+        assertEquals("Search the support cases", Capability.descriptionText(provider));
         assertTrue(provider.readOnly());
         assertEquals("Case Search", provider.displayName());
         assertEquals("Searching cases", provider.actionVerb());
@@ -225,7 +226,7 @@ public class AnnotationsTest {
     @Test
     void aKeyTheStoreDoesNotHoldReadsAsTheCode() throws Exception {
         ClassToolProvider provider = ClassToolProvider.of(CaseSearchTool.class);
-        assertEquals("Search the support cases", provider.description());
+        assertEquals("Search the support cases", Capability.descriptionText(provider));
         assertTrue(provider.readOnly());
         assertTrue(fieldText(provider, "title").startsWith("Words to look for in the case title"));
         assertFalse(store.asked.isEmpty(), "the store was asked");
@@ -235,7 +236,7 @@ public class AnnotationsTest {
     void storedTextReplacesTheDescriptionAndLeavesTheAttributes() {
         store.text(TOOL + "@LLMDescription", "Search the support cases, open and closed");
         ClassToolProvider provider = ClassToolProvider.of(CaseSearchTool.class);
-        assertEquals("Search the support cases, open and closed", provider.description());
+        assertEquals("Search the support cases, open and closed", Capability.descriptionText(provider));
         assertTrue(provider.readOnly(), "readOnly is not stored, so it is the code's");
     }
 
@@ -243,7 +244,7 @@ public class AnnotationsTest {
     void storedAttributesReplaceTheAttributesAndLeaveTheText() throws Exception {
         store.attributes(TOOL + "@DisplayName", "{\"action\": \"Looking up cases\"}");
         ClassToolProvider provider = ClassToolProvider.of(CaseSearchTool.class);
-        assertEquals("Search the support cases", provider.description());
+        assertEquals("Search the support cases", Capability.descriptionText(provider));
         assertTrue(provider.readOnly());
         assertEquals("Case Search", provider.displayName());
         assertEquals("Looking up cases", provider.actionVerb());
@@ -263,17 +264,18 @@ public class AnnotationsTest {
     @Test
     void anAnnotationTheCodeDoesNotCarryIsNotAddedByTheStore() throws Exception {
         String bare = BareTool.class.getName();
-        store.text(bare + "@ToolDescription", "Does the bare thing");
+        store.text(bare + "@ToolDescription", "Does the stored thing");
         store.attributes(bare + "@ToolDescription", "{\"readOnly\": true}");
         store.text(bare + "@DisplayName", "Bare");
         store.attributes(bare + "@ToolWeight", "{\"type\": \"THINKER\", \"min\": 30, \"max\": 60}");
         ClassToolProvider provider = ClassToolProvider.of(BareTool.class);
-        assertEquals("Tool: bare_tool", provider.description());
+        assertEquals("Does the bare thing", Capability.descriptionText(provider), "the stored @ToolDescription is not one the code carries");
         assertFalse(provider.readOnly(), "the tool carries no @ToolDescription, so the stored one is not there");
         assertEquals("BareTool", provider.displayName());
         assertSame(DefaultToolWeights.API_CALL_DEFAULT, provider.weight());
         for (Collection<String> keys : store.asked) {
-            assertFalse(keys.stream().anyMatch(key -> key.startsWith(bare + "@")), "the store is not asked for what the code does not carry: " + keys);
+            assertFalse(keys.stream().anyMatch(key -> key.startsWith(bare + "@") && !key.equals(bare + "@LLMDescription")),
+                    "the store is asked only for what the code carries: " + keys);
         }
     }
 
@@ -354,18 +356,18 @@ public class AnnotationsTest {
     @Test
     void aToolWrittenWithTheDeprecatedAnnotationIsReadAsBefore() {
         ClassToolProvider provider = ClassToolProvider.of(LegacyTool.class);
-        assertEquals("Search the old way", provider.description());
+        assertEquals("Search the old way", Capability.descriptionText(provider));
         assertTrue(provider.readOnly());
         assertEquals("Search the old way", JobSnapshot.extractDescription(LegacyTool.class));
         store.text(LegacyTool.class.getName() + "@ToolDescription", "Search the old way, reworded");
         Annotations.changed();
-        assertEquals("Search the old way, reworded", provider.description());
+        assertEquals("Search the old way, reworded", Capability.descriptionText(provider));
     }
 
     @Test
     void aToolWithBothDescriptionsIsDescribedByTheNewOne() {
         ClassToolProvider provider = ClassToolProvider.of(BothTool.class);
-        assertEquals("Described the new way", provider.description());
+        assertEquals("Described the new way", Capability.descriptionText(provider));
         assertFalse(provider.readOnly(), "neither annotation says read-only");
         assertEquals("Described the new way", JobSnapshot.extractDescription(BothTool.class));
     }
@@ -458,15 +460,15 @@ public class AnnotationsTest {
     @Test
     void aChangedStoreReachesAProviderThatAlreadyExists() {
         ClassToolProvider provider = ClassToolProvider.of(CaseSearchTool.class);
-        assertEquals("Search the support cases", provider.description());
+        assertEquals("Search the support cases", Capability.descriptionText(provider));
         store.text(TOOL + "@LLMDescription", "Search every support case");
-        assertEquals("Search the support cases", provider.description(), "held until the deployment says the store changed");
+        assertEquals("Search the support cases", Capability.descriptionText(provider), "held until the deployment says the store changed");
         long before = Annotations.generation();
         Annotations.changed();
         assertTrue(Annotations.generation() > before);
-        assertEquals("Search every support case", provider.description());
+        assertEquals("Search every support case", Capability.descriptionText(provider));
         Annotations.clearResolver();
-        assertEquals("Search the support cases", provider.description());
+        assertEquals("Search the support cases", Capability.descriptionText(provider));
     }
 
     @Test
@@ -501,7 +503,7 @@ public class AnnotationsTest {
         store.text(INPUT + ".title@LLMDescription", "Words in the title");
         McpToolCatalog catalog = new McpToolCatalog(List.of(), List.of(ClassToolProvider.of(CaseSearchTool.class)));
         ToolProvider served = catalog.byName("search_cases");
-        assertEquals("Search the support cases, open and closed", served.description());
+        assertEquals("Search the support cases, open and closed", Capability.descriptionText(served));
         assertTrue(fieldText(served, "title").startsWith("Words in the title"));
         assertEquals("Case status", inputSchema(served).get("properties").get("status").get("title").asText());
         McpSchema.Tool published = McpSchemaPublisher.publish(served, SchemaDialect.CANONICAL);

@@ -39,7 +39,7 @@ public final class DemoApi {
                     ? skill.description().content().asText()
                     : null;
             entries.add(new SkillEntry(skill.name(), description, skill.metadata().getOrigin(),
-                    skill.metadata().getBundleId(), skill.suggestedTools()));
+                    skill.metadata().getBundleId(), skill.dependencies()));
         }
         entries.sort(Comparator.comparing(SkillEntry::name));
         return entries;

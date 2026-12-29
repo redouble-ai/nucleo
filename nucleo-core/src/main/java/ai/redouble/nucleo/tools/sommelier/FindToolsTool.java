@@ -93,7 +93,7 @@ public class FindToolsTool extends AbstractDoer<FindToolsInput, FindToolsResult>
             if (answer.getFitting().contains(provider.name())) {
                 FindToolsResult.FoundTool tool = new FindToolsResult.FoundTool();
                 tool.setName(provider.name());
-                tool.setDescription(provider.description());
+                tool.setDescription(Capability.descriptionText(provider));
                 tool.setLoaded(toolRegistry.hasTool(provider.name()));
                 found.add(tool);
             }

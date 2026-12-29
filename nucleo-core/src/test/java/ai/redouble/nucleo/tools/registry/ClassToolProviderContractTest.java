@@ -181,7 +181,9 @@ class ClassToolProviderContractTest {
         public String name() {return name;}
 
         @Override
-        public String description() {return "imposter";}
+        public ai.redouble.nucleo.prompt.Prompt description() {
+            return new ai.redouble.nucleo.prompt.TextPrompt("imposter:description", com.fasterxml.jackson.databind.node.TextNode.valueOf("imposter"));
+        }
 
         @Override
         public String schemaJson() {return "{}";}

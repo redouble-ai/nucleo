@@ -137,7 +137,7 @@ class CatalogCallTest {
 
     // ======================== Harness ========================
 
-    private static ToolCall call(String toolName, String toolUseId) throws Exception {
+    static ToolCall call(String toolName, String toolUseId) throws Exception {
         ToolCall call = new ToolCall();
         call.setToolName(toolName);
         call.setToolUseId(toolUseId);
@@ -146,7 +146,8 @@ class CatalogCallTest {
         return call;
     }
 
-    private static Map<String, ToolResultBlock> run(CatalogThinker thinker, ToolCall... calls) throws Exception {
+    /** Runs the calls as one turn of the thinker and returns their results by tool-use id. */
+    static Map<String, ToolResultBlock> run(AbstractThinker<?, ?> thinker, ToolCall... calls) throws Exception {
         Message turn = JobDispatcher.getInstance().submit(new Harness(thinker, Arrays.asList(calls))).get();
         Map<String, ToolResultBlock> byId = new LinkedHashMap<>();
         for (ContentBlock block : ((OutgoingMessage<?>) turn).getContentBlocks()) {
@@ -159,10 +160,10 @@ class CatalogCallTest {
 
     /** Runs executeTools inside a job, as an orchestrator, and returns the results turn. */
     private static class Harness extends AbstractDoer<Void, Message> {
-        private final CatalogThinker thinker;
+        private final AbstractThinker<?, ?> thinker;
         private final List<ToolCall> calls;
 
-        Harness(CatalogThinker thinker, List<ToolCall> calls) {
+        Harness(AbstractThinker<?, ?> thinker, List<ToolCall> calls) {
             super(ROOT, "catalog-call-harness");
             this.thinker = thinker;
             this.calls = calls;

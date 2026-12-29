@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.prompt.skill;
 
 import ai.redouble.nucleo.prompt.*;
+import ai.redouble.nucleo.tools.*;
 
 import java.util.*;
 
@@ -14,7 +15,7 @@ import java.util.*;
  * Baseline {@link Skill} implementation. A record whose components are the constituent
  * prompts and metadata; serializes naturally through the existing Prompt serialization
  * machinery (each {@link Prompt} component emits as {@code {key, content}}).
- * Null {@code resources} / {@code suggestedTools} normalize to immutable empties at
+ * Null {@code resources} / {@code dependencies} normalize to immutable empties at
  * construction, so consumers never null-check the collections.
  *
  * @author Andrey Santrosyan
@@ -25,11 +26,11 @@ public record TextSkill(
     Prompt description,
     Prompt body,
     Map<String, Prompt> resources,
-    List<String> suggestedTools,
+    List<Dependency> dependencies,
     SkillMetadata metadata
 ) implements Skill {
     public TextSkill {
         resources = resources == null ? Map.of() : Map.copyOf(resources);
-        suggestedTools = suggestedTools == null ? List.of() : List.copyOf(suggestedTools);
+        dependencies = dependencies == null ? List.of() : List.copyOf(dependencies);
     }
 }
