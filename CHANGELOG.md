@@ -12,7 +12,8 @@ group `ai.redouble`; a published version is never changed in place.
   one summary of the earlier history, replacing the summaries `LIGHT` had just written. The
   aim (`ContextWindowManager.aim`) is now for the history before the newest exchange, a
   fifth of the comfort window, and a compaction ends at the mildest step that reaches it
-  and leaves the whole where no compaction would be started.
+  and leaves the whole where no compaction would be started
+  ([#103](https://github.com/redouble-ai/nucleo/issues/103)).
 - **A long chat can now be compacted to fit.** What a person said used to be kept word for
   word at every level of compaction, so a chat grew until its questions alone exceeded the
   model's context and the call was refused with `ContextOverflowException`.
@@ -20,7 +21,8 @@ group `ai.redouble`; a published version is never changed in place.
   (`ConversationContext.OF_AN_UTTERANCE`): they stay word for word through `LIGHT`,
   `MODERATE` and `AGGRESSIVE`, and `MAXIMUM` writes them into the one summary of the
   history. A conversation stored before this change loads with the same mark. An
-  application that wants a message kept at every level marks it `CompactFrom.NEVER`.
+  application that wants a message kept at every level marks it `CompactFrom.NEVER`
+  ([#102](https://github.com/redouble-ai/nucleo/issues/102)).
 - **A message now says from which level of compaction it may be shortened.** The yes or no
   a message carried is replaced by a mark, `CompactFrom`, that names the first level allowed
   to shorten it: `LIGHT` (the mark of a message nobody marked), `MODERATE`, `AGGRESSIVE`,
@@ -43,7 +45,8 @@ group `ai.redouble`; a published version is never changed in place.
   quality with nothing in them to say why. It is now refused with a `ModelResolutionError`
   that names what to provide. A request declaring `Grade.CEILING` is served from the
   strongest entry downward as before. Breaking: a deployment that relies on the weaker
-  model, one small model serving every grade for example, sets the property to `true`.
+  model, one small model serving every grade for example, sets the property to `true`
+  ([#100](https://github.com/redouble-ai/nucleo/issues/100)).
 - **A ping the provider answers with an overload is now classified as busy.**
   `CatalogPing.classify` used to report an `OverloadRetryException` as `AVAILABILITY`, the
   classification of a model that is down, so an overloaded ping counted toward turning a
@@ -65,7 +68,8 @@ group `ai.redouble`; a published version is never changed in place.
   text reads `Capability.descriptionText(provider)`; `Skill.suggestedTools()` gave way to
   `Skill.dependencies()`, where `allowed-tools` is read as suggested; a tool without a
   description, which used to be described as `Tool: <name>`, is now refused; a tool and a
-  skill can no longer share a name.
+  skill can no longer share a name
+  ([#99](https://github.com/redouble-ai/nucleo/issues/99)).
 - **A compaction that makes one summary of the history now releases the tools and skills
   the model took from its catalogs.** A tool activated with `request_tools` and a skill
   admitted with `request_skill` used to be sent with every call until the run ended, and
@@ -77,7 +81,8 @@ group `ai.redouble`; a published version is never changed in place.
   note that names each released tool and skill with its description, and `request_tools`
   and `request_skill` bring them back. A tool or skill the thinker starts with, or that
   its code adds, is never released. Breaking: a tool declared to a `ConversationContext`
-  could never be removed, and `ConversationContext.releaseTools` now removes one.
+  could never be removed, and `ConversationContext.releaseTools` now removes one
+  ([#101](https://github.com/redouble-ai/nucleo/issues/101)).
 - **The comfort window is now a measure of the history, and a compaction moves late tools,
   skills and reply formats to the start of the request.** A compaction used to start, and
   aim, by the size of the whole request, so an agent with a long system prompt or many
@@ -92,7 +97,8 @@ group `ai.redouble`; a published version is never changed in place.
   that turn. A compaction now moves them into the system prompt and the tool definitions
   (`ConversationContext.moveDeclarationsToHead`), where they stay; what is declared after
   it goes into the turn being sent, as before. Breaking: `ContextWindowManager.aim` takes
-  the estimate as well as the conversation.
+  the estimate as well as the conversation
+  ([#98](https://github.com/redouble-ai/nucleo/issues/98)).
 - **The JSON a model reads of an object is now compact.** A tool's result and an artifact
   shown with its fields used to be indented, one field per line, and the line breaks and
   indentation were counted as tokens on every call that carried them: 18.8% of the tokens
@@ -101,13 +107,15 @@ group `ai.redouble`; a published version is never changed in place.
   breaks included. `SchemaSettings.indentModelJson` (`nucleo.schema.indent-model-json`)
   set to `true` brings the indentation back. A test that compared the text of
   `NucleoJsonSerializer.writeSummarized` or `writeSummarizedWithRefs` with an indented
-  literal now fails; compare with the compact text, or parse both.
+  literal now fails; compare with the compact text, or parse both
+  ([#97](https://github.com/redouble-ai/nucleo/issues/97)).
 - **Fixed: a `LIGHT` compaction no longer asks for summaries that free nothing.** A tool
   result of 1,000 tokens or fewer, the size a summary is counted as, now stays as the tool
   returned it; it used to cost a call to a model and come back about as long. The request
   for the summary of one result now shows the one call that asked for it, with the text and
   the reasoning of its turn; it used to repeat every call of the turn, so a turn of eight
-  calls sent its eight calls eight times.
+  calls sent its eight calls eight times
+  ([#96](https://github.com/redouble-ai/nucleo/issues/96)).
 - **A compaction now runs only when it can leave the conversation room for several calls.**
   It used to start as soon as the conversation passed the trigger and stop at the first
   level that brought it back under, however little room was left, so a long run was
@@ -121,7 +129,8 @@ group `ai.redouble`; a published version is never changed in place.
   now reach one average round above the comfort window, and the compaction trigger applies
   to the model's own context window alone. Breaking: `ContextCompactor` gains
   `summarizeOldestExchanges(ConversationContext, int)`, which an implementation of the
-  interface has to provide; `ContextWindowManager.needsCompaction` answers by the new rule.
+  interface has to provide; `ContextWindowManager.needsCompaction` answers by the new rule
+  ([#89](https://github.com/redouble-ai/nucleo/issues/89)).
 - **`AGGRESSIVE` now leaves the newest exchange as it is, and `MAXIMUM` is the one level
   that summarizes it.** `AGGRESSIVE` used to replace the results of the model's latest tool
   calls by a summary before the model had read them, and `MAXIMUM` did the same as
@@ -137,12 +146,14 @@ group `ai.redouble`; a published version is never changed in place.
   and had to call `read_artifacts` to see what its tools had just found. It now removes the
   artifacts shown before the model's latest turn
   (`ConversationContext.removeShownArtifactsBeforeNewestExchange()`, new), and those of the
-  newest results only before `MAXIMUM`, the one level that summarizes them.
+  newest results only before `MAXIMUM`, the one level that summarizes them
+  ([#95](https://github.com/redouble-ai/nucleo/issues/95)).
 - **A compaction summary is now asked to say what each artifact it keeps is.** A summary
   could keep a reference such as `«artifact:link:cite~a1b2c3»` and drop the words that said
   what was searched for and found, leaving the model a type and an id. Every summary
   prompt now asks, with each kept reference, for a few words on what the artifact is and
-  how it was obtained.
+  how it was obtained
+  ([#94](https://github.com/redouble-ai/nucleo/issues/94)).
 - **Fixed: a final answer that cannot be read is no longer dropped without telling the
   model.** A reply that did not state `final_answer` was read as `final_answer: false`, so a
   final answer whose JSON object closed before its last field was answered with a request to
@@ -153,20 +164,23 @@ group `ai.redouble`; a published version is never changed in place.
   cannot be parsed now goes to the correction as well when a thinking block stands beside it;
   before, it was filed as reasoning. Breaking: `ThinkingResponse.isFinalAnswer()` is now
   `getFinalAnswer()`, returning a `Boolean` that is null when the reply did not say, and
-  `setFinalAnswer` takes a `Boolean`.
+  `setFinalAnswer` takes a `Boolean`
+  ([#93](https://github.com/redouble-ai/nucleo/issues/93)).
 
 - **A compaction now asks for a stored prefix that ends on what it wrote.** The last
   message a compaction writes ahead of the exchange being answered states
   `Cacheability.PREFERRED`, so on a provider that takes cache breakpoints the compacted
   part of the conversation is read from the cache by later requests even when the turns
   after it change. Before, a summary stated nothing and the only moving breakpoint was the
-  one at the end of the conversation.
+  one at the end of the conversation
+  ([#92](https://github.com/redouble-ai/nucleo/issues/92)).
 
 - **Fixed: the discovery no longer adds a shipped model a second time when the deployment's
   file names it under an id of its own.** A shipped entry was matched to the file by id alone,
   so a file whose entry for the same wire id on the same provider key had another id gained
   the shipped entry beside it on every run. The file's entry is now the model's entry and
-  the shipped one is left out.
+  the shipped one is left out
+  ([#91](https://github.com/redouble-ai/nucleo/issues/91)).
 - **The shipped catalogs now carry the newest model of each family.** Added beside the
   entries already shipped: `claude-fable-5-2-direct`, `claude-opus-5-6-direct`,
   `claude-sonnet-5-6-direct` and `claude-haiku-5-5-direct` on Anthropic's API, the same four
@@ -182,7 +196,8 @@ group `ai.redouble`; a published version is never changed in place.
   `OpenAIContextEstimator.TOOL_DEFINITION_BILLED_SHARE`, 0.77 of its text form; an
   OpenAI-compatible endpoint counts it whole as before. Breaking: the constructor of
   `OpenAIContextEstimator` takes that share as a second argument, and
-  `AbstractContextEstimator` has the new overridable `countToolDefinition`.
+  `AbstractContextEstimator` has the new overridable `countToolDefinition`
+  ([#90](https://github.com/redouble-ai/nucleo/issues/90)).
 
 - **A chat's exchange can now start with a block of any kind that comes from outside the
   conversation:** `ReactiveThinker.addMessage(ContentBlock)` takes a note no person typed
@@ -190,7 +205,8 @@ group `ai.redouble`; a published version is never changed in place.
   person's words. The block keeps its type in the stored conversation, is kept verbatim through
   compaction, and is the point an abnormal end rolls back to. A block only the conversation
   writes, such as a tool result, is refused with `IllegalArgumentException`. Breaking: a
-  subclass that overrides `processMessage` now receives the message as a `ContentBlock`.
+  subclass that overrides `processMessage` now receives the message as a `ContentBlock`
+  ([#84](https://github.com/redouble-ai/nucleo/issues/84)).
 
 - **Fixed: the estimate of a conversation on an OpenAI reasoning model no longer counts an
   encrypted reasoning item as text.** A reasoning item the Responses API returned is sent
@@ -198,14 +214,16 @@ group `ai.redouble`; a published version is never changed in place.
   the encoding, which gave it up to twenty times what OpenAI bills, so an agent that reasons
   between tool calls was estimated up to four times high and compacted early. The item is
   now counted by its length, at `OpenAIContextEstimator.REASONING_ITEM_CHARS_PER_TOKEN`, the
-  characters OpenAI bills as one token.
+  characters OpenAI bills as one token
+  ([#86](https://github.com/redouble-ai/nucleo/issues/86)).
 
 - **An artifact reference is now written only in ASCII letters, digits and underscores, with
   `:` between an alias's segments and `-` between an id's**, so it stands in a markdown link,
   an address or a file name as it is. `nucleo-processor` refuses any other `@TypeAlias` at
   compile time and `TypeAliasRegistry` at registration; an artifact whose reference the
   application set is refused when registered; only a well-formed reference is read in text.
-  Breaking: an alias with a hyphen no longer starts. Rename it with underscores.
+  Breaking: an alias with a hyphen no longer starts. Rename it with underscores
+  ([#83](https://github.com/redouble-ai/nucleo/issues/83)).
 - **Fixed: the estimate of a conversation on a Claude model from Opus 4.7 on no longer runs
   about a third under what Anthropic bills.** One density, 1.10 over `cl100k_base`, served
   every Claude model, and Anthropic introduced a denser tokenizer with Claude Opus 4.7. The
@@ -222,7 +240,8 @@ group `ai.redouble`; a published version is never changed in place.
   for the estimator. `ModelSpec` has the two new methods `getTokenDensity()` and
   `stripsEarlierThinking()`, which an implementation of the interface must provide. A catalog
   entry of a Claude model before Opus 4.7 should state `"token_density": 1.1`, and one of
-  Claude Haiku 4.5 also `"strips_earlier_thinking": true`.
+  Claude Haiku 4.5 also `"strips_earlier_thinking": true`
+  ([#85](https://github.com/redouble-ai/nucleo/issues/85)).
 - **Fixed: a conversation that was compacted is no longer refused by a Claude model that
   checks its thinking.** Claude Sonnet 5.6, Opus 5.6 and Fable 5.2 answer 400, "bound to a
   different conversation", when a thinking block comes back after content that has changed
@@ -244,7 +263,8 @@ group `ai.redouble`; a published version is never changed in place.
   conversation had ever held, 22, 45 and 69 requests over three compactions of one run;
   it now asks only for the results added since, 23, 24 and 22 on the same run.
   `ToolResultBlock` has the new component `summarized`, stored with the conversation; the
-  constructor of three arguments stays for a result as its tool returned it.
+  constructor of three arguments stays for a result as its tool returned it
+  ([#87](https://github.com/redouble-ai/nucleo/issues/87)).
 - **Fixed: a compaction summary is no longer written from cut text, and no longer fails
   because what it reads is large.** The summary of a whole history used to read the first
   500 characters of each message whenever the conversation's own model could not write it,
@@ -326,7 +346,8 @@ group `ai.redouble`; a published version is never changed in place.
   before until 1.0. Breaking: `ReadOnlyPalette` is now `ImpactPalette`; its
   `sweep(ToolRegistry, String)` is now `sweep(ToolRegistry, ToolImpact, String)` and its
   `requireReadOnly(ToolRegistry, String, String)` is now
-  `require(ToolRegistry, String, ToolImpact, String)`.
+  `require(ToolRegistry, String, ToolImpact, String)`
+  ([#82](https://github.com/redouble-ai/nucleo/issues/82)).
 - **A sub-agent holds at most its parent's tools.** It starts with the tools its parent holds,
   without the clock, the artifact tools or `sub_thinker` where the parent gave them up, and
   adds from the catalog only what its parent would be granted and it is granted itself: a
@@ -391,7 +412,8 @@ group `ai.redouble`; a published version is never changed in place.
 - **Any number of texts are embedded in as few provider calls as the model allows.**
   `EmbedCall.forTexts(parent, texts, purpose)` returns one job per call to the embeddings
   model, cut by what the catalog entry says one call carries (`max_inputs_per_call`,
-  `max_tokens_per_call`); an entry that states neither is sent one text per call, as before.
+  `max_tokens_per_call`); an entry that states neither is sent one text per call, as before
+  ([#81](https://github.com/redouble-ai/nucleo/issues/81)).
 
 - **An embeddings call reports the rate limits its endpoint states.** The response of a call
   through `OpenAICompatibleEmbeddingsClient` or `AzureOpenAIEmbeddingsClient` carries the
@@ -431,11 +453,13 @@ group `ai.redouble`; a published version is never changed in place.
   the whole history, at `AGGRESSIVE` and `MAXIMUM`, is written by the conversation's own
   model from the conversation at its full length, which a provider's prompt cache already
   holds; a conversation too large for that is summarized as before.
-  `ConversationContext` gains `copy()`.
+  `ConversationContext` gains `copy()`
+  ([#79](https://github.com/redouble-ai/nucleo/issues/79)).
 - **A call at `Depth.ULTRA_THOROUGH` reasons at the highest effort its model accepts.** A
   catalog entry states it as `top_effort` (`xhigh`, `max`), and every client that sends an
   effort word sends that one at the deepest depth; an entry that states none sends `high` as
-  before. `ModelSpec` gains `getTopEffort()`.
+  before. `ModelSpec` gains `getTopEffort()`
+  ([#80](https://github.com/redouble-ai/nucleo/issues/80)).
 - **Shutting the dispatcher down no longer drops events an observer was still working
   through.** `JobDispatcher.shutdown(timeoutMs)` waits for every observer to receive what was
   published before the call, however long its queue takes; the timeout bounds one event, so
@@ -451,7 +475,8 @@ group `ai.redouble`; a published version is never changed in place.
   shown as granted.
 - **A tool result larger than the thinker's context window no longer ends the run.** The
   model reads a correctable `ToolResultTooLargeException` with the result's size and the
-  window's in its place, and calls again for less.
+  window's in its place, and calls again for less
+  ([#78](https://github.com/redouble-ai/nucleo/issues/78)).
 - **A model calls a tool of its catalog by name.** A call to a catalog tool that was not
   requested first is admitted through the admission rules and runs, where it was answered
   "Unknown tool"; a conversation that continues on a new thinker keeps using its tools
@@ -483,7 +508,8 @@ group `ai.redouble`; a published version is never changed in place.
   `PreparedConversation.registrySection()`, `ContextPart.ARTIFACT_REGISTRY`,
   `ContentProcessor.buildArtifactRegistrySection()`; `CompactionJob`'s constructor takes the
   conversation's `ArtifactRegistry`. A prompt of yours that points a model at the
-  "ARTIFACT REGISTRY" section must name `=== ARTIFACTS ===` instead.
+  "ARTIFACT REGISTRY" section must name `=== ARTIFACTS ===` instead
+  ([#77](https://github.com/redouble-ai/nucleo/issues/77)).
 - The build writes the project version into `ai/redouble/nucleo/nucleo.properties` in
   `nucleo-core`, as the property `version`, so a process can say which Nucleo it runs
   whether its classes came from a released jar or from a build folder.
@@ -510,7 +536,8 @@ group `ai.redouble`; a published version is never changed in place.
   a `FieldSummarizer<T>`, a new interface that `Summarizer` extends for text, for a value
   with a structure of its own: JSON, a stack trace, a list of identifiers. The serializer
   hands that class the field's value when it is longer than `threshold`, and the field is
-  never sent to a model for its summary.
+  never sent to a model for its summary
+  ([#76](https://github.com/redouble-ai/nucleo/issues/76)).
 - No summarizer fails a call. When a field's summarizer or a summarization job fails, the
   failure is logged, the value is shown as its start for that call, and the next call asks
   again. A cancelled job asks for no further summary.
@@ -564,7 +591,8 @@ group `ai.redouble`; a published version is never changed in place.
   order. A discovery into a file that exists changes no order. The demo's
   `discover` command also writes its module's `models.json` when no file exists yet, where it
   used to stop and ask for `--out`. `NucleoSpringApplication.run` has an overload that takes
-  the application's own command for the `discover` argument.
+  the application's own command for the `discover` argument
+  ([#75](https://github.com/redouble-ai/nucleo/issues/75)).
 - A benchmark in a deployment whose strongest grade has no order chooses the model it measures
   against. The reference run of a `Grade.CEILING` job and the judge used to run on that
   grade's cheapest callable entry, the picker's choice for a grade with no order. They now
