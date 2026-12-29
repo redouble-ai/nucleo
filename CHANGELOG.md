@@ -36,25 +36,6 @@ group `ai.redouble`; a published version is never changed in place.
   another model refused the request that carried it, so a job moved to another model failed
   on its first call there. `ModelBinding.resolve` now drops the thinking when the entry that
   served the conversation last is another model; the same model on another endpoint keeps it.
-- **A picker built on `AbstractModelPicker` can now act on a request before any entry is
-  judged.** `beforePick(seat, situation)` runs first in `provide`, before a role's entry is
-  served and before `pick`, so a policy that reads a failed attempt and records what it
-  learned has it judged in the same answer. The default does nothing.
-- **A deployment's picker is now handed every failed model call, whatever the failure.**
-  The dispatcher used to ask the picker again only after a retry signal: a 429, a 529, a 5xx
-  or a connection failure. A rejected credential, a withdrawn model or an endpoint that
-  answers 404 ended the job without the picker learning of it, so a deployment could write
-  no policy for them. The dispatcher now asks again after any failed model call, with the
-  entry that was called and the exception it raised in `Situation.getAttempts()`. A picker
-  that answers with another entry has the job run again on it, counted on the job's
-  `getUpstreamRetries()`, and the new `ModelChangeRetryEvent` names the two entries and the
-  failure; it is now also published when a retry signal moves a job to another entry. A
-  picker that answers with the entry that failed leaves the job to end as it did before,
-  and the pickers Nucleo ships do that, so nothing changes for a deployment without a
-  policy of its own. The picker is not asked about a call that delivered streamed text, a
-  refusal of the content, a pinned seat, or a job that ended on anything but a model call.
-  Breaking: `RetryEvent` has a fifth member, so a `switch` over the family that names every
-  member needs an arm for `ModelChangeRetryEvent`.
 - **A job is no longer served by a weaker model than it declared unless the deployment says
   so.** `ModelSettings.fallbackToWeaker` (`nucleo.model.fallback-to-weaker`) is now off by
   default. A request with nothing callable at its grade or above used to run on the nearest

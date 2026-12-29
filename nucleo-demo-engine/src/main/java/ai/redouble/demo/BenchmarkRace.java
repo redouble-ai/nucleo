@@ -196,7 +196,6 @@ public final class BenchmarkRace implements JobObserver<JobEvent> {
                     case TransientErrorRetryEvent fault -> "upstream";
                     case ResponseCorrectionRetryEvent correction -> "correction";
                     case OutputTruncationRetryEvent truncation -> "truncation";
-                    case ModelChangeRetryEvent change -> "model_change";
                 });
                 line.put("message", ((HumanReadable) retry).getHumanMessage());
             }

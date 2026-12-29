@@ -17,13 +17,12 @@ import ai.redouble.nucleo.harness.*;
  * job consoles) subscribe to this category directly. Every member is human-readable, renders
  * its message from what it carries, is a {@code STATUS_UPDATE} rather than a phase, and names
  * itself in its title: {@code Rate Limit Retry}, {@code Server Error Retry},
- * {@code Output Truncation Retry}, {@code Response Correction Retry},
- * {@code Model Change Retry}. An estimated delay that is not known reads as zero seconds.
+ * {@code Output Truncation Retry}, {@code Response Correction Retry}. An estimated delay that
+ * is not known reads as zero seconds.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-04-14)
  */
 public sealed interface RetryEvent extends JobEvent
-        permits RateLimitRetryEvent, TransientErrorRetryEvent, OutputTruncationRetryEvent, ResponseCorrectionRetryEvent,
-                ModelChangeRetryEvent {
+        permits RateLimitRetryEvent, TransientErrorRetryEvent, OutputTruncationRetryEvent, ResponseCorrectionRetryEvent {
 }

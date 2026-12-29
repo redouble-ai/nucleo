@@ -315,43 +315,11 @@ substitutes on Bedrock, and on Bedrock at zero data retention. A deployment whos
 policy is the failover route extends `DefaultModelPicker` and overrides
 `eligibleForFailover` alone, keeping the pins.
 
-### What to do when a model call fails is the picker's decision
-
-When a model call of a job fails, whatever the failure, the dispatcher asks the picker again
-which entry serves the job, with the failed attempt in `Situation.getAttempts()`: the entry
-that was called and the exception it raised. The picker interprets it:
-
-- **It answers with another entry.** The job is run again on that entry, and a
-  `ModelChangeRetryEvent` names the two entries and the failure
-  ([Retry events](../../events/retry/PACKAGE.md))
-- **It answers with the entry that failed.** The job ends as it would have: run again after
-  the wait when the failure is a retry signal
-  ([Retry signals](../errors/retry/PACKAGE.md)), failed with the failure when it is any other
-- **Every re-run counts on the job's `getUpstreamRetries()`**, the one counter the retry
-  signals count on. A job with none left fails without the picker being asked
-
-The pickers Nucleo ships answer a failure that is no retry signal with the entry that failed,
-so a deployment that has written no policy of its own sees its jobs fail where they always
-did. Whether a job moves to another model after a rejected credential or a withdrawn model,
-to which one and across which providers, is a deployment's own decision, and its picker is
-where it is written. The resolution gate judges the picker's answer after a failure as it
-judges its first one.
-
-A policy built on `AbstractModelPicker` reads the failed attempt in `beforePick(seat,
-situation)`, which runs first in every answer, before a role's entry is served and before
-`pick`. What it records there with `recordProbe` is judged in the same answer, so an entry it
-turns off is passed over at once.
-
-A conversation that moves to another model continues without the first model's thinking:
-`ModelBinding.resolve` drops it (`ConversationContext.dropThinking`) when the entry that
-served the conversation last is another model, since a thinking block is one model's own and
-another refuses the request that carries it. An entry of the same identity, the same model
-on another endpoint, keeps it.
-
-The picker is not asked in four cases: a call that already delivered streamed text to its
-consumer, which is never run again; a guardrail's refusal or a provider's refusal of the
-content, because routing around a refusal defeats it; a seat pinned to one entry, which is
-not the picker's to answer; and a job that ended on anything but a model call.
+A conversation that a picker moves to another model continues without the first model's
+thinking: `ModelBinding.resolve` drops it (`ConversationContext.dropThinking`) when the entry
+that served the conversation last is another model, since a thinking block is one model's
+own and another refuses the request that carries it. An entry of the same identity, the same
+model on another endpoint, keeps it.
 
 The deployment declares its picker once, at start-up, with `ModelPickers.use(picker)`, or
 names a class without constructor arguments in `ModelSettings.pickerClass`. A picker may

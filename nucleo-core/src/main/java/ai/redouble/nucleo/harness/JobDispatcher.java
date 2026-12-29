@@ -1443,11 +1443,6 @@ public enum JobDispatcher {
         // Upstream failures of this execution, as (resolved spec, signal) pairs. Fed into
         // each re-attempt's resolution situation so a picker can fail over on history.
         List<Situation.Attempt> upstreamAttempts = new ArrayList<>();
-        // The entries the attempt that just failed ran on, in binding order, and its failure.
-        // Set when a failed attempt is run again and read once the next attempt has resolved,
-        // so a job the picker moved to another entry is published as moved.
-        List<ModelSpec> failedOn = null;
-        Exception failedWith = null;
         int correctionRetryAttempt = 0;
         for (int attempt = 1; attempt <= 1; attempt++) {
             AtomicBoolean attemptComplete = new AtomicBoolean(false);
@@ -1475,11 +1470,6 @@ public enum JobDispatcher {
                 // The single model-resolution point: picker + gate + pricing, per binding,
                 // BEFORE any resource is acquired - the consult always runs resource-free.
                 resolveModelBindings(job, attemptRequirements, context, upstreamAttempts);
-                if (failedOn != null) {
-                    publishModelChanges(attemptRequirements, failedOn, failedWith, context);
-                    failedOn = null;
-                    failedWith = null;
-                }
 
                 // Create resources for this attempt
                 resources = createJobResources(attemptRequirements, context);
@@ -1614,9 +1604,13 @@ public enum JobDispatcher {
                     failedAttempt = attempt;
                     break;
                 }
-                upstreamAttempts.addAll(attemptsOf(attemptRequirements, e));
-                failedOn = resolvedModels(attemptRequirements);
-                failedWith = e;
+                if (attemptRequirements != null) {
+                    for (ModelBinding failedBinding : attemptRequirements.getModelBindings()) {
+                        if (failedBinding.isResolved()) {
+                            upstreamAttempts.add(new Situation.Attempt(failedBinding.getModel(), e));
+                        }
+                    }
+                }
                 int attemptFactor = Math.min(rateLimitAttempt + 1, 10);
                 long minJitterMs = e.baseMinJitterMs() * attemptFactor;
                 long maxJitterMs = Math.min(e.baseMaxJitterMs() * attemptFactor, 300000);
@@ -1651,14 +1645,34 @@ public enum JobDispatcher {
                                 transientError.getProvider(), transientError.getErrorDetails(), rateLimitAttempt + 1, estimatedDelay));
                     }
                 }
-                // Pace holding nothing. The next iteration re-admits with a fresh JobResources.
-                if (!releaseFailedAttempt(jobId, timeoutKiller, attemptTimedOut, phase2Killer, attemptComplete, resources, resourcesClosed)) {
+                // Pace holding nothing: disarm both killers, mark the attempt complete and close
+                // its resources before the delay. The next iteration re-admits with a fresh
+                // JobResources. A phase-1 killer that already fired has cancelled the context,
+                // so that attempt is a timeout, never a retry.
+                if (timeoutKiller != null && !timeoutKiller.cancel(false) && attemptTimedOut.get()) {
                     lastError = e;
                     timedOut = true;
                     failedAttempt = attempt;
                     break;
                 }
                 timeoutKiller = null;
+                ScheduledFuture<?> pacingPhase2 = phase2Killer.getAndSet(null);
+                if (pacingPhase2 != null) {
+                    pacingPhase2.cancel(false);
+                }
+                attemptComplete.set(true);
+                if (resources != null && resourcesClosed.compareAndSet(false, true)) {
+                    try {
+                        resources.close();
+                    }
+                    catch (Exception closeFailure) {
+                        log.error("Exception during resources.close() before pacing {}: {} - {}",
+                                jobId,
+                                closeFailure.getClass().getSimpleName(),
+                                closeFailure.getMessage());
+                        log.error(closeFailure.getMessage(), closeFailure);
+                    }
+                }
                 try {
                     Thread.sleep(jitterMs);
                 }
@@ -1748,43 +1762,6 @@ public enum JobDispatcher {
                 // Signal custom rate limiters about upstream failure so they throttle / open circuits.
                 if (e instanceof ExternalServiceException ese) {
                     signalRateLimiterFailure(attemptRequirements, UpstreamFailure.from(ese));
-                }
-
-                // A failed model call that is no retry signal is the picker's to interpret. It
-                // is asked again with this attempt in the history: another entry runs the job
-                // again there, on the counter the upstream signals count on, and the entry that
-                // failed ends the job with the failure, as does a picker that cannot answer.
-                if (rateLimitAttempt < job.getUpstreamRetries() && endedOnAFailedModelCall(e, context)) {
-                    // The picker is asked from a place that holds nothing, as at every
-                    // resolution: what it does to answer may take as long as a model call
-                    if (!releaseFailedAttempt(jobId, timeoutKiller, attemptTimedOut, phase2Killer, attemptComplete, resources, resourcesClosed)) {
-                        lastError = e;
-                        timedOut = true;
-                        failedAttempt = attempt;
-                        break;
-                    }
-                    timeoutKiller = null;
-                    List<Situation.Attempt> withThisFailure = new ArrayList<>(upstreamAttempts);
-                    withThisFailure.addAll(attemptsOf(attemptRequirements, e));
-                    boolean another = false;
-                    try {
-                        another = pickerAnswersAnotherEntry(job, attemptRequirements, context, withThisFailure);
-                    }
-                    catch (Throwable consultFailure) {
-                        // The call's failure is the story and stays the job's failure; what the
-                        // picker threw when asked about it rides as suppressed
-                        log.error("Job {} failed on a model call, and the picker asked what serves it next failed too", jobId, consultFailure);
-                        e.addSuppressed(consultFailure);
-                    }
-                    if (another) {
-                        log.warn("Model call of {} failed ({}); the picker answered another entry, running the job again", jobId, e.toString());
-                        upstreamAttempts.addAll(attemptsOf(attemptRequirements, e));
-                        failedOn = resolvedModels(attemptRequirements);
-                        failedWith = e;
-                        rateLimitAttempt++;
-                        attempt--;
-                        continue;
-                    }
                 }
 
                 lastError = e;
@@ -2089,8 +2066,8 @@ public enum JobDispatcher {
     /**
      * The single model-resolution point: turns each declared binding of this attempt's
      * requirements into a resolved, priced reservation - BEFORE any resource is acquired,
-     * so the picker is always consulted from a resource-free place. A re-entry after a
-     * failed attempt re-runs this with the accumulated attempt history, which is why failover
+     * so the picker is always consulted from a resource-free place. A transparent-retry
+     * re-entry re-runs this with the accumulated attempt history, which is why failover
      * is a pure picker policy with no extra dispatcher machinery.
      */
     private void resolveModelBindings(Job<?> job, JobRequirements requirements, JobContext<?> context, List<Situation.Attempt> upstreamAttempts) {
@@ -2103,178 +2080,45 @@ public enum JobDispatcher {
         }
         ComplianceEnvelope envelope = getComplianceEnvelope();
         for (ModelBinding binding : bindings) {
-            binding.resolve(consult(job, binding, context, envelope, upstreamAttempts));
+            Seat seat = new Seat(job.getClass(), binding.getGrade(), binding.getKind(), binding.getRole());
+            Situation situation = new Situation();
+            situation.setEnvelope(envelope);
+            situation.setSnapshot(context.getSnapshot());
+            if (job instanceof ScopeAuthority authority) {
+                situation.setScopeGuard(authority.getScopeGuard());
+            }
+            if (!upstreamAttempts.isEmpty()) {
+                situation.setAttempts(List.copyOf(upstreamAttempts));
+            }
+            situation.setDepth(binding.getDepth());
+            situation.setInteractive(binding.isInteractive());
+            situation.setSends(binding.getSends());
+            situation.setContextWindow(binding.getContextWindow());
+            ConversationContext conversation = binding.getConversation();
+            if (conversation != null) {
+                situation.setInteractive(binding.isInteractive() || conversation.isInteractive());
+                situation.setCarried(conversation.carriedInputs());
+                if (conversation.getPriorSpecId() != null) {
+                    situation.setPrior(Models.findSpec(conversation.getPriorSpecId()));
+                }
+            }
+            // A pinned binding skips only the picker consult - the gate judges it
+            // identically. Unpinned embeddings resolve through the frozen corpus
+            // declaration, never through provide(): stored vectors are only comparable
+            // to vectors from the model that produced them. Unpinned decisions resolve
+            // through the deployment's decision declaration: not on the ladder, so no pick.
+            binding.resolve(binding.isPinned()
+                    ? ModelPickers.resolvePinned(binding.getPinnedSpec(), seat, situation)
+                    : switch (binding.getKind()) {
+                        case EMBEDDINGS -> ModelPickers.resolveEmbeddings(seat, situation);
+                        case DECISION -> ModelPickers.resolveDecision(seat, situation);
+                        case LLM -> ModelPickers.resolve(seat, situation);
+                    });
             binding.price();
         }
         // the money wall, last: what the attempt would commit is known only now
         for (SpendGate gate : spendGates) {
             gate.admit(context, bindings);
-        }
-    }
-
-    /**
-     * The resolution gate's answer for one binding, with the attempts of this execution in
-     * the situation it is asked with. Resolves nothing: the caller binds the answer, or only
-     * compares it with the entry that failed.
-     */
-    private ModelSpec consult(Job<?> job, ModelBinding binding, JobContext<?> context, ComplianceEnvelope envelope, List<Situation.Attempt> upstreamAttempts) {
-        Seat seat = new Seat(job.getClass(), binding.getGrade(), binding.getKind(), binding.getRole());
-        Situation situation = new Situation();
-        situation.setEnvelope(envelope);
-        situation.setSnapshot(context.getSnapshot());
-        if (job instanceof ScopeAuthority authority) {
-            situation.setScopeGuard(authority.getScopeGuard());
-        }
-        if (!upstreamAttempts.isEmpty()) {
-            situation.setAttempts(List.copyOf(upstreamAttempts));
-        }
-        situation.setDepth(binding.getDepth());
-        situation.setInteractive(binding.isInteractive());
-        situation.setSends(binding.getSends());
-        situation.setContextWindow(binding.getContextWindow());
-        ConversationContext conversation = binding.getConversation();
-        if (conversation != null) {
-            situation.setInteractive(binding.isInteractive() || conversation.isInteractive());
-            situation.setCarried(conversation.carriedInputs());
-            if (conversation.getPriorSpecId() != null) {
-                situation.setPrior(Models.findSpec(conversation.getPriorSpecId()));
-            }
-        }
-        // A pinned binding skips only the picker consult - the gate judges it
-        // identically. Unpinned embeddings resolve through the frozen corpus
-        // declaration, never through provide(): stored vectors are only comparable
-        // to vectors from the model that produced them. Unpinned decisions resolve
-        // through the deployment's decision declaration: not on the ladder, so no pick.
-        return binding.isPinned()
-                ? ModelPickers.resolvePinned(binding.getPinnedSpec(), seat, situation)
-                : switch (binding.getKind()) {
-                    case EMBEDDINGS -> ModelPickers.resolveEmbeddings(seat, situation);
-                    case DECISION -> ModelPickers.resolveDecision(seat, situation);
-                    case LLM -> ModelPickers.resolve(seat, situation);
-                };
-    }
-
-    /**
-     * Releases a failed attempt that may be run again, before its thread waits or the picker
-     * is asked: disarms both timeout killers, marks the attempt complete and closes its
-     * resources, so neither the wait nor the picker holds anything. Answers false when the
-     * phase-1 killer had already fired: it has cancelled the context, so the attempt is a
-     * timeout and is never run again.
-     */
-    private boolean releaseFailedAttempt(String jobId, ScheduledFuture<?> timeoutKiller, AtomicBoolean attemptTimedOut,
-            AtomicReference<ScheduledFuture<?>> phase2Killer, AtomicBoolean attemptComplete, JobResources resources, AtomicBoolean resourcesClosed) {
-        if (timeoutKiller != null && !timeoutKiller.cancel(false) && attemptTimedOut.get()) {
-            return false;
-        }
-        ScheduledFuture<?> phase2 = phase2Killer.getAndSet(null);
-        if (phase2 != null) {
-            phase2.cancel(false);
-        }
-        attemptComplete.set(true);
-        if (resources != null && resourcesClosed.compareAndSet(false, true)) {
-            try {
-                resources.close();
-            }
-            catch (Exception closeFailure) {
-                log.error("Exception during resources.close() of a failed attempt of {}: {} - {}",
-                        jobId,
-                        closeFailure.getClass().getSimpleName(),
-                        closeFailure.getMessage());
-                log.error(closeFailure.getMessage(), closeFailure);
-            }
-        }
-        return true;
-    }
-
-    /** One history entry per resolved binding of a failed attempt: the entry it ran on and the failure. */
-    private static List<Situation.Attempt> attemptsOf(JobRequirements requirements, Exception failure) {
-        List<Situation.Attempt> attempts = new ArrayList<>();
-        for (ModelSpec model : resolvedModels(requirements)) {
-            attempts.add(new Situation.Attempt(model, failure));
-        }
-        return attempts;
-    }
-
-    /** The entries an attempt's bindings resolved to, in binding order; none for a job that declares no model. */
-    private static List<ModelSpec> resolvedModels(JobRequirements requirements) {
-        List<ModelSpec> models = new ArrayList<>();
-        if (requirements != null) {
-            for (ModelBinding binding : requirements.getModelBindings()) {
-                if (binding.isResolved()) {
-                    models.add(binding.getModel());
-                }
-            }
-        }
-        return models;
-    }
-
-    /**
-     * Whether the failure that ended an attempt is the failure of one of its model calls: an
-     * exception a model client raised, which {@link ObservableLLMClient} recorded on the
-     * job's context, found by identity in the failure's cause chain. A job that ended on
-     * anything else, its own logic or a tool's, is not the picker's to answer.
-     *
-     * <p>Three failed calls are never handed to the picker. A call that delivered streamed
-     * text is not run again: its consumer already rendered what it was given. A guardrail
-     * refusal and a provider's refusal of the content are not routed to another entry:
-     * routing around a refusal defeats it.
-     */
-    private static boolean endedOnAFailedModelCall(Exception failure, JobContext<?> context) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof GuardrailException || cause instanceof ProviderRefusalException) {
-                return false;
-            }
-        }
-        List<LLMResponse<?>> calls = context.getLlmResponses();
-        for (int i = calls.size() - 1; i >= 0; i--) {
-            LLMResponse<?> call = calls.get(i);
-            if (call.isSuccessful() || call.getLastError() == null) {
-                continue;
-            }
-            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-                if (cause == call.getLastError()) {
-                    return !call.isChunksDelivered();
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Asks the resolution gate again for every binding of a failed attempt the picker may
-     * answer, with the failure in the history, and says whether any answer is another entry
-     * than the one that failed. A pinned binding is not the picker's to answer and is not
-     * asked about; an embeddings or a decision binding is answered by its declaration, the
-     * same entry.
-     */
-    private boolean pickerAnswersAnotherEntry(Job<?> job, JobRequirements requirements, JobContext<?> context, List<Situation.Attempt> withThisFailure) {
-        if (requirements == null) {
-            return false;
-        }
-        ComplianceEnvelope envelope = getComplianceEnvelope();
-        for (ModelBinding binding : requirements.getModelBindings()) {
-            if (!binding.isResolved() || binding.isPinned()) {
-                continue;
-            }
-            if (!consult(job, binding, context, envelope, withThisFailure).getId().equals(binding.getModel().getId())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Publishes a {@link ModelChangeRetryEvent} for every binding the attempt now starting
-     * resolved to another entry than the failed attempt ran on. A job mints its bindings in
-     * the same order on every attempt, so the two are compared position by position.
-     */
-    private void publishModelChanges(JobRequirements requirements, List<ModelSpec> failedOn, Exception failedWith, JobContext<?> context) {
-        List<ModelSpec> now = resolvedModels(requirements);
-        for (int i = 0; i < failedOn.size() && i < now.size(); i++) {
-            if (!failedOn.get(i).getId().equals(now.get(i).getId())) {
-                publishEvent(new ModelChangeRetryEvent(context.getSnapshot(), failedOn.get(i).getId(), now.get(i).getId(),
-                        failedWith.getClass().getSimpleName()));
-            }
         }
     }
 

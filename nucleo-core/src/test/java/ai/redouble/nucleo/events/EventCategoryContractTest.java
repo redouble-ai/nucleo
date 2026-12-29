@@ -48,7 +48,7 @@ class EventCategoryContractTest {
         assertEquals(Set.of(JobCompletedEvent.class, JobFailedEvent.class, JobTimedOut.class, JobCancelled.class), permitsOf(AbstractTerminalEvent.class));
         assertEquals(Set.of(WorkflowCompleteEvent.class), permitsOf(WorkflowTerminationEvent.class));
         assertEquals(Set.of(JobProgressEvent.class), permitsOf(ProgressEvent.class));
-        assertEquals(Set.of(RateLimitRetryEvent.class, TransientErrorRetryEvent.class, OutputTruncationRetryEvent.class, ResponseCorrectionRetryEvent.class, ModelChangeRetryEvent.class),
+        assertEquals(Set.of(RateLimitRetryEvent.class, TransientErrorRetryEvent.class, OutputTruncationRetryEvent.class, ResponseCorrectionRetryEvent.class),
                 permitsOf(RetryEvent.class));
         assertEquals(Set.of(UserNotificationEvent.class), permitsOf(NotificationEvent.class));
         assertEquals(Set.of(LimiterEvent.class), permitsOf(OperationalEvent.class));
@@ -65,7 +65,7 @@ class EventCategoryContractTest {
         List<Class<?>> finals = List.of(JobScheduled.class, JobStartedEvent.class, JobCompletedEvent.class, JobFailedEvent.class, JobTimedOut.class,
                 JobCancelled.class, DependencyFailureEvent.class, OrchestratorIdleEvent.class, OrchestratorResumedEvent.class, WorkflowCompleteEvent.class,
                 UserNotificationEvent.class, SchedulerEvent.class, RateLimitRetryEvent.class, TransientErrorRetryEvent.class,
-                OutputTruncationRetryEvent.class, ResponseCorrectionRetryEvent.class, ModelChangeRetryEvent.class);
+                OutputTruncationRetryEvent.class, ResponseCorrectionRetryEvent.class);
         for (Class<?> type : finals) {
             assertTrue(Modifier.isFinal(type.getModifiers()), type.getSimpleName() + " is final: only the platform fires it");
         }
@@ -86,7 +86,7 @@ class EventCategoryContractTest {
         Map<Class<?>, Long> memberships = Stream.of(JobScheduled.class, JobStartedEvent.class, JobCompletedEvent.class, JobFailedEvent.class, JobTimedOut.class,
                         JobCancelled.class, DependencyFailureEvent.class, OrchestratorIdleEvent.class, OrchestratorResumedEvent.class, WorkflowCompleteEvent.class,
                         JobProgressEvent.class, ContentStreamEvent.class, UserNotificationEvent.class, LimiterEvent.class, SchedulerEvent.class,
-                        RateLimitRetryEvent.class, TransientErrorRetryEvent.class, OutputTruncationRetryEvent.class, ResponseCorrectionRetryEvent.class, ModelChangeRetryEvent.class,
+                        RateLimitRetryEvent.class, TransientErrorRetryEvent.class, OutputTruncationRetryEvent.class, ResponseCorrectionRetryEvent.class,
                         HeartbeatRequested.class, CancelHeartbeat.class, HeartbeatScheduled.class, HeartbeatFired.class, HeartbeatFireFailed.class, HeartbeatRebound.class)
                 .collect(Collectors.toMap(c -> c, c -> Arrays.stream(categories).filter(cat -> cat.isAssignableFrom(c)).count()));
         memberships.forEach((type, count) -> assertEquals(1L, count, type.getSimpleName() + " belongs to exactly one category"));
@@ -110,7 +110,7 @@ class EventCategoryContractTest {
                 new OrchestratorIdleEvent(s, List.of(), Map.of()), new OrchestratorResumedEvent(s), new WorkflowCompleteEvent(s),
                 new RateLimitRetryEvent(s, ai.redouble.nucleo.harness.admission.RateLimitType.CAPACITY, "m", 1, 0, Duration.ZERO),
                 new TransientErrorRetryEvent(s, "p", "d", 1, Duration.ZERO), new OutputTruncationRetryEvent(s, "m", 1, 2),
-                new ResponseCorrectionRetryEvent(s, "m", 1, "f"), new ModelChangeRetryEvent(s, "m", "n", "f"));
+                new ResponseCorrectionRetryEvent(s, "m", 1, "f"));
         for (JobEvent event : readable) {
             assertInstanceOf(HumanReadable.class, event, event.getClass().getSimpleName() + " is addressed to a person");
             assertNotNull(((HumanReadable) event).getHumanMessage(), event.getClass().getSimpleName() + " has a human message");
@@ -134,7 +134,7 @@ class EventCategoryContractTest {
         List<Class<?>> events = List.of(AbstractJobEvent.class, JobProgressEvent.class, ContentStreamEvent.class, JobScheduled.class, JobStartedEvent.class,
                 JobCompletedEvent.class, JobFailedEvent.class, JobTimedOut.class, JobCancelled.class, DependencyFailureEvent.class, MessageCompleteEvent.class,
                 UserNotificationEvent.class, OrchestratorIdleEvent.class, OrchestratorResumedEvent.class, WorkflowCompleteEvent.class, SchedulerEvent.class,
-                RateLimitRetryEvent.class, TransientErrorRetryEvent.class, OutputTruncationRetryEvent.class, ResponseCorrectionRetryEvent.class, ModelChangeRetryEvent.class);
+                RateLimitRetryEvent.class, TransientErrorRetryEvent.class, OutputTruncationRetryEvent.class, ResponseCorrectionRetryEvent.class);
         List<String> mutators = new ArrayList<>();
         for (Class<?> type : events) {
             for (Method method : type.getDeclaredMethods()) {

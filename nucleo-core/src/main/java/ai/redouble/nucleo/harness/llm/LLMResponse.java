@@ -49,7 +49,6 @@ public class LLMResponse<T> {
     protected final ConversationContext context;
     protected IncomingMessage<T> responseMessage;
     protected Throwable lastError;
-    protected boolean chunksDelivered = false;
     protected int attempts = 1;
     protected boolean successful = false;
     protected String reasonForFailure;
@@ -172,19 +171,6 @@ public class LLMResponse<T> {
 
     public void setLastError(Throwable lastError) {
         this.lastError = lastError;
-    }
-
-    /**
-     * Whether a streamed call handed at least one chunk to its consumer. A failed call that
-     * did is never run again, on its own entry or on another: the consumer already rendered
-     * what it was given.
-     */
-    public boolean isChunksDelivered() {
-        return chunksDelivered;
-    }
-
-    public void setChunksDelivered(boolean chunksDelivered) {
-        this.chunksDelivered = chunksDelivered;
     }
 
     public int getAttempts() {
