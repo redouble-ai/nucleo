@@ -46,7 +46,8 @@ import java.util.*;
  *   <li>the conversation is not smaller after the compaction, or the runtime's compaction
  *       leaves it over the trigger
  *   <li>a thinking block or a tool result was taken out of the conversation and no summary
- *       model was sent its text
+ *       model was sent its text; the thinking of a turn the compaction keeps is no part of
+ *       this, since that turn stays as the model wrote it and continues without its thinking
  *   <li>a call on the compacted conversation is not answered: the audit does not reach its
  *       report, or a question to a compacted copy fails
  * </ul>
@@ -656,7 +657,9 @@ public final class LiveCompactionProbe {
      * summary model being sent their text. A block is still there when the compacted
      * conversation holds its text. A block that is gone was read when every line of it stands
      * in a request a summary model answered; a result larger than its summary model's window is
-     * sent in parts, so the lines are looked for one by one.
+     * sent in parts, so the lines are looked for one by one. The thinking of a turn the
+     * compaction keeps is owed no reading: the turn is still in the conversation, as the model
+     * wrote it, and only a turn a summary replaces hands its reasoning to that summary.
      */
     private static List<String> takenOutUnread(ConversationContext before, ConversationContext after, String sent) {
         // as every compaction begins: the artifacts the messages show are removed first, by the
@@ -667,7 +670,16 @@ public final class LiveCompactionProbe {
         List<String> unread = new ArrayList<>();
         // the thinking as it stood before anything was removed, since that removal drops it; the tool results as the removal left them
         List<ContentBlock> owed = new ArrayList<>();
+        Set<String> turnsKept = new HashSet<>();
+        for (Message message : after.getMessages()) {
+            if (message instanceof IncomingMessage<?>) {
+                turnsKept.add(message.getMessageId());
+            }
+        }
         for (Message message : before.getMessages()) {
+            if (turnsKept.contains(message.getMessageId())) {
+                continue;
+            }
             CompactionCoverageContractTest.blocksOf(message).stream().filter(block -> block instanceof ThinkingBlock).forEach(owed::add);
         }
         for (Message message : shown.getMessages()) {
