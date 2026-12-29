@@ -964,8 +964,8 @@ public class CompactionContractTest {
 
     /**
      * The rule a compaction decides by. The aim is for the history before the newest exchange,
-     * which is what the steps may shorten. LIGHT runs first; when it leaves that history less
-     * than two average rounds under its limit, the oldest exchanges become one summary each,
+     * which is what the steps may shorten. LIGHT runs first; when it leaves that history
+     * over a fifth of its limit, the oldest exchanges become one summary each,
      * only as many as the aim needs, sized before any summary is asked for. The exchanges
      * after them stay as they were, and no later step runs.
      */
@@ -974,30 +974,32 @@ public class CompactionContractTest {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(null);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        int aim = manager.effectiveLimit() - 2 * manager.roundFloor();
         ConversationContext context = TestModels.conversation(model);
         context.getMessages().add(user("USER-QUESTION", false));
-        // the repeated unit tokenizes about a tenth tighter than one copy of it, so each exchange is sized a little over a fifth of the trigger point
-        int each = (int)((manager.effectiveLimit() + manager.roundFloor()) / 5 * 1.15);
-        for (String call : List.of("A", "B", "C", "D", "E")) {
-            addExchange(context, call, each);
+        // twelve exchanges of one size; the repeated unit tokenizes about a tenth tighter than one copy of it, so together they are a little over the trigger point
+        int each = (int)((manager.effectiveLimit() + manager.roundFloor()) / 12 * 1.15);
+        for (int i = 1; i <= 12; i++) {
+            addExchange(context, "E" + i, each);
         }
         TokenLedger estimate = manager.estimate(context);
+        int aim = manager.aim(estimate);
         assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
-        int newest = manager.newestExchangeTokens(context, estimate);
-        int earlier = ContextWindowManager.history(estimate) - newest;
-        assertTrue(earlier > aim && earlier - newest < aim, "fixture: the four earlier exchanges are over the aim by less than one of them, at " + earlier + " with a newest exchange of " + newest);
-        Message second = context.getMessages().get(3);
-        Message newestCall = context.getMessages().get(9);
+        int one = manager.newestExchangeTokens(context, estimate);
+        assertTrue(one < aim, "fixture: one exchange is under the aim, so the sizing can leave an earlier one as it was, at " + one);
+        List<Message> before = List.copyOf(context.getMessages());
         manager.ensureFits(context, estimate);
-        assertEquals(List.of("LIGHT", "oldest 1"), compactor.steps,
-                "LIGHT first; it freed nothing here, so the oldest exchange was summarized, which the sizing said is enough, and nothing ran after it");
+        assertEquals(2, compactor.steps.size(), "LIGHT first; it freed nothing here, so the oldest exchanges were summarized once, as many as the sizing said, and nothing ran after them: " + compactor.steps);
+        assertEquals("LIGHT", compactor.steps.getFirst());
+        assertTrue(compactor.steps.getLast().startsWith("oldest "), compactor.steps.toString());
+        int summarized = Integer.parseInt(compactor.steps.getLast().substring("oldest ".length()));
+        assertTrue(summarized >= 1 && summarized < 11, "some of the eleven earlier exchanges were summarized and not all of them: " + summarized);
         TokenLedger left = manager.estimate(context);
-        assertTrue(ContextWindowManager.history(left) - manager.newestExchangeTokens(context, left) <= aim, "the history before the newest exchange is left two average rounds under its limit");
-        assertTrue(ContextWindowManager.history(left) > aim, "and the newest exchange, which no step here may shorten, is no part of that aim: with it the history is at " + ContextWindowManager.history(left));
-        assertEquals(10, context.getMessages().size(), "the question, one summary, and four exchanges of two messages each");
-        assertSame(second, context.getMessages().get(2), "the second exchange stands where the summary ends, as it was");
-        assertSame(newestCall, context.getMessages().get(8), "and the newest exchange is untouched");
+        int earlierLeft = ContextWindowManager.history(left) - manager.newestExchangeTokens(context, left);
+        assertTrue(earlierLeft <= aim, "the history before the newest exchange is left at the aim, at " + earlierLeft);
+        assertTrue(earlierLeft + one + (summarized - 1) * ContextWindowManager.SUMMARY_TOKENS > aim, "and one exchange fewer summarized would have left it over the aim, a summary counted as the sizing counts it");
+        assertEquals(1 + summarized + 2 * (12 - summarized), context.getMessages().size(), "the question, one summary for each exchange summarized, and the other exchanges of two messages each");
+        assertSame(before.get(1 + 2 * summarized), context.getMessages().get(1 + summarized), "the first exchange not summarized stands where the summaries end, as it was");
+        assertSame(before.get(23), context.getMessages().get(context.getMessages().size() - 2), "and the newest exchange is untouched");
     }
 
     /** One earlier exchange and a newest exchange of the given sizes, as one copy of the unit counts; repeated, the unit tokenizes about a tenth tighter. */
@@ -1023,7 +1025,7 @@ public class CompactionContractTest {
         ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, manager.effectiveLimit());
         TokenLedger estimate = manager.estimate(context);
         assertTrue(manager.needsCompaction(context, estimate), "fixture: past the trigger by more than a round at " + estimate.inputTokens());
-        assertTrue(manager.newestExchangeTokens(context, estimate) > manager.aim(context, estimate), "fixture: the newest exchange alone is over the aim, at " + manager.newestExchangeTokens(context, estimate));
+        assertTrue(manager.newestExchangeTokens(context, estimate) > manager.aim(estimate), "fixture: the newest exchange alone is over the aim, at " + manager.newestExchangeTokens(context, estimate));
         Message newestCall = context.getMessages().get(3);
         Message newestResults = context.getMessages().get(4);
         manager.ensureFits(context, estimate);
@@ -1090,7 +1092,8 @@ public class CompactionContractTest {
         ConversationContext context = conversationPastTheTrigger(manager);
         manager.ensureFits(context, manager.estimate(context));
         assertEquals(List.of("LIGHT"), compactor.steps, "LIGHT reached the aim, and nothing ran after it");
-        assertTrue(manager.estimate(context).inputTokens() <= manager.effectiveLimit() - 2 * manager.roundFloor());
+        TokenLedger left = manager.estimate(context);
+        assertTrue(ContextWindowManager.history(left) - manager.newestExchangeTokens(context, left) <= manager.aim(left), "the history before the newest exchange is at the aim");
     }
 
     /** The trigger is the margin kept at the model's hard context: a conversation past that context times the trigger is compacted though it is under the effective limit. */
@@ -1147,7 +1150,7 @@ public class CompactionContractTest {
         int fixed = estimate.inputTokens() - ContextWindowManager.history(estimate);
         assertTrue(fixed > model.getMaxContextTokens() / 3, "fixture: the system content takes a large share of the model's context, " + fixed);
         assertEquals(model.getMaxContextTokens() - fixed, manager.historyLimit(estimate), "the history has what the system content leaves of the model's context");
-        assertEquals(manager.historyLimit(estimate) - 2 * manager.roundFloor(), manager.aim(context, estimate), "and a compaction aims two rounds under that");
+        assertEquals((int)(manager.historyLimit(estimate) * ContextWindowManager.AIM_FRACTION), manager.aim(estimate), "and a compaction aims at a fifth of that");
     }
 
     /** A compaction moves what was declared after the first call into the head before its first step, and measures the history without it. */
@@ -1262,7 +1265,7 @@ public class CompactionContractTest {
         context.measuredBeforeCall(120_000);
         assertEquals(50_000, context.averageRoundTokens(), "two rounds, of 40,000 and of 60,000");
         assertEquals(50_000, manager.averageRound(context));
-        assertEquals(manager.effectiveLimit() / 2, manager.aim(context, manager.estimate(context)), "two rounds of 50,000 under the limit is less than half of it, so the aim is half the limit");
+        assertEquals(manager.effectiveLimit() / 5, manager.aim(manager.estimate(context)), "the aim is a fifth of the limit, whatever the round");
         context.measuredAfterCompaction(30_000);
         context.measuredBeforeCall(40_000);
         assertEquals(36_666, context.averageRoundTokens(), "the third round is counted from what the compaction left: 10,000");
@@ -1271,7 +1274,7 @@ public class CompactionContractTest {
         small.measuredBeforeCall(3_000);
         assertEquals(2_000, small.averageRoundTokens());
         assertEquals(manager.roundFloor(), manager.averageRound(small), "a round under the floor is taken as the floor");
-        assertEquals(manager.effectiveLimit() - 2 * manager.roundFloor(), manager.aim(small, manager.estimate(small)), "a small round aims two rounds under the limit");
+        assertEquals(manager.effectiveLimit() / 5, manager.aim(manager.estimate(small)), "a small round has the same aim");
         ConversationContext huge = TestModels.conversation(model);
         huge.measuredBeforeCall(1_000);
         huge.measuredBeforeCall(1_000 + 3 * manager.effectiveLimit());
@@ -1307,9 +1310,10 @@ public class CompactionContractTest {
         StringBuilder returned = new StringBuilder("{");
         int pages = 0;
         do {
-            for (int i = 0; i < 500; i++, pages++) {
+            for (int i = 0; i < 50; i++, pages++) {
                 ai.redouble.nucleo.harness.artifacts.WebPageArtifact page = new ai.redouble.nucleo.harness.artifacts.WebPageArtifact();
-                page.setUrl("https://example.org/a-page-with-a-long-address-to-fill-the-window/" + pages);
+                // the address is many times the length of the reference that stands for the page in the result, so the artifacts are most of the conversation
+                page.setUrl("https://example.org" + "/a-page-with-a-long-address-to-fill-the-window".repeat(24) + "/" + pages);
                 returned.append(pages == 0 ? "" : ",").append("\"p").append(pages).append("\":{\"@ref\":\"").append(context.getArtifactRegistry().register(page)).append("\"}");
             }
             OutgoingMessage<String> results = new OutgoingMessage<>(StringResponseHandler.instance);

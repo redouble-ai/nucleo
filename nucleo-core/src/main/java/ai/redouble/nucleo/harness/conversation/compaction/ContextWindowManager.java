@@ -48,9 +48,9 @@ import java.util.*;
  * prompt or many tools has the room of any other ({@link #historyLimit}). A compaction
  * starts when the history is over its room by more than one average round, since a
  * compaction rewrites messages the model has read and so costs the model's thinking and
- * the cached prefix; and it aims to leave the history two average rounds under its room,
- * and never less than half of it, so that the calls after it are not each compacted in turn
- * ({@link #ensureFits}).
+ * the cached prefix; and it aims to leave the history before the newest exchange at a fifth
+ * of its room ({@link #AIM_FRACTION}), so that the calls after it are not each compacted in
+ * turn ({@link #ensureFits}).
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2025-11-15)
@@ -75,15 +75,16 @@ public class ContextWindowManager {
      */
     static final double ROUND_FLOOR_FRACTION = 0.1;
     /**
-     * The least a compaction aims for, a fraction of the effective limit. Two average rounds
-     * under the limit is a size no step can reach when the rounds are large: the newest
-     * exchange, about one round, stays as it is, so an aim under it sends every compaction
-     * through to AGGRESSIVE for nothing. At a half, a conversation compacted when it is one
-     * round over the limit is still left two calls before the next compaction for any round
-     * up to half the limit. Measured on four recorded runs of 44 to 200 calls: a half added
-     * no compaction to any of them, two thirds added 9 to the 48 of the longest.
+     * What a compaction aims to leave of the history before the newest exchange, a fraction
+     * of the room the history has. A compaction starts one average round over the room, and
+     * the newest exchange, about one round, stays on top of what is left, so a fifth leaves
+     * four fifths of the room to grow into: eight rounds of the smallest size a round is
+     * counted as ({@link #ROUND_FLOOR_FRACTION}), three of a round a quarter of the room.
+     * Measured on four recorded runs of 44 to 200 calls, replayed at the default comfort
+     * window: at a half the longest was compacted before 73 of its 200 calls, at a fifth
+     * before 49, with the same number of summaries asked for within 3% (1,691 and 1,732).
      */
-    static final double AIM_FLOOR_FRACTION = 0.5;
+    static final double AIM_FRACTION = 0.2;
     private final ModelSpec model;
     private final Identifiable parent;
     private final int comfortContextTokens;
@@ -170,16 +171,14 @@ public class ContextWindowManager {
 
     /**
      * What a compaction aims to leave of the history before the newest exchange, which is
-     * what its steps before MAXIMUM may shorten: the room of the history
-     * ({@link #historyLimit}) less two average rounds, and never less than
-     * {@link #AIM_FLOOR_FRACTION} of that room. The newest exchange is counted on top of it
-     * by {@link #ensureFits}.
+     * what its steps before MAXIMUM may shorten: {@link #AIM_FRACTION} of the room of the
+     * history ({@link #historyLimit}), whatever the conversation's rounds. The newest
+     * exchange is counted on top of it by {@link #ensureFits}.
      *
      * @param estimate the model's estimate of the conversation, which says how much of it is no history
      */
-    int aim(ConversationContext context, TokenLedger estimate) {
-        int room = historyLimit(estimate);
-        return Math.max((int)(room * AIM_FLOOR_FRACTION), room - 2 * averageRound(context));
+    int aim(TokenLedger estimate) {
+        return (int)(historyLimit(estimate) * AIM_FRACTION);
     }
 
     /** The least the average round is taken as: {@link #ROUND_FLOOR_FRACTION} of the effective limit. */
@@ -208,8 +207,8 @@ public class ContextWindowManager {
 
     /**
      * Ensures the conversation fits within acceptable limits, compacting if needed, and aims
-     * to leave its history before the newest exchange two average rounds under the room it
-     * has ({@link #aim}), so that the calls after it are not each compacted in turn. The
+     * to leave its history before the newest exchange at a fifth of the room it has
+     * ({@link #aim}), so that the calls after it are not each compacted in turn. The
      * newest exchange is no part of the aim, because no step before MAXIMUM shortens it; it
      * counts in one way only: a step's result is also one no compaction would be started for
      * ({@link #needsCompaction}). The steps, each followed by one
@@ -266,7 +265,7 @@ public class ContextWindowManager {
         // The aim is for what the steps before MAXIMUM may shorten, so the newest exchange is
         // counted on top of it; and the whole is never aimed past where a compaction starts
         int newest = newestExchangeTokens(current, before);
-        int aim = Math.min(aim(current, before) + newest, historyLimit(before) + averageRound(current));
+        int aim = Math.min(aim(before) + newest, historyLimit(before) + averageRound(current));
         log.info("Context needs compaction: {} tokens, {} of them history, {} of that the newest exchange, aiming for a history of {}",
                 Formats.compactNumber(before.inputTokens()), Formats.compactNumber(history(before)), Formats.compactNumber(newest), Formats.compactNumber(aim));
         // The artifacts go first: the registry holds them, a model reads them by reference,

@@ -10,9 +10,9 @@ group `ai.redouble`; a published version is never changed in place.
   no step before `MAXIMUM` shortens. When that exchange was larger than the aim by itself,
   no step could reach the aim, and every such compaction went on to `AGGRESSIVE` and made
   one summary of the earlier history, replacing the summaries `LIGHT` had just written. The
-  aim (`ContextWindowManager.aim`) is now for the history before the newest exchange, and a
-  compaction ends at the mildest step that reaches it and leaves the whole where no
-  compaction would be started.
+  aim (`ContextWindowManager.aim`) is now for the history before the newest exchange, a
+  fifth of the comfort window, and a compaction ends at the mildest step that reaches it
+  and leaves the whole where no compaction would be started.
 - **A long chat can now be compacted to fit.** What a person said used to be kept word for
   word at every level of compaction, so a chat grew until its questions alone exceeded the
   model's context and the call was refused with `ContextOverflowException`.
@@ -132,7 +132,7 @@ group `ai.redouble`; a published version is never changed in place.
   level that brought it back under, however little room was left, so a long run was
   compacted on every second call. It is now measured in the conversation's own rounds: it
   starts when the conversation is over the comfort window by more than one average round,
-  and aims to leave it two average rounds under, never less than half the comfort window.
+  and aims to leave the history before the newest exchange at a fifth of the comfort window.
   `LIGHT` runs first; the oldest exchanges
   then become one summary each, only as many as the aim needs, sized before any summary is
   asked for; and `AGGRESSIVE` follows when that is not enough. On four recorded runs of 44

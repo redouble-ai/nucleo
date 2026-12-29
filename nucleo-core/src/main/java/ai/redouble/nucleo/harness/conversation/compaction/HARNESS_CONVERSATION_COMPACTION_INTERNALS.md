@@ -46,8 +46,8 @@ window manager is never applied to them, so compaction does not recurse.
 
 ## The ladder
 
-`ensureFits` aims to leave the history before the newest exchange two average rounds under
-its room, never less than `AIM_FLOOR_FRACTION` of it (`aim`). The newest exchange is
+`ensureFits` aims to leave the history before the newest exchange at `AIM_FRACTION` of its
+room (`aim`). The newest exchange is
 measured once (`newestExchangeTokens`) and counted on top of the aim, and the line the
 steps are compared with is never above the one a compaction is started at
 (`historyLimit` plus `averageRound`). The walk ends at the first step that reaches it: the removal of the artifacts shown before the model's
