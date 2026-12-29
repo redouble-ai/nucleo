@@ -17,7 +17,7 @@ import static ai.redouble.nucleo.events.EventFixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The four retry signals a person sees: each renders its message from what it carries, is a
+ * The five retry signals a person sees: each renders its message from what it carries, is a
  * status update rather than a phase, and names itself in its title. A rate limit tells the
  * acceleration case apart from the capacity case; a missing delay reads as zero seconds.
  *
@@ -82,6 +82,18 @@ class RetryEventContractTest {
         assertEquals("gpt-x", event.getModelName());
         assertEquals(MsgType.STATUS_UPDATE, event.msgType());
         assertEquals("Response Correction Retry", event.title());
+        assertEquals(event.message(), event.getHumanMessage());
+    }
+
+    @Test
+    void aModelChangeRetryNamesBothEntriesAndTheFailure() {
+        ModelChangeRetryEvent event = new ModelChangeRetryEvent(s, "gpt-x", "gpt-y", "UnauthorizedException");
+        assertEquals("Model call on gpt-x failed (UnauthorizedException). Retrying on gpt-y.", event.message());
+        assertEquals("gpt-x", event.getFromModel());
+        assertEquals("gpt-y", event.getToModel());
+        assertEquals("UnauthorizedException", event.getFailureSummary());
+        assertEquals(MsgType.STATUS_UPDATE, event.msgType());
+        assertEquals("Model Change Retry", event.title());
         assertEquals(event.message(), event.getHumanMessage());
     }
 }

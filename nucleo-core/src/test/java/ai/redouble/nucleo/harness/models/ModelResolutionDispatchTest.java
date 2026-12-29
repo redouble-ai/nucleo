@@ -20,7 +20,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * The dispatcher's resolution step, end to end through real job submission: a declared
  * grade resolves through the configured picker and prices before acquisition; an
- * envelope-refused grade is served from the nearest permitted rung; a transparent retry re-mints a
+ * envelope-refused grade fails by default and is served from the nearest permitted rung where
+ * the deployment allows a weaker model; a transparent retry re-mints a
  * fresh binding and hands the picker the attempt history; and getRequirements() is
  * captured exactly once at submit plus once per attempt - never more.
  *
@@ -174,11 +175,24 @@ class ModelResolutionDispatchTest {
     }
 
     @Test
-    void envelopeRefusedGradeIsServedFromTheNearestPermittedRung() throws Exception {
+    void envelopeRefusedGradeIsServedFromTheNearestPermittedRungWhereTheDeploymentAllowsWeaker() throws Exception {
         // the suite's MEGA entry requires data sharing and the sealed envelope forbids it: the job
-        // runs on the XL entry, below the grade it declared, rather than failing
-        FlatJob job = new FlatJob(Job.workflow("test-user", "resolution-refused"), Grade.MEGA);
-        assertEquals(TestModels.grade(Grade.XL).getId(), JobDispatcher.getInstance().submit(job).get());
+        // fails by default, and runs on the XL entry, below the grade it declared, in a
+        // deployment that turned the weaker fallback on
+        FlatJob refused = new FlatJob(Job.workflow("test-user", "resolution-refused-default"), Grade.MEGA);
+        ExecutionException failure = assertThrows(ExecutionException.class,
+                () -> JobDispatcher.getInstance().submit(refused).get());
+        assertTrue(String.valueOf(failure.getCause().getMessage()).contains("grade MEGA can serve"),
+                String.valueOf(failure.getCause().getMessage()));
+        ModelSettings settings = Settings.get(ModelSettings.class);
+        try {
+            settings.fallbackToWeaker = true;
+            FlatJob job = new FlatJob(Job.workflow("test-user", "resolution-refused"), Grade.MEGA);
+            assertEquals(TestModels.grade(Grade.XL).getId(), JobDispatcher.getInstance().submit(job).get());
+        }
+        finally {
+            settings.fallbackToWeaker = false;
+        }
     }
 
     @Test

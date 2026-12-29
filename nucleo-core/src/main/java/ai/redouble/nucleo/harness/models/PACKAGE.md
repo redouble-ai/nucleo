@@ -32,12 +32,16 @@ discovery applies this rule when it writes an entry
 ([Discovering an account's models](discovery/PACKAGE.md)), and a person moves a model in
 the catalog when it is wrong.
 
-Two things follow. A deployment with one model, whatever its grade, runs every job on it:
-a job asking for less is served from above, a job asking for more from below, each with its
-warning, so code written for the whole ladder runs anywhere. And a deployment that would
-rather refuse than stray can say so: `ModelSettings.fallbackToStronger` and
-`ModelSettings.fallbackToWeaker`, both on by default, switch the two directions off, and a
-job the walk cannot serve then fails with a `ModelResolutionError` naming what to provide.
+Two things follow. A job asking for less than the deployment can call is served from above,
+with a warning, so a deployment with one strong model runs every job up to that model's
+grade on it. A job asking for more than the deployment can call is refused with a
+`ModelResolutionError` naming what to provide: work that runs on a weaker model than it
+declared loses quality with nothing in its result to say why, and a missing credential is
+better seen as an error. Both directions are settings. `ModelSettings.fallbackToWeaker`, off
+by default, lets the nearest grade below serve such a job with its warning, which is how a
+deployment with one small model runs code written for the whole ladder.
+`ModelSettings.fallbackToStronger`, on by default, switches the upward direction off for a
+deployment that would rather refuse than stray.
 
 One more value sits beside the rungs: `Grade.CEILING`, the strongest model this application
 may call, whatever that is. A job that always wants the best model available, a chat with a
@@ -310,6 +314,33 @@ Bedrock library ships `BedrockOnlyModelPicker` and `ZdrOnlyModelPicker`, which k
 substitutes on Bedrock, and on Bedrock at zero data retention. A deployment whose only
 policy is the failover route extends `DefaultModelPicker` and overrides
 `eligibleForFailover` alone, keeping the pins.
+
+### What to do when a model call fails is the picker's decision
+
+When a model call of a job fails, whatever the failure, the dispatcher asks the picker again
+which entry serves the job, with the failed attempt in `Situation.getAttempts()`: the entry
+that was called and the exception it raised. The picker interprets it:
+
+- **It answers with another entry.** The job is run again on that entry, and a
+  `ModelChangeRetryEvent` names the two entries and the failure
+  ([Retry events](../../events/retry/PACKAGE.md))
+- **It answers with the entry that failed.** The job ends as it would have: run again after
+  the wait when the failure is a retry signal
+  ([Retry signals](../errors/retry/PACKAGE.md)), failed with the failure when it is any other
+- **Every re-run counts on the job's `getUpstreamRetries()`**, the one counter the retry
+  signals count on. A job with none left fails without the picker being asked
+
+The pickers Nucleo ships answer a failure that is no retry signal with the entry that failed,
+so a deployment that has written no policy of its own sees its jobs fail where they always
+did. Whether a job moves to another model after a rejected credential or a withdrawn model,
+to which one and across which providers, is a deployment's own decision, and its picker is
+where it is written. The resolution gate judges the picker's answer after a failure as it
+judges its first one.
+
+The picker is not asked in four cases: a call that already delivered streamed text to its
+consumer, which is never run again; a guardrail's refusal or a provider's refusal of the
+content, because routing around a refusal defeats it; a seat pinned to one entry, which is
+not the picker's to answer; and a job that ended on anything but a model call.
 
 The deployment declares its picker once, at start-up, with `ModelPickers.use(picker)`, or
 names a class without constructor arguments in `ModelSettings.pickerClass`. A picker may

@@ -12,6 +12,7 @@ import ai.redouble.nucleo.harness.llm.*;
 import ai.redouble.nucleo.harness.models.*;
 
 import java.time.*;
+import java.util.concurrent.atomic.*;
 import java.util.function.*;
 
 /**
@@ -41,7 +42,7 @@ class ObservableLLMClient implements LLMClient {
             return response;
         }
         catch (TokenEstimateExceedsLimitException | RuntimeException e) {
-            recordFailure(request, startTime, e);
+            recordFailure(request, startTime, e, false);
             throw e;
         }
     }
@@ -49,16 +50,24 @@ class ObservableLLMClient implements LLMClient {
     @Override
     public <T> LLMResponse<T> streamResponse(LLMRequest<T> request, Consumer<StreamChunk> chunkHandler) throws TokenEstimateExceedsLimitException {
         Instant startTime = Instant.now();
+        // Whether the consumer was handed anything: a failed call that delivered a chunk is
+        // recorded as such, and the dispatcher never runs it again
+        AtomicBoolean chunkDelivered = new AtomicBoolean();
+        Consumer<StreamChunk> trackedHandler = chunk -> {
+            chunkDelivered.set(true);
+            chunkHandler.accept(chunk);
+        };
         try {
-            LLMResponse<T> response = delegate.streamResponse(request, chunkHandler);
+            LLMResponse<T> response = delegate.streamResponse(request, trackedHandler);
             if (response.getStartTime() == null) {
                 response.setStartTime(startTime);
             }
+            response.setChunksDelivered(chunkDelivered.get());
             jobContext.addLlmResponse(response);
             return response;
         }
         catch (TokenEstimateExceedsLimitException | RuntimeException e) {
-            recordFailure(request, startTime, e);
+            recordFailure(request, startTime, e, chunkDelivered.get());
             throw e;
         }
     }
@@ -67,10 +76,13 @@ class ObservableLLMClient implements LLMClient {
      * Records a call that produced no response, so the input log is persisted with the
      * failure. A truncation retry IS the max_tokens stop reason: the failed response is
      * labelled so the recorded call is queryable by it instead of landing as UNKNOWN, the default on
-     * this fresh response, which is not the truncated one the delegate produced.
+     * this fresh response, which is not the truncated one the delegate produced. The record
+     * carries the exception itself, which is how the dispatcher tells a job that ended on a
+     * failed model call from one that ended on anything else.
      */
-    private <T> void recordFailure(LLMRequest<T> request, Instant startTime, Exception e) {
+    private <T> void recordFailure(LLMRequest<T> request, Instant startTime, Exception e, boolean chunksDelivered) {
         LLMResponse<T> failed = new LLMResponse<>(request);
+        failed.setChunksDelivered(chunksDelivered);
         failed.setStartTime(startTime);
         failed.setEndTime(Instant.now());
         failed.setSuccessful(false);

@@ -39,10 +39,13 @@ public class ModelSettings extends Settings {
 
     /**
      * Whether {@link DefaultModelPicker} serves a request from a grade below its own when
-     * nothing of its grade or above can serve it. Off, such a request is refused with a
-     * {@link ModelResolutionError} rather than run on a model weaker than the work declared.
+     * nothing of its grade or above can serve it. Off, which is the default, such a request
+     * is refused with a {@link ModelResolutionError} rather than run on a model weaker than
+     * the work declared: a missing credential then shows as an error that names what to
+     * provide, where a weaker model would show as answers of lower quality and nothing to
+     * say why. A deployment that accepts the weaker model turns this on.
      */
-    public volatile boolean fallbackToWeaker = true;
+    public volatile boolean fallbackToWeaker = false;
 
     /**
      * Bedrock Mantle project (workspace) id whose data retention mode is

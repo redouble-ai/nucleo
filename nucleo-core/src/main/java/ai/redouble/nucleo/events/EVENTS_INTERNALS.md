@@ -35,7 +35,8 @@ JobEvent (unsealed contract - framework categories below, plus room for app-spec
 │   ├── RateLimitRetryEvent (final) - 429 transparent retries
 │   ├── TransientErrorRetryEvent (final) - 5xx fault AND 529 overload retries (the error details distinguish them)
 │   ├── OutputTruncationRetryEvent (final)
-│   └── ResponseCorrectionRetryEvent (final)
+│   ├── ResponseCorrectionRetryEvent (final)
+│   └── ModelChangeRetryEvent (final) - a failed model call the picker answered with another entry
 │
 ├── NotificationEvent (sealed) - discrete user notifications
 │   └── UserNotificationEvent (final)

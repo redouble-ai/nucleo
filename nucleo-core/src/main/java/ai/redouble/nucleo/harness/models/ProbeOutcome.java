@@ -17,16 +17,24 @@ import java.util.*;
  *
  * <p>{@link Classification} separates "the model is down" from "the model is busy" and
  * "our key is wrong": only {@link Classification#AVAILABILITY} failures count toward a
- * picker's turnoff policy - a 429 or a rotated key must never silently remove a healthy
- * model. An {@link Status#EXCLUDED} outcome records a compliance-envelope refusal and is
- * neither a success nor a failure.
+ * picker's turnoff policy - a rate limit, an overload or a rotated key must never silently
+ * remove a healthy model. Busy, {@link Classification#THROTTLE}, is a model that answered it
+ * has no capacity for this call: a rate limit of the account or an overload of the provider.
+ *
+ * <p>Two statuses record an entry that was not pinged, and each is neither a success nor a
+ * failure: {@link Status#EXCLUDED}, a compliance-envelope refusal, and
+ * {@link Status#NOT_CALLABLE}, an entry the deployment cannot call whatever the model's
+ * state, for example one whose provider has no credential. {@link #getErrorMessage()} then
+ * says what is missing. A picker already passes such an entry over by what the deployment
+ * holds, so the outcome is a record for whoever reads the probe's history and changes no
+ * pick.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-08-29)
  */
 public class ProbeOutcome {
 
-    public enum Status {OK, FAILED, EXCLUDED}
+    public enum Status {OK, FAILED, EXCLUDED, NOT_CALLABLE}
 
     /** What kind of failure this is; null unless {@link #getStatus()} is FAILED. */
     public enum Classification {AVAILABILITY, THROTTLE, AUTH, OTHER}

@@ -81,6 +81,11 @@ jobs above the call receive a failure and run once.
 
 ## What no retry fixes
 
+A failure below is not waited out. A deployment whose picker answers a failed call with
+another model still has the job run again there
+([The catalog, grades and the picker](../../models/PACKAGE.md)); the pickers Nucleo ships
+do not.
+
 - `QuotaExhaustedException` - the provider account is out of money. It is never retried,
   because waiting cannot improve it; the fix is to fund the account or raise its spend
   budget. The message names the provider, the account, the model when known, and the

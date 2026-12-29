@@ -199,8 +199,11 @@ sees its workflow's terminal event on both outcomes.
 **Re-runs.** An `UpstreamRetryException` re-runs the attempt transparently: the resources close
 first, the thread waits a random delay in the signal's own jitter window multiplied by the
 attempt number (at most tenfold, and never past 300 seconds), and the next attempt re-captures
-requirements, re-resolves models with the failed attempts as history, and re-admits. The
-re-runs are counted on one shared counter per execution against the job's own budget,
+requirements, re-resolves models with the failed attempts as history, and re-admits. A model
+call that failed with anything else re-runs the attempt only when the picker, asked again
+with that failure in the history, answers another entry, and then at once, with no wait
+([Inside the catalog and the picker](models/HARNESS_MODELS_INTERNALS.md)). The
+re-runs of both kinds are counted on one shared counter per execution against the job's own budget,
 `Job.getUpstreamRetries()` (`Job.DEFAULT_UPSTREAM_RETRIES`, three, unless the job or its caller
 set another: every re-run is minutes of scaled pacing a caller waits behind, and a fault still
 there after a few is an outage or an unservable request; a thinker hands its budget to every

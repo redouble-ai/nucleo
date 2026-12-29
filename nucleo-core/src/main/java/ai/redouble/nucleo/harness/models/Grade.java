@@ -11,9 +11,11 @@ import java.util.*;
 /**
  * The capability ladder a seat declares its grade on. A spec's grade is its rung; a seat's
  * grade is the rung its work asks for, served by an entry of that rung when the deployment
- * can call one, else by the nearest rung above, else by the nearest below, with a warning in
- * the log each time the picker moves ({@link DefaultModelPicker}; the two fallbacks are
- * {@link ModelSettings#fallbackToStronger} and {@link ModelSettings#fallbackToWeaker}).
+ * can call one, else by the nearest rung above, with a warning in the log each time the picker
+ * moves, else refused. A deployment that turns {@link ModelSettings#fallbackToWeaker} on has
+ * the nearest rung below serve it in place of the refusal, and one that turns
+ * {@link ModelSettings#fallbackToStronger} off closes the rungs above
+ * ({@link DefaultModelPicker}).
  *
  * <p>A model's rung is decided by its vendor's own tier and its generation, never by its
  * price: the nano, micro and lite tier is {@link #MICRO}; mini, small, haiku, flash and luna

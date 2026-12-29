@@ -5,6 +5,38 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A deployment's picker is now handed every failed model call, whatever the failure.**
+  The dispatcher used to ask the picker again only after a retry signal: a 429, a 529, a 5xx
+  or a connection failure. A rejected credential, a withdrawn model or an endpoint that
+  answers 404 ended the job without the picker learning of it, so a deployment could write
+  no policy for them. The dispatcher now asks again after any failed model call, with the
+  entry that was called and the exception it raised in `Situation.getAttempts()`. A picker
+  that answers with another entry has the job run again on it, counted on the job's
+  `getUpstreamRetries()`, and the new `ModelChangeRetryEvent` names the two entries and the
+  failure; it is now also published when a retry signal moves a job to another entry. A
+  picker that answers with the entry that failed leaves the job to end as it did before,
+  and the pickers Nucleo ships do that, so nothing changes for a deployment without a
+  policy of its own. The picker is not asked about a call that delivered streamed text, a
+  refusal of the content, a pinned seat, or a job that ended on anything but a model call.
+  Breaking: `RetryEvent` has a fifth member, so a `switch` over the family that names every
+  member needs an arm for `ModelChangeRetryEvent`.
+- **A job is no longer served by a weaker model than it declared unless the deployment says
+  so.** `ModelSettings.fallbackToWeaker` (`nucleo.model.fallback-to-weaker`) is now off by
+  default. A request with nothing callable at its grade or above used to run on the nearest
+  grade below with a warning in the log, so a missing credential showed as answers of lower
+  quality with nothing in them to say why. It is now refused with a `ModelResolutionError`
+  that names what to provide. A request declaring `Grade.CEILING` is served from the
+  strongest entry downward as before. Breaking: a deployment that relies on the weaker
+  model, one small model serving every grade for example, sets the property to `true`.
+- **A ping the provider answers with an overload is now classified as busy.**
+  `CatalogPing.classify` used to report an `OverloadRetryException` as `AVAILABILITY`, the
+  classification of a model that is down, so an overloaded ping counted toward turning a
+  healthy model off. It is now `THROTTLE`, as a rate limit is.
+- **A probe can now record an entry it did not ping because the deployment cannot call it.**
+  `ProbeOutcome.Status.NOT_CALLABLE` stands beside `EXCLUDED`: neither a success nor a
+  failure, with what is missing in the outcome's error message. A picker counts it toward
+  nothing. Breaking: a `switch` over `ProbeOutcome.Status` that names every value needs an
+  arm for it.
 - **A tool or a skill can now depend on other tools and skills.** `@Requires` and
   `@Suggests` on a tool class, and `requires` and `suggests` in a `SKILL.md`, name them. A
   required dependency is held from the first turn wherever its dependent is offered, and a

@@ -41,15 +41,16 @@ import java.util.function.*;
  *       logged once per seat and grade. A deployment with one strong model runs every seat up
  *       to that model's grade on it. {@link ModelSettings#fallbackToStronger} off skips this
  *       step.</li>
- *   <li>Nothing at the grade or above: the same two steps at each grade below, nearest first,
- *       logged once per seat and grade, saying the request is served below the grade it
- *       declared. A model call served by a weaker model with a warning in the log beats one
- *       that is not served, so a deployment with one small model answers every seat.
- *       {@link ModelSettings#fallbackToWeaker} off skips this step, and so does a declared
- *       window that refused an entry at the grade or above: a window never moves a request to
- *       a weaker grade. Entries that could serve the request and are all too small refuse it
- *       with an {@code UncorrectableRuntimeLLMException} stating the declared window and the
- *       largest one available.</li>
+ *   <li>Nothing at the grade or above, in a deployment that turned
+ *       {@link ModelSettings#fallbackToWeaker} on: the same two steps at each grade below,
+ *       nearest first, logged once per seat and grade, saying the request is served below the
+ *       grade it declared. The setting is off by default, and the request is then refused
+ *       naming what to provide: work that runs on a weaker model than it declared loses
+ *       quality with nothing in its result to say why. On, the step is still skipped by a
+ *       declared window that refused an entry at the grade or above: a window never moves a
+ *       request to a weaker grade. Entries that could serve the request and are all too small
+ *       refuse it with an {@code UncorrectableRuntimeLLMException} stating the declared window
+ *       and the largest one available.</li>
  *   <li>Nothing the walk reached can serve the request: a {@link ModelResolutionError} naming,
  *       per provider in the pool, what to provide - the deployment cannot serve the seat,
  *       which is a broken deployment, not a correctable fault.</li>

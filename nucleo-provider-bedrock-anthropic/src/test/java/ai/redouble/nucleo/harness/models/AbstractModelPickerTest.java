@@ -93,12 +93,13 @@ class AbstractModelPickerTest {
     }
 
     @Test
-    void throttleAuthAndExclusionNeverTurnOff() {
+    void throttleAuthAndAnEntryThatWasNotPingedNeverTurnOff() {
         PinnedToSmall picker = new PinnedToSmall();
         String id = TestModels.small().getId();
         picker.recordProbe(outcome(id, ProbeOutcome.Status.FAILED, ProbeOutcome.Classification.THROTTLE, Instant.now()));
         picker.recordProbe(outcome(id, ProbeOutcome.Status.FAILED, ProbeOutcome.Classification.AUTH, Instant.now()));
         picker.recordProbe(outcome(id, ProbeOutcome.Status.EXCLUDED, null, Instant.now()));
+        picker.recordProbe(outcome(id, ProbeOutcome.Status.NOT_CALLABLE, null, Instant.now()));
         assertEquals(id, picker.provide(seat(), new Situation()).getId());
     }
 

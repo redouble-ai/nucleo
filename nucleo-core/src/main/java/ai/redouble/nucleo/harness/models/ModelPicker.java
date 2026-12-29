@@ -24,6 +24,13 @@ import java.util.*;
  * own business. Stickiness is not a framework mechanism: the situation carries the
  * prior spec and a policy that wants stickiness returns it.
  *
+ * <p>A failed model call is the picker's to interpret. The dispatcher asks again with the
+ * failed attempt, the entry that was called and the exception it raised, added to
+ * {@link Situation#getAttempts()}, whatever the failure. Another entry runs the job again on
+ * it; the entry that failed ends the job as the failure would have, which is what a picker
+ * that does not read the attempts answers. The picker may be asked twice about one failure
+ * and must answer the same situation the same way both times.
+ *
  * <p>An interface deliberately: implementations range from a lambda pinning a grade map
  * to stateful classes (memoized health tables, sticky A/B hashing), composed by ordinary
  * delegation - a deployment picker wrapping another for the seats it does not care

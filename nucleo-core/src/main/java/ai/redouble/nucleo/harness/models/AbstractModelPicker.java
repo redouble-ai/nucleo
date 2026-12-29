@@ -368,8 +368,9 @@ public abstract class AbstractModelPicker implements ModelPicker {
                         consecutive++;
                     }
                 }
-                // EXCLUDED touches neither aggregate: a compliance refusal says nothing about availability
-                case EXCLUDED -> {}
+                // Neither touches an aggregate: a compliance refusal and an entry the deployment
+                // cannot call were not pinged, so they say nothing about availability
+                case EXCLUDED, NOT_CALLABLE -> {}
             }
             return new SpecHealth(lastSuccess, lastFailure, consecutive, outcome);
         });

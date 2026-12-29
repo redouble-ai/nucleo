@@ -318,8 +318,9 @@ public final class CatalogPing {
     }
 
     /**
-     * Availability-shaped failures mean "down"; a 429 means "busy" and a rejected credential
-     * means "the configuration is wrong" - both are reported as such, never as the model
+     * Availability-shaped failures mean "down"; a rate limit and an overload both mean "busy",
+     * the model answering that it has no capacity for this call, and a rejected credential
+     * means "the configuration is wrong" - each is reported as such, never as the model
      * being unavailable. The failure is judged by the first exception in its cause chain that
      * says one of these, so a signal the dispatcher wrapped on its way out is read as itself.
      */
@@ -346,7 +347,7 @@ public final class CatalogPing {
     private static ProbeOutcome.Classification classifyOne(Throwable e) {
         return switch (e) {
             case RateLimitRetryException rateLimited -> ProbeOutcome.Classification.THROTTLE;
-            case OverloadRetryException overloaded -> ProbeOutcome.Classification.AVAILABILITY;
+            case OverloadRetryException overloaded -> ProbeOutcome.Classification.THROTTLE;
             case TransientErrorRetryException transientError -> ProbeOutcome.Classification.AVAILABILITY;
             case UnauthorizedException unauthorized -> ProbeOutcome.Classification.AUTH;
             case ExternalServiceException external -> ProbeOutcome.Classification.AVAILABILITY;

@@ -19,15 +19,16 @@ import java.util.*;
  *
  * <p>Deliberately NOT a sealed hierarchy of consultation kinds: the framework cannot
  * enumerate why a deployment would switch models, so the moments ("seating" = no
- * history, "upstream failure" = a retry attempt carrying its attempt record,
+ * history, "failed model call" = a retry signal or any other failure of a model call,
+ * carried as its attempt record,
  * "semantic failure" = verdicts accumulated by the thinker loop) are contents of the
  * situation, never a closed type vocabulary.
  *
  * <p>History entries carry the actual exceptions - the existing sealed families
- * ({@code UpstreamRetryException}, {@code LLMReadableException}) ARE the outcome
- * vocabulary; no third taxonomy exists. Guardrail refusals never enter history: the
- * single framework-owned population site does not append them, because routing around
- * a guardrail is defeating it.
+ * ({@code UpstreamRetryException}, {@code LLMReadableException}) and whatever a provider's
+ * client raised ARE the outcome vocabulary; no third taxonomy exists. A guardrail's refusal
+ * and a provider's refusal of the content never enter history: the single framework-owned
+ * population site does not append them, because routing around a refusal is defeating it.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-08-28)

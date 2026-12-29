@@ -29,12 +29,14 @@ import static org.junit.jupiter.api.Assertions.*;
  * entry of the order that cannot serve is skipped for the next; with nothing of the order
  * qualifying, the grade's other qualifying entries fill in cheapest first by list price (an
  * unpriced one after every priced one); a grade with nothing qualifying is served by the nearest
- * grade above, else the nearest below, each fallback switched off by its {@link ModelSettings}
- * flag; a {@code CEILING} request is served from MEGA downward whatever the flags say; and
- * nothing the walk reached raises {@link ModelResolutionError} naming what to provide - a
- * deployment that cannot serve a seat at all is broken, not correctable. The embeddings and
- * decision declarations are single pins. The ceiling is never declared: it is the highest rung
- * with a callable entry. "Can call" is injected, so no credential store is consulted.
+ * grade above, unless {@link ModelSettings#fallbackToStronger} is switched off, and by the
+ * nearest below only where {@link ModelSettings#fallbackToWeaker} is switched on, so by default
+ * a request with nothing at its grade or above is refused; a {@code CEILING} request is served
+ * from MEGA downward whatever the flags say; and nothing the walk reached raises
+ * {@link ModelResolutionError} naming what to provide - a deployment that cannot serve a seat
+ * at all is broken, not correctable. The embeddings and decision declarations are single pins.
+ * The ceiling is never declared: it is the highest rung with a callable entry. "Can call" is
+ * injected, so no credential store is consulted.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-09-11)
@@ -197,7 +199,7 @@ class DefaultModelPickerTest {
         DefaultModelPicker picker = picker(spec -> false);
         ModelResolutionError ex = assertThrows(ModelResolutionError.class,
                 () -> picker.provide(seat(Grade.MEDIUM), situation()));
-        assertTrue(ex.getMessage().contains("MEDIUM, above or below"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("MEDIUM or above"), "the grades below were never searched: " + ex.getMessage());
         assertTrue(ex.getMessage().contains("[openai]"), ex.getMessage());
         assertTrue(ex.getMessage().contains("no provider artifact"), ex.getMessage());
     }
@@ -212,14 +214,35 @@ class DefaultModelPickerTest {
         assertEquals("only-xl", picker(spec -> spec.getGrade() == Grade.XL).provide(seat(Grade.MICRO), situation()).getId());
     }
 
+    /**
+     * A request is never served below the grade it declared unless the deployment said so: work
+     * on a weaker model loses quality with nothing in its result to say why, and a refusal names
+     * what to provide.
+     */
     @Test
-    void aGradeWithNothingAtOrAboveIsServedByTheNearestGradeBelow() {
-        // MEGA has no entry and nothing is above it: the seat runs on only-xl, below the grade it declared
-        DefaultModelPicker picker = picker(spec -> true);
-        assertEquals("only-xl", picker.provide(seat(Grade.MEGA), situation()).getId());
-        assertEquals("only-xl", picker.describePins().get(Grade.MEGA).getId(), "the stand-in is reported as the grade's choice");
-        // with XL gone too, the walk continues down to live-large
-        assertEquals("live-large", picker(spec -> spec.getGrade() != Grade.XL).provide(seat(Grade.MEGA), situation()).getId());
+    void aGradeWithNothingAtOrAboveIsRefusedByDefault() {
+        assertFalse(new ModelSettings().fallbackToWeaker, "the weaker fallback is off until a deployment turns it on");
+        // MEGA has no entry and nothing is above it; only-xl, one grade below, could be called
+        ModelResolutionError refused = assertThrows(ModelResolutionError.class,
+                () -> picker(spec -> true).provide(seat(Grade.MEGA), situation()));
+        assertTrue(refused.getMessage().contains("grade MEGA can serve"), "the grade alone was searched: " + refused.getMessage());
+    }
+
+    @Test
+    void aGradeWithNothingAtOrAboveIsServedByTheNearestGradeBelowWhereTheDeploymentAllowsIt() {
+        ModelSettings settings = Settings.get(ModelSettings.class);
+        try {
+            settings.fallbackToWeaker = true;
+            // MEGA has no entry and nothing is above it: the seat runs on only-xl, below the grade it declared
+            DefaultModelPicker picker = picker(spec -> true);
+            assertEquals("only-xl", picker.provide(seat(Grade.MEGA), situation()).getId());
+            assertEquals("only-xl", picker.describePins().get(Grade.MEGA).getId(), "the stand-in is reported as the grade's choice");
+            // with XL gone too, the walk continues down to live-large
+            assertEquals("live-large", picker(spec -> spec.getGrade() != Grade.XL).provide(seat(Grade.MEGA), situation()).getId());
+        }
+        finally {
+            settings.fallbackToWeaker = false;
+        }
     }
 
     /**
@@ -232,6 +255,7 @@ class DefaultModelPickerTest {
         ModelSettings settings = Settings.get(ModelSettings.class);
         try {
             settings.fallbackToStronger = false;
+            settings.fallbackToWeaker = true;
             // MEDIUM's only entry is unservable; above is closed, so the walk goes below to SMALL's order
             assertEquals("pinned-small", picker(spec -> true).provide(seat(Grade.MEDIUM), situation()).getId());
             settings.fallbackToWeaker = false;
@@ -249,7 +273,7 @@ class DefaultModelPickerTest {
         }
         finally {
             settings.fallbackToStronger = true;
-            settings.fallbackToWeaker = true;
+            settings.fallbackToWeaker = false;
         }
     }
 
@@ -271,15 +295,25 @@ class DefaultModelPickerTest {
     }
 
     /**
-     * An envelope that refuses every entry of the grade and of every grade above is served from
-     * below: the walk passes over a refused entry and never serves one.
+     * The walk passes over an entry the envelope refuses and never serves one. With every entry
+     * of the grade and of every grade above refused, the request is refused by default and is
+     * served from below in a deployment that allows a weaker model.
      */
     @Test
-    void anEnvelopeRefusedGradeWalksUpThenDown() {
+    void anEnvelopeRefusedGradeWalksUpThenDownWhereTheDeploymentAllowsWeaker() {
         Situation refusing = new Situation();
         refusing.setEnvelope(spec -> spec.getGrade() != Grade.LARGE && spec.getGrade() != Grade.XL);
-        assertEquals("pinned-small", picker(spec -> true).provide(seat(Grade.LARGE), refusing).getId(),
-                "LARGE and XL refused, MEGA empty: the nearest permitted entry is SMALL's default");
+        assertThrows(ModelResolutionError.class, () -> picker(spec -> true).provide(seat(Grade.LARGE), refusing),
+                "LARGE and XL refused, MEGA empty, and nothing moves the request below its grade");
+        ModelSettings settings = Settings.get(ModelSettings.class);
+        try {
+            settings.fallbackToWeaker = true;
+            assertEquals("pinned-small", picker(spec -> true).provide(seat(Grade.LARGE), refusing).getId(),
+                    "LARGE and XL refused, MEGA empty: the nearest permitted entry is SMALL's default");
+        }
+        finally {
+            settings.fallbackToWeaker = false;
+        }
     }
 
     /**
@@ -295,7 +329,8 @@ class DefaultModelPickerTest {
         Situation refusing = new Situation();
         refusing.setEnvelope(spec -> !spec.getId().equals("only-mega"));
         assertEquals("only-xl", picker.provide(seat(Grade.CEILING), refusing).getId());
-        assertEquals("only-xl", picker.provide(seat(Grade.MEGA), refusing).getId(), "and so is an explicit MEGA request, below its grade");
+        assertThrows(ModelResolutionError.class, () -> picker.provide(seat(Grade.MEGA), refusing),
+                "an explicit MEGA request is refused where the envelope refuses the only MEGA entry: it asked for that grade, and nothing moves it below");
         assertEquals(Grade.MEGA, picker.ceiling(), "the reported ceiling is what the deployment can call, judged before any envelope");
     }
 

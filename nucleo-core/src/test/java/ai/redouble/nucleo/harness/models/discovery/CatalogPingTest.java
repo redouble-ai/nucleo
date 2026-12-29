@@ -55,14 +55,14 @@ class CatalogPingTest {
         assertEquals(ProbeOutcome.Classification.AVAILABILITY, CatalogPing.classify(
                 new TransientErrorRetryException("boom", "openai", "500", 500, 1, null)));
         assertEquals(ProbeOutcome.Classification.AVAILABILITY, CatalogPing.classify(
-                new OverloadRetryException("overloaded", "anthropic", "529", null)));
-        assertEquals(ProbeOutcome.Classification.AVAILABILITY, CatalogPing.classify(
                 new ExternalServiceException("bedrock", "connection refused")));
         assertEquals(ProbeOutcome.Classification.AVAILABILITY, CatalogPing.classify(
                 new ResourceNotFoundException("model", "gone-model")));
-        // Busy is not down
+        // Busy is not down: the account's rate limit, and the provider's own overload
         assertEquals(ProbeOutcome.Classification.THROTTLE, CatalogPing.classify(
                 new RateLimitRetryException("429", null, 1, "rate limited", Duration.ofSeconds(5), null)));
+        assertEquals(ProbeOutcome.Classification.THROTTLE, CatalogPing.classify(
+                new OverloadRetryException("overloaded", "anthropic", "529", null)));
         // A rotated key is a config incident
         assertEquals(ProbeOutcome.Classification.AUTH, CatalogPing.classify(
                 new UnauthorizedException("openai", "invalid api key")));
