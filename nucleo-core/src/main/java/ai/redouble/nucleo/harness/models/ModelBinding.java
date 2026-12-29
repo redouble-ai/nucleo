@@ -369,6 +369,13 @@ public class ModelBinding {
     /**
      * Fills the cell - harness-only, write-once. Stamps the resolved id into the wired
      * conversation's prior, so stickiness survives serialization and restarts.
+     *
+     * <p>A conversation that was served by another model last continues without that model's
+     * thinking ({@link ConversationContext#dropThinking}): a thinking block is one model's own,
+     * signed or encrypted by its provider, and another model refuses the request that carries
+     * it. The same model on another endpoint, an entry of the same
+     * {@link ModelSpec#getIdentity() identity}, keeps it. A prior entry this catalog no longer
+     * holds counts as another model.
      */
     public void resolve(ModelSpec resolved) {
         if (resolved == null) {
@@ -380,6 +387,12 @@ public class ModelBinding {
         }
         this.spec = resolved;
         if (conversation != null) {
+            if (conversation.getPriorSpecId() != null) {
+                ModelSpec prior = Models.findSpec(conversation.getPriorSpecId());
+                if (prior == null || !prior.getIdentity().equals(resolved.getIdentity())) {
+                    conversation.dropThinking();
+                }
+            }
             conversation.setPriorSpecId(resolved.getId());
         }
     }

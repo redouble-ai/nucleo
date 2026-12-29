@@ -60,6 +60,7 @@ public abstract class AbstractModelPicker implements ModelPicker {
 
     @Override
     public final ModelSpec provide(Seat seat, Situation situation) {
+        beforePick(seat, situation);
         ModelSpec picked = seat.role() != null ? forRole(seat, situation) : null;
         if (picked == null) {
             picked = pick(seat, situation);
@@ -84,6 +85,16 @@ public abstract class AbstractModelPicker implements ModelPicker {
             }
         }
         return picked;
+    }
+
+    /**
+     * A policy's first look at a request, before any entry is judged: before a role's entry
+     * is served, before {@link #pick}, before the turnoff. The place to act on what the
+     * situation carries, a failed attempt in {@link Situation#getAttempts()} above all, in a
+     * way that changes what is judged next, such as recording an observation
+     * ({@link #recordProbe}) that turns the failed entry off. The default does nothing.
+     */
+    protected void beforePick(Seat seat, Situation situation) {
     }
 
     /**

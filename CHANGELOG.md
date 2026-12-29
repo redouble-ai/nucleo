@@ -23,6 +23,15 @@ group `ai.redouble`; a published version is never changed in place.
   `Message.isCompactable()` and `Message.setCompactable(boolean)` are removed; call
   `getCompactFrom()` and `setCompactFrom(CompactFrom)`, with `CompactFrom.NEVER` where the
   code said `setCompactable(false)`. `ConversationContext.setCompactable` is unchanged.
+- **A conversation that moves to another model no longer carries the first model's
+  thinking.** A thinking block is signed or encrypted for the model that produced it, and
+  another model refused the request that carried it, so a job moved to another model failed
+  on its first call there. `ModelBinding.resolve` now drops the thinking when the entry that
+  served the conversation last is another model; the same model on another endpoint keeps it.
+- **A picker built on `AbstractModelPicker` can now act on a request before any entry is
+  judged.** `beforePick(seat, situation)` runs first in `provide`, before a role's entry is
+  served and before `pick`, so a policy that reads a failed attempt and records what it
+  learned has it judged in the same answer. The default does nothing.
 - **A deployment's picker is now handed every failed model call, whatever the failure.**
   The dispatcher used to ask the picker again only after a retry signal: a 429, a 529, a 5xx
   or a connection failure. A rejected credential, a withdrawn model or an endpoint that

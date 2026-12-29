@@ -11,13 +11,16 @@ import ai.redouble.nucleo.harness.errors.*;
 import ai.redouble.nucleo.harness.tokens.*;
 import org.junit.jupiter.api.*;
 
+import java.util.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The binding cell's contract: write-once resolution, loud pre-resolution reads, the
  * three pricing forms (a wired binding holding the spec's estimate, a prompt or flat one a
- * ledger of its counts, and an overflow refused naming the counts and the window), and the
- * prior stamp that makes stickiness survive restarts.
+ * ledger of its counts, and an overflow refused naming the counts and the window), the
+ * prior stamp that makes stickiness survive restarts, and a conversation that changes model
+ * continuing without the first model's thinking.
  *
  * @author Andrey Santrosyan
  * @since 0.1 (2026-08-28)
@@ -29,6 +32,68 @@ class ModelBindingTest {
         ModelBinding binding = new ModelBinding(Grade.SMALL, Depth.STANDARD, 100, OutputDeclaration.of(50));
         binding.resolve(TestModels.small());
         assertThrows(IllegalStateException.class, () -> binding.resolve(TestModels.micro()));
+    }
+
+    /** A conversation whose one model turn holds thinking, a redacted block and an answer. */
+    private static ConversationContext thoughtThrough() {
+        ConversationContext conversation = new ConversationContext();
+        conversation.addText("question");
+        IncomingMessage<String> turn = new IncomingMessage<>(StringResponseHandler.instance);
+        turn.setContentBlocks(List.of(new ContentBlocks.ThinkingBlock("reasoning", "signature"),
+                new ContentBlocks.RedactedThinkingBlock("redacted"), new ContentBlocks.TextBlock("answer")));
+        conversation.addMessage(turn);
+        return conversation;
+    }
+
+    private static List<ContentBlocks.ContentBlock> modelTurn(ConversationContext conversation) {
+        return ((IncomingMessage<?>) conversation.getMessages().get(conversation.getMessages().size() - 1)).getContentBlocks();
+    }
+
+    private static void resolveOn(ConversationContext conversation, ModelSpec spec) {
+        ModelBinding binding = new ModelBinding(Grade.SMALL, Depth.STANDARD);
+        conversation.setModelBinding(binding);
+        binding.resolve(spec);
+    }
+
+    @Test
+    void aConversationMovedToAnotherModelContinuesWithoutTheFirstModelsThinking() {
+        ConversationContext conversation = thoughtThrough();
+        resolveOn(conversation, TestModels.small());
+        assertEquals(3, modelTurn(conversation).size(), "a first resolution moves nothing");
+        resolveOn(conversation, TestModels.small());
+        assertEquals(3, modelTurn(conversation).size(), "the model that thought reads its own thinking back");
+        assertNotEquals(TestModels.small().getIdentity(), TestModels.micro().getIdentity());
+        resolveOn(conversation, TestModels.micro());
+        assertEquals(List.of(new ContentBlocks.TextBlock("answer")), modelTurn(conversation),
+                "another model would refuse the request that carries them, so the thinking and the redacted block are gone and the answer stays");
+        assertEquals(TestModels.micro().getId(), conversation.getPriorSpecId());
+    }
+
+    @Test
+    void theSameModelOnAnotherEndpointKeepsTheThinking() {
+        ModelSpec first = null;
+        ModelSpec sibling = null;
+        for (ModelSpec spec : Models.all()) {
+            for (ModelSpec variant : Models.variants(spec.getIdentity())) {
+                if (!variant.getId().equals(spec.getId())) {
+                    first = spec;
+                    sibling = variant;
+                }
+            }
+        }
+        assertNotNull(sibling, "the suite's catalog serves a model from two endpoints");
+        ConversationContext conversation = thoughtThrough();
+        resolveOn(conversation, first);
+        resolveOn(conversation, sibling);
+        assertEquals(3, modelTurn(conversation).size(), "the entries share an identity: it is the model that thought");
+    }
+
+    @Test
+    void aPriorEntryTheCatalogNoLongerHoldsCountsAsAnotherModel() {
+        ConversationContext conversation = thoughtThrough();
+        conversation.setPriorSpecId("an-entry-this-catalog-does-not-hold");
+        resolveOn(conversation, TestModels.small());
+        assertEquals(List.of(new ContentBlocks.TextBlock("answer")), modelTurn(conversation));
     }
 
     @Test

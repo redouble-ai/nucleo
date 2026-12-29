@@ -337,6 +337,17 @@ to which one and across which providers, is a deployment's own decision, and its
 where it is written. The resolution gate judges the picker's answer after a failure as it
 judges its first one.
 
+A policy built on `AbstractModelPicker` reads the failed attempt in `beforePick(seat,
+situation)`, which runs first in every answer, before a role's entry is served and before
+`pick`. What it records there with `recordProbe` is judged in the same answer, so an entry it
+turns off is passed over at once.
+
+A conversation that moves to another model continues without the first model's thinking:
+`ModelBinding.resolve` drops it (`ConversationContext.dropThinking`) when the entry that
+served the conversation last is another model, since a thinking block is one model's own and
+another refuses the request that carries it. An entry of the same identity, the same model
+on another endpoint, keeps it.
+
 The picker is not asked in four cases: a call that already delivered streamed text to its
 consumer, which is never run again; a guardrail's refusal or a provider's refusal of the
 content, because routing around a refusal defeats it; a seat pinned to one entry, which is

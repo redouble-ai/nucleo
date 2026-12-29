@@ -83,6 +83,27 @@ class AbstractModelPickerTest {
     }
 
     @Test
+    void whatAPolicyRecordsInItsFirstLookIsJudgedInTheSameAnswer() {
+        List<Seat> seen = new ArrayList<>();
+        PinnedToSmall picker = new PinnedToSmall() {
+            @Override
+            protected void beforePick(Seat seat, Situation situation) {
+                seen.add(seat);
+                if (situation.getAttempts() != null) {
+                    recordProbe(outcome(TestModels.small().getId(), ProbeOutcome.Status.FAILED,
+                            ProbeOutcome.Classification.AVAILABILITY, Instant.now()));
+                }
+            }
+        };
+        assertEquals(TestModels.small().getId(), picker.provide(seat(), new Situation()).getId());
+        assertEquals(List.of(seat()), seen, "the policy is shown every request before any entry is judged");
+        Situation failed = new Situation();
+        failed.setAttempts(List.of(new Situation.Attempt(TestModels.small(), new IllegalStateException("401"))));
+        assertThrows(UncorrectableRuntimeLLMException.class, () -> picker.provide(seat(), failed),
+                "the entry the policy turned off on reading the failed attempt is refused in that very answer");
+    }
+
+    @Test
     void successInsideTheWindowKeepsTheModelOn() {
         PinnedToSmall picker = new PinnedToSmall();
         picker.recordProbe(outcome(TestModels.small().getId(), ProbeOutcome.Status.OK, null,
