@@ -59,22 +59,21 @@ public interface Message {
     void setCacheability(Cacheability cacheability);
 
     /**
-     * Checks if this message can be compacted during context window management.
-     * Non-compactable messages (like user inputs and final answers) are preserved verbatim.
+     * The first level of compaction that may shorten this message; a level before it sends
+     * the message word for word.
      *
-     * @return true if this message can be compacted, false to preserve verbatim
+     * @return the mark, {@link CompactFrom#LIGHT} for a message nobody marked
      */
-    default boolean isCompactable() {
-        return true;
+    default CompactFrom getCompactFrom() {
+        return CompactFrom.LIGHT;
     }
 
     /**
-     * Sets whether this message can be compacted.
-     * Set to false for user messages and final assistant answers that should be preserved.
+     * States the first level of compaction that may shorten this message.
      *
-     * @param compactable true if compactable, false to preserve verbatim
+     * @param compactFrom the mark
      */
-    default void setCompactable(boolean compactable) {
+    default void setCompactFrom(CompactFrom compactFrom) {
         // Default implementation does nothing - concrete classes override
     }
 

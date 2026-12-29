@@ -178,18 +178,33 @@ one what the artifact is and how it was obtained. After each step the conversati
 (`ConversationContext.releaseUnnamedArtifacts`); a kept reference keeps its artifact with
 everything it contains, and the model reads it whole with `read_artifacts`.
 
-- **A message marked `setCompactable(false)` is kept word for word** at every level. The
-  chat thinkers mark the user's messages this way, so the dialogue itself survives and the
-  tool output around it is what shrinks. A marked message keeps its exchange with it: a
-  preserved answer keeps the results of the tools it called, preserved results keep the
-  answer that called for them, and a person's message keeps the answer it replies to.
+- **A message carries a mark that names the first level allowed to shorten it**
+  (`Message.setCompactFrom`, `CompactFrom`); a level before it sends the message word for
+  word, and `CompactionLevel.reaches` is the rule.
+
+  | Mark | What it means |
+  |------|---------------|
+  | `LIGHT` | Any level may shorten it. The mark of a message nobody marked |
+  | `MODERATE` | `LIGHT` leaves its tool results as the tools returned them |
+  | `AGGRESSIVE` | `LIGHT` and `MODERATE` leave it word for word |
+  | `MAXIMUM` | Only `MAXIMUM` summarizes it |
+  | `NEVER` | No level shortens it |
+
+  Each level shortens in its own way whatever the mark, as the table of levels above says.
+  A marked message holds its exchange with it, since a call and its results travel
+  together: the exchange is shortened at the latest mark among its messages. So a kept
+  answer keeps the results of the tools it called, kept results keep the answer that called
+  for them, and a person's message keeps the answer it replies to.
+  `ConversationContext.addUtterance` marks a person's words `NEVER`
+  (`ConversationContext.OF_AN_UTTERANCE`), and the chat thinkers add the user's messages
+  with it, so the dialogue itself survives and the tool output around it is what shrinks.
 - **The model's thinking does not survive a compaction that changes the conversation.** A
   model that thinks ties each thinking block to everything that preceded it, and a provider
   may refuse a block sent back after content that has since changed. So a compaction that
   changed any message, by removing the artifacts it showed or at any level, drops every
   `ThinkingBlock` and `RedactedThinkingBlock` from the turns it keeps
-  (`ConversationContext.dropThinking`), a turn marked
-  `setCompactable(false)` and the newest turn included: what such a turn says and the tools
+  (`ConversationContext.dropThinking`), a turn its mark kept word for word
+  and the newest turn included: what such a turn says and the tools
   it called stay word for word. The thinking it returns afterwards is kept as before. A
   compaction that changed nothing keeps the thinking.
 - **What the model reasoned is shown to the model that writes a summary.** A summary that

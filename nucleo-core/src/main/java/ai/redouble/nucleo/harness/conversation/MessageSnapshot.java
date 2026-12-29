@@ -27,7 +27,8 @@ public class MessageSnapshot  {
     private String messageId;
     private Instant timestamp;
     private Cacheability cacheability;
-    private boolean compactable = true;  // Whether this message can be compacted
+    private CompactFrom compactFrom;  // The first level of compaction that may shorten this message; null in a record stored before the mark existed
+    private boolean compactable = true;  // What a record stored before the mark existed says in its place: read, never written
     private boolean appAuthored = false;  // Application-injected context on the user channel
     private boolean artifactsSettled = false;  // The blocks are final as to the artifacts the message shows
     // For OutgoingMessage
@@ -47,7 +48,7 @@ public class MessageSnapshot  {
         snapshot.messageId = message.getMessageId();
         snapshot.timestamp = message.getTimestamp();
         snapshot.cacheability = message.getCacheability();
-        snapshot.compactable = message.isCompactable();
+        snapshot.compactFrom = message.getCompactFrom();
         snapshot.appAuthored = message.isAppAuthored();
         if (message instanceof OutgoingMessage<?> outgoing) {
             snapshot.messageType = "outgoing";
@@ -90,7 +91,7 @@ public class MessageSnapshot  {
             message.setMessageId(messageId);
             message.setTimestamp(timestamp);
             message.setCacheability(cacheability);
-            message.setCompactable(compactable);
+            message.setCompactFrom(restoredMark());
             message.setAppAuthored(appAuthored);
             message.setArtifactsSettled(artifactsSettled);
             message.setRequestedOutputTokens(requestedOutputTokens);
@@ -156,7 +157,7 @@ public class MessageSnapshot  {
             message.setMessageId(messageId);
             message.setTimestamp(timestamp);
             message.setCacheability(cacheability);
-            message.setCompactable(compactable);
+            message.setCompactFrom(restoredMark());
             message.overwriteRawContent(rawContent);
             message.setActualOutputTokens(actualOutputTokens);
             // Restored so the tool_use blocks are present for the tool_result blocks that follow.
@@ -219,11 +220,29 @@ public class MessageSnapshot  {
             this.cacheability = Cacheability.PREFERRED;
         }
     }
-    public boolean isCompactable() {
-        return compactable;
+    public CompactFrom getCompactFrom() {
+        return compactFrom;
     }
+    public void setCompactFrom(CompactFrom compactFrom) {
+        this.compactFrom = compactFrom;
+    }
+    /**
+     * Reads the yes or no a record stored before the mark existed carries in its place. It has
+     * no getter, so it is never written.
+     */
     public void setCompactable(boolean compactable) {
         this.compactable = compactable;
+    }
+    /**
+     * The mark of the restored message: the stored one, or for a record stored before the
+     * mark existed, what its yes or no meant: "no" was what a person's words carried
+     * ({@link ConversationContext#OF_AN_UTTERANCE}), "yes" was a message nobody marked.
+     */
+    private CompactFrom restoredMark() {
+        if (compactFrom != null) {
+            return compactFrom;
+        }
+        return compactable ? CompactFrom.LIGHT : ConversationContext.OF_AN_UTTERANCE;
     }
     public boolean isAppAuthored() {
         return appAuthored;

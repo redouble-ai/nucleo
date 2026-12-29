@@ -276,14 +276,18 @@ public class ConversationContext implements Serializable {
         pendingTurn().addText(text);
     }
 
+    /** The mark of a turn that carries what a person said: no level of compaction shortens it. */
+    public static final CompactFrom OF_AN_UTTERANCE = CompactFrom.NEVER;
+
     /**
      * Adds a human's words to the turn about to be sent, kept verbatim through compaction: what
-     * a person actually said is never summarized away, whatever else the turn carries.
+     * a person actually said is never summarized away, whatever else the turn carries
+     * ({@link #OF_AN_UTTERANCE}).
      */
     public void addUtterance(String text) {
         OutgoingMessage<?> turn = pendingTurn();
         turn.addText(text);
-        turn.setCompactable(false);
+        turn.setCompactFrom(OF_AN_UTTERANCE);
     }
 
     /**
@@ -301,7 +305,7 @@ public class ConversationContext implements Serializable {
         }
         OutgoingMessage<?> turn = pendingTurn();
         turn.addBlocks(List.of(block));
-        turn.setCompactable(false);
+        turn.setCompactFrom(OF_AN_UTTERANCE);
     }
 
     /**

@@ -70,8 +70,30 @@ class ConversationTurnTest {
         conversation.addText("Context the application wrote.");
         conversation.addUtterance("What the person actually said.");
         OutgoingMessage<?> turn = conversation.getLastOutgoingMessage();
-        assertFalse(turn.isCompactable(), "a turn carrying a person's words is never summarized away");
+        assertEquals(CompactFrom.NEVER, turn.getCompactFrom(), "a turn carrying a person's words is never summarized away");
         assertEquals(1, conversation.getMessages().size(), "the utterance joined the turn already open");
+    }
+
+    @Test
+    void aMarkTravelsThroughTheStore_andARecordStoredBeforeTheMarkExistedLoadsByItsYesOrNo() throws Exception {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        conversation.addText("Evidence the application wants kept for long.");
+        conversation.getLastOutgoingMessage().setCompactFrom(CompactFrom.AGGRESSIVE);
+        String stored = conversation.toSnapshot().toJson();
+        ConversationContext restored = ConversationPersistenceSnapshot.fromJson(stored).toConversation(StringResponseHandler.instance);
+        assertEquals(CompactFrom.AGGRESSIVE, restored.getMessages().getFirst().getCompactFrom(), "the mark is stored with its message");
+        assertFalse(ai.redouble.nucleo.harness.schema.NucleoJsonSerializer.readTree(stored).get("messages").get(0).has("compactable"), "and no message is stored with the yes or no it replaced: " + stored);
+
+        // as a record stored before the mark existed: no mark, and the yes or no in its place
+        com.fasterxml.jackson.databind.node.ObjectNode old = (com.fasterxml.jackson.databind.node.ObjectNode) ai.redouble.nucleo.harness.schema.NucleoJsonSerializer.readTree(stored);
+        com.fasterxml.jackson.databind.node.ObjectNode message = (com.fasterxml.jackson.databind.node.ObjectNode) old.get("messages").get(0);
+        assertEquals("AGGRESSIVE", message.remove("compact_from").asText(), "fixture: the mark is stored under this name");
+        message.put("compactable", false);
+        ConversationContext pinned = ConversationPersistenceSnapshot.fromJson(old.toString()).toConversation(StringResponseHandler.instance);
+        assertEquals(ConversationContext.OF_AN_UTTERANCE, pinned.getMessages().getFirst().getCompactFrom(), "\"no\" was what a person's words carried, and loads with their mark");
+        message.put("compactable", true);
+        ConversationContext plain = ConversationPersistenceSnapshot.fromJson(old.toString()).toConversation(StringResponseHandler.instance);
+        assertEquals(CompactFrom.LIGHT, plain.getMessages().getFirst().getCompactFrom(), "\"yes\" was a message nobody marked");
     }
 
     @Test
@@ -81,7 +103,7 @@ class ConversationTurnTest {
         InfoBlock note = new InfoBlock("a link in the last answer names nothing on the page", null, "The page found a broken link", UserNotificationEvent.Severity.WARNING, Instant.now());
         conversation.addUtterance(note);
         OutgoingMessage<?> turn = conversation.getLastOutgoingMessage();
-        assertFalse(turn.isCompactable(), "a message that starts an exchange is never summarized away, whatever block it is");
+        assertEquals(CompactFrom.NEVER, turn.getCompactFrom(), "a message that starts an exchange is never summarized away, whatever block it is");
         assertEquals(1, conversation.getMessages().size(), "the message joined the turn already open");
         assertSame(note, turn.getContentBlocks().getLast(), "the block is added as it is: a note stays a note, never a person's text");
         ConversationContext restored = conversation.toSnapshot().toConversation(StringResponseHandler.instance);

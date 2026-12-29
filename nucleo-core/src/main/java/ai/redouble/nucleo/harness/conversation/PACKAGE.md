@@ -267,9 +267,11 @@ A model reads only so much at once, and it answers worse well before that limit.
 estimates the size of the conversation before each call, as the model's own provider counts
 it (`ModelSpec.estimate`, [Tokens](../tokens/PACKAGE.md)), and when it comes close to the
 limit, older parts are summarized to make room:
-[Compaction](compaction/PACKAGE.md). You choose what must survive word for word. A message
-marked `setCompactable(false)` is never summarized; the chat thinkers mark the user's
-messages that way, and the answer a message replies to stays with it.
+[Compaction](compaction/PACKAGE.md). You choose how long a message survives word for word:
+its mark, `Message.setCompactFrom`, names the first level of compaction that may shorten
+it, from `CompactFrom.LIGHT`, the mark of a message nobody marked, to `CompactFrom.NEVER`.
+`addUtterance` marks a person's words `NEVER`; the chat thinkers add the user's messages
+with it, and the answer a message replies to stays with it.
 `ConversationContext.setCompactable(false)`
 keeps a whole conversation as it is; when such a conversation does not fit, the call fails
 with `NonCompactableContextException`. A conversation that cannot fit even after the

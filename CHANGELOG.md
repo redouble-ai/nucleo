@@ -5,6 +5,16 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A message now says from which level of compaction it may be shortened.** The yes or no
+  a message carried is replaced by a mark, `CompactFrom`, that names the first level allowed
+  to shorten it: `LIGHT` (the mark of a message nobody marked), `MODERATE`, `AGGRESSIVE`,
+  `MAXIMUM` or `NEVER`. A level before the mark sends the message word for word, and an
+  exchange is shortened at the latest mark among its messages. What was compacted before is
+  compacted the same way now: a message that was marked "no" is `NEVER`, and a conversation
+  stored before this change loads with the marks its messages had. Breaking:
+  `Message.isCompactable()` and `Message.setCompactable(boolean)` are removed; call
+  `getCompactFrom()` and `setCompactFrom(CompactFrom)`, with `CompactFrom.NEVER` where the
+  code said `setCompactable(false)`. `ConversationContext.setCompactable` is unchanged.
 - **A deployment's picker is now handed every failed model call, whatever the failure.**
   The dispatcher used to ask the picker again only after a retry signal: a 429, a 529, a 5xx
   or a connection failure. A rejected credential, a withdrawn model or an endpoint that

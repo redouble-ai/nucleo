@@ -245,9 +245,9 @@ class CompactionJob extends AbstractModelDependentTool<Void, CompactionResult> {
         opening.repeat("=", 50).append("\n");
         List<String> material = new ArrayList<>();
         for (Message msg : exchange.all()) {
-            if (msg instanceof OutgoingMessage<?> outgoing && !exchange.compactable()) {
-                // the opening: only the compactable messages are summarized
-                if (!outgoing.isCompactable()) {
+            if (msg instanceof OutgoingMessage<?> outgoing && !exchange.reachedBy(CompactionLevel.MODERATE)) {
+                // the opening: only the messages the level reaches are summarized
+                if (!CompactionLevel.MODERATE.reaches(outgoing.getCompactFrom())) {
                     continue;
                 }
             }

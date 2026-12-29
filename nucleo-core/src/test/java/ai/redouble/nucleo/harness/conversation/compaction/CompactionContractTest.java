@@ -92,7 +92,7 @@ public class CompactionContractTest {
         OutgoingMessage<String> msg = new OutgoingMessage<>(StringResponseHandler.instance);
         msg.setRole("user");
         msg.addText(text);
-        msg.setCompactable(compactable);
+        msg.setCompactFrom(compactable ? CompactFrom.LIGHT : CompactFrom.NEVER);
         return msg;
     }
 
@@ -105,7 +105,7 @@ public class CompactionContractTest {
         }
         msg.setContentBlocks(blocks);
         msg.overwriteRawContent(text);
-        msg.setCompactable(compactable);
+        msg.setCompactFrom(compactable ? CompactFrom.LIGHT : CompactFrom.NEVER);
         return msg;
     }
 
@@ -115,7 +115,7 @@ public class CompactionContractTest {
         for (String id : toolUseIds) {
             msg.addToolResult(id, "{\"hits\": \"" + "verbose payload ".repeat(VERBOSE) + "\", \"for\": \"" + id + "\"}", false);
         }
-        msg.setCompactable(compactable);
+        msg.setCompactFrom(compactable ? CompactFrom.LIGHT : CompactFrom.NEVER);
         return msg;
     }
 
@@ -203,8 +203,8 @@ public class CompactionContractTest {
         assertNull(exchanges.get(0).assistant, "the opening has no assistant turn");
         assertEquals(1, exchanges.get(0).followers.size());
         assertEquals("search", exchanges.get(1).toolName("A"), "a result's tool name comes from the call on its exchange");
-        assertTrue(exchanges.get(1).compactable());
-        assertFalse(exchanges.get(3).compactable(), "the answer and the follow-up are both preserved");
+        assertEquals(CompactFrom.LIGHT, exchanges.get(1).mark());
+        assertEquals(CompactFrom.NEVER, exchanges.get(3).mark(), "the answer and the follow-up are both preserved");
         assertTrue(exchanges.getLast().carriesToolResults(), "the anchor exchange ends in tool results");
     }
 
@@ -318,7 +318,7 @@ public class CompactionContractTest {
         IncomingMessage<String> answer = new IncomingMessage<>(StringResponseHandler.instance);
         answer.setContentBlocks(List.of(new ThinkingBlock("reasoning about the answer", "signature-answer"), new TextBlock("ASSISTANT-ANSWER")));
         answer.overwriteRawContent("ASSISTANT-ANSWER");
-        answer.setCompactable(false);
+        answer.setCompactFrom(CompactFrom.NEVER);
         context.getMessages().add(answer);
         context.getMessages().add(user("FOLLOW-UP", false));
         context.getMessages().add(assistantThinking("checking", "C"));
@@ -326,7 +326,7 @@ public class CompactionContractTest {
         new CannedCompactor().compact(context, CompactionLevel.LIGHT);
         IncomingMessage<?> kept = (IncomingMessage<?>)context.getMessages().get(3);
         assertEquals(List.of(new TextBlock("ASSISTANT-ANSWER")), kept.getContentBlocks(), "a turn marked non-compactable keeps its words and loses its thinking, which followed a result that has changed");
-        assertFalse(kept.isCompactable(), "and it stays marked");
+        assertEquals(CompactFrom.NEVER, kept.getCompactFrom(), "and it stays marked");
         IncomingMessage<String> later = assistantThinking("one more", "D");
         context.getMessages().add(later);
         context.getMessages().add(results(true, "D"));
@@ -427,10 +427,59 @@ public class CompactionContractTest {
         LLMContextCompactor.requirePaired(after);
     }
 
+    /** The mark of a message names the first level that may shorten it: each level reaches its own mark and every milder one, and no level reaches NEVER. */
+    @Test
+    void aLevelReachesTheMarkOfItsOwnLevelAndOfEveryMilderOne_andNoLevelReachesNever() {
+        Map<CompactionLevel, Set<CompactFrom>> reached = Map.of(
+                CompactionLevel.LIGHT, Set.of(CompactFrom.LIGHT),
+                CompactionLevel.MODERATE, Set.of(CompactFrom.LIGHT, CompactFrom.MODERATE),
+                CompactionLevel.AGGRESSIVE, Set.of(CompactFrom.LIGHT, CompactFrom.MODERATE, CompactFrom.AGGRESSIVE),
+                CompactionLevel.MAXIMUM, Set.of(CompactFrom.LIGHT, CompactFrom.MODERATE, CompactFrom.AGGRESSIVE, CompactFrom.MAXIMUM));
+        for (CompactionLevel level : CompactionLevel.values()) {
+            for (CompactFrom mark : CompactFrom.values()) {
+                assertEquals(reached.get(level).contains(mark), level.reaches(mark), level + " and a message marked " + mark);
+            }
+        }
+        assertEquals(CompactFrom.MAXIMUM, CompactFrom.later(CompactFrom.MAXIMUM, CompactFrom.LIGHT), "of two marks the later keeps a message longer");
+        assertEquals(CompactFrom.NEVER, CompactFrom.later(CompactFrom.AGGRESSIVE, CompactFrom.NEVER));
+    }
+
+    /** An exchange stays word for word, call and results, at every level before the one its mark names, and is shortened at that level and after it; either message of it holds both. */
+    @Test
+    void anExchangeIsShortenedFromTheLevelItsLatestMarkNames_andStaysTheVeryMessagesItWasBefore() {
+        Map<CompactFrom, List<CompactionLevel>> keptAt = new LinkedHashMap<>();
+        keptAt.put(CompactFrom.MODERATE, List.of(CompactionLevel.LIGHT));
+        keptAt.put(CompactFrom.AGGRESSIVE, List.of(CompactionLevel.LIGHT, CompactionLevel.MODERATE));
+        keptAt.put(CompactFrom.MAXIMUM, List.of(CompactionLevel.LIGHT, CompactionLevel.MODERATE, CompactionLevel.AGGRESSIVE));
+        keptAt.put(CompactFrom.NEVER, List.of(CompactionLevel.values()));
+        // the mark on the call of the first exchange (1), then on its results (2): either holds both
+        for (int marked : List.of(1, 2)) {
+            for (Map.Entry<CompactFrom, List<CompactionLevel>> entry : keptAt.entrySet()) {
+                for (CompactionLevel level : CompactionLevel.values()) {
+                    ConversationContext context = conversation();
+                    context.getMessages().get(marked).setCompactFrom(entry.getKey());
+                    List<Message> before = List.copyOf(context.getMessages());
+                    new CannedCompactor().compact(context, level);
+                    List<Message> after = context.getMessages();
+                    String when = "message " + marked + " marked " + entry.getKey() + ", compacted at " + level;
+                    if (entry.getValue().contains(level)) {
+                        assertTrue(after.contains(before.get(1)) && after.contains(before.get(2)), "the exchange is the very messages it was: " + when);
+                        assertNotEquals(CANNED, payloadOf(before.get(2), "A"), "and its result is as the tool returned it: " + when);
+                    }
+                    else {
+                        assertFalse(after.contains(before.get(1)) || after.contains(before.get(2)), "the exchange became a summary: " + when);
+                    }
+                    assertTrue(after.contains(before.get(0)), "a message marked NEVER beside it keeps its place: " + when);
+                    LLMContextCompactor.requirePaired(after);
+                }
+            }
+        }
+    }
+
     @Test
     void anAnchorPinnedByANonCompactableMessageStaysVerbatimAtMaximum_toolResultsOrNot() {
         ConversationContext context = conversation();
-        context.getMessages().get(8).setCompactable(false);
+        context.getMessages().get(8).setCompactFrom(CompactFrom.NEVER);
         List<Message> before = List.copyOf(context.getMessages());
         new CannedCompactor().compact(context, CompactionLevel.MAXIMUM);
         List<Message> after = context.getMessages();
@@ -514,7 +563,7 @@ public class CompactionContractTest {
         original.setRole("user");
         original.setMessageId("msg-7");
         original.setTimestamp(java.time.Instant.parse("2026-10-10T10:00:00Z"));
-        original.setCompactable(false);
+        original.setCompactFrom(CompactFrom.NEVER);
         original.setAppAuthored(true);
         original.setCacheability(Cacheability.PREFERRED);
         original.setRequestedOutputTokens(1234);
@@ -526,7 +575,7 @@ public class CompactionContractTest {
         assertEquals(original.getTimestamp(), copy.getTimestamp());
         assertEquals("user", copy.getRole());
         assertEquals(Cacheability.PREFERRED, copy.getCacheability(), "what it states about the cache travels");
-        assertFalse(copy.isCompactable(), "compactability travels");
+        assertEquals(CompactFrom.NEVER, copy.getCompactFrom(), "compactability travels");
         assertTrue(copy.isAppAuthored(), "authorship travels");
         assertEquals(1234, copy.getRequestedOutputTokens(), "the per-call output override travels");
         assertSame(original.getResponseHandler(), copy.getResponseHandler(), "and the handler");
@@ -599,7 +648,7 @@ public class CompactionContractTest {
     @Test
     void aNonCompactableResultsTurnPinsItsCall_andANonCompactableCallPinsItsResults() {
         ConversationContext pinnedByResults = conversation();
-        pinnedByResults.getMessages().get(2).setCompactable(false);
+        pinnedByResults.getMessages().get(2).setCompactFrom(CompactFrom.NEVER);
         List<Message> before = List.copyOf(pinnedByResults.getMessages());
         new CannedCompactor().compact(pinnedByResults, CompactionLevel.MODERATE);
         assertTrue(pinnedByResults.getMessages().contains(before.get(1)), "the call whose results are preserved is preserved with them");
@@ -610,7 +659,7 @@ public class CompactionContractTest {
         LLMContextCompactor.requirePaired(pinnedByResults.getMessages());
 
         ConversationContext pinnedByCall = conversation();
-        pinnedByCall.getMessages().get(3).setCompactable(false);
+        pinnedByCall.getMessages().get(3).setCompactFrom(CompactFrom.NEVER);
         List<Message> original = List.copyOf(pinnedByCall.getMessages());
         new CannedCompactor().compact(pinnedByCall, CompactionLevel.LIGHT);
         assertNotEquals(CANNED, payloadOf(pinnedByCall.getMessages().get(4), "B"), "results answering a preserved call are not shrunk");
@@ -656,7 +705,7 @@ public class CompactionContractTest {
         }
         msg.setContentBlocks(blocks);
         msg.overwriteRawContent(text);
-        msg.setCompactable(compactable);
+        msg.setCompactFrom(compactable ? CompactFrom.LIGHT : CompactFrom.NEVER);
         return msg;
     }
 

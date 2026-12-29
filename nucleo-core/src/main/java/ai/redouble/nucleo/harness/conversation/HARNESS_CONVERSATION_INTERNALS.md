@@ -781,23 +781,23 @@ machinery (the ladder of levels, exchanges and the pairing check, age weighting,
 best-effort-vs-loud failure discipline, `CompactionJob`) lives in the `compaction/` subpackage:
 [compaction/PACKAGE.md](compaction/PACKAGE.md).
 
-This package's half of the contract is per-message compactability. Messages opt out of
-compaction individually while the conversation remains compactable:
+This package's half of the contract is the mark of a message, `CompactFrom`: the first
+level of compaction that may shorten it.
 
 ```java
-// User messages should be preserved verbatim
-userMessage.setCompactable(false);
+// A message nobody marked: any level may shorten it
+toolResultMessage.getCompactFrom();              // CompactFrom.LIGHT
 
-// Final assistant answers should be preserved verbatim
-assistantMessage.setCompactable(false);
+// Kept word for word until the history becomes one summary
+evidenceMessage.setCompactFrom(CompactFrom.AGGRESSIVE);
 
-// Tool results can be compacted (default is true)
-toolResultMessage.setCompactable(true);  // This is the default
+// A person's words, as addUtterance marks them
+userMessage.setCompactFrom(ConversationContext.OF_AN_UTTERANCE);
 ```
 
-Chat conversations preserve the core dialogue (user inputs and assistant responses)
-verbatim while verbose intermediate content (tool results, reasoning) compacts when
-context limits are reached. The compactor respects `isCompactable()` at every level.
+Chat conversations keep the core dialogue word for word while verbose intermediate
+content (tool results, reasoning) compacts when context limits are reached. The compactor
+asks `CompactionLevel.reaches` of the mark at every level.
 A whole conversation opts out via `ConversationContext.setCompactable(false)`.
 
 When even maximum compaction cannot bring the input inside the model's hard context, the

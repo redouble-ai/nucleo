@@ -35,7 +35,7 @@ public class OutgoingMessage<T> implements Message, Serializable {
     // and through outputReserve both the wire max_tokens and the reservation, so the two sides
     // of the boundary cannot drift apart.
     private Integer requestedOutputTokens;
-    private boolean compactable = true;  // Whether this message can be compacted
+    private CompactFrom compactFrom = CompactFrom.LIGHT;  // The first level of compaction that may shorten this message
     private boolean appAuthored = false;  // Application-injected context on the user channel, not a human utterance
     // The blocks are final as to artifacts: written in when the message was first sent, or removed by a compaction
     private boolean artifactsSettled = false;
@@ -326,7 +326,7 @@ public class OutgoingMessage<T> implements Message, Serializable {
         copy.cacheability = original.cacheability;
         copy.role = original.role;
         copy.requestedOutputTokens = original.requestedOutputTokens;
-        copy.compactable = original.compactable;
+        copy.compactFrom = original.compactFrom;
         copy.appAuthored = original.appAuthored;
         copy.artifactsSettled = original.artifactsSettled;
         copy.contentBlocks.addAll(blocks);
@@ -351,26 +351,14 @@ public class OutgoingMessage<T> implements Message, Serializable {
         this.requestedOutputTokens = tokens;
     }
 
-    /**
-     * Checks if this message can be compacted during context window management.
-     * Non-compactable messages (like user inputs and final answers) are preserved verbatim.
-     *
-     * @return true if compactable, false to preserve verbatim
-     */
     @Override
-    public boolean isCompactable() {
-        return compactable;
+    public CompactFrom getCompactFrom() {
+        return compactFrom;
     }
 
-    /**
-     * Sets whether this message can be compacted.
-     * Set to false for user messages and final assistant answers that should be preserved.
-     *
-     * @param compactable true if compactable, false to preserve verbatim
-     */
     @Override
-    public void setCompactable(boolean compactable) {
-        this.compactable = compactable;
+    public void setCompactFrom(CompactFrom compactFrom) {
+        this.compactFrom = compactFrom;
     }
 
     @Override

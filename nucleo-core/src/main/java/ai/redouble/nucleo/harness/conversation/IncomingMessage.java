@@ -29,7 +29,7 @@ public class IncomingMessage<T> implements Message, Serializable {
     private Integer actualOutputTokens;
     private final String role = "assistant";
     private List<ContentBlock> contentBlocks;
-    private boolean compactable = true;  // Whether this message can be compacted
+    private CompactFrom compactFrom = CompactFrom.LIGHT;  // The first level of compaction that may shorten this message
 
     public IncomingMessage(ResponseHandler<T> responseHandler) {
         this.responseHandler = responseHandler;
@@ -143,7 +143,7 @@ public class IncomingMessage<T> implements Message, Serializable {
         bare.content = new StringBuilder(content);
         bare.cacheability = cacheability;
         bare.actualOutputTokens = actualOutputTokens;
-        bare.compactable = compactable;
+        bare.compactFrom = compactFrom;
         bare.contentBlocks = contentBlocks.stream().filter(block -> !(block instanceof ThinkingBlock) && !(block instanceof RedactedThinkingBlock)).toList();
         return bare;
     }
@@ -196,25 +196,13 @@ public class IncomingMessage<T> implements Message, Serializable {
             return responseHandler.parse(getRawContent());
         }
     }
-    /**
-     * Checks if this message can be compacted during context window management.
-     * Non-compactable messages (like final answers) are preserved verbatim.
-     *
-     * @return true if compactable, false to preserve verbatim
-     */
     @Override
-    public boolean isCompactable() {
-        return compactable;
+    public CompactFrom getCompactFrom() {
+        return compactFrom;
     }
 
-    /**
-     * Sets whether this message can be compacted.
-     * Set to false for final assistant answers that should be preserved.
-     *
-     * @param compactable true if compactable, false to preserve verbatim
-     */
     @Override
-    public void setCompactable(boolean compactable) {
-        this.compactable = compactable;
+    public void setCompactFrom(CompactFrom compactFrom) {
+        this.compactFrom = compactFrom;
     }
 }

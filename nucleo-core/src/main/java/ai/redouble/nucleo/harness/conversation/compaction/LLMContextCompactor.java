@@ -172,7 +172,7 @@ public class LLMContextCompactor implements ContextCompactor {
             // Best-effort: a failed collapse keeps the originals, the ladder decides what
             // is next. Interrupts are re-raised inside compactionFailure and never eaten.
             try {
-                compacted = compactWholeHistory(messages, exchanges, false);
+                compacted = compactWholeHistory(messages, exchanges, level);
             }
             catch (Exception e) {
                 RuntimeException surfaced = compactionFailure(level, e);
@@ -189,7 +189,7 @@ public class LLMContextCompactor implements ContextCompactor {
             // non-compactable messages alone exceed the window still overflows. The
             // failure contract is final: MAXIMUM is not best-effort, its failures propagate.
             try {
-                compacted = compactWholeHistory(messages, exchanges, true);
+                compacted = compactWholeHistory(messages, exchanges, level);
             }
             catch (Exception e) {
                 throw compactionFailure(level, e);
@@ -223,7 +223,7 @@ public class LLMContextCompactor implements ContextCompactor {
     static List<Exchange> summarizableExchanges(List<Exchange> exchanges) {
         List<Exchange> summarizable = new ArrayList<>();
         for (Exchange exchange : exchanges.subList(0, Math.max(0, exchanges.size() - 1))) {
-            if (exchange.assistant != null && exchange.compactable()) {
+            if (exchange.assistant != null && exchange.reachedBy(CompactionLevel.MODERATE)) {
                 summarizable.add(exchange);
             }
         }
@@ -330,7 +330,7 @@ public class LLMContextCompactor implements ContextCompactor {
     private List<Message> compactLight(List<Message> messages, List<Exchange> exchanges, TokenCounter counter) {
         List<CompactionTask> tasks = new ArrayList<>();
         for (Exchange exchange : exchanges.subList(0, exchanges.size() - 1)) {
-            if (!exchange.compactable()) {
+            if (!exchange.reachedBy(CompactionLevel.LIGHT)) {
                 continue;
             }
             for (Message follower : exchange.followers) {
@@ -375,7 +375,7 @@ public class LLMContextCompactor implements ContextCompactor {
     private List<Message> compactModerate(List<Message> messages, List<Exchange> exchanges, Predicate<Exchange> chosen) {
         List<CompactionTask> tasks = new ArrayList<>();
         for (Exchange exchange : exchanges.subList(0, exchanges.size() - 1)) {
-            if (chosen.test(exchange) && exchange.hasCompactableContent()) {
+            if (chosen.test(exchange) && exchange.hasContentForModerate()) {
                 tasks.add(new ExchangeTask(exchange));
             }
         }
@@ -395,7 +395,7 @@ public class LLMContextCompactor implements ContextCompactor {
                 // the opening: verbatim messages keep their place, the rest collapse into one summary
                 boolean summarized = false;
                 for (Message message : exchange.followers) {
-                    if (message.isCompactable()) {
+                    if (CompactionLevel.MODERATE.reaches(message.getCompactFrom())) {
                         if (!summarized) {
                             compacted.add(summaryMessage(summary));
                             summarized = true;
@@ -424,19 +424,21 @@ public class LLMContextCompactor implements ContextCompactor {
      * to read. At MAXIMUM it is summarized on its own, call and results together, when it may
      * be compacted and the turns that answer it carry tool results.
      *
-     * @param newestToo whether the anchor exchange is summarized as well, which is MAXIMUM
+     * @param level AGGRESSIVE or MAXIMUM: the level whose reach decides what is summarized, and
+     *              at MAXIMUM the anchor exchange is summarized as well
      */
-    private List<Message> compactWholeHistory(List<Message> messages, List<Exchange> exchanges, boolean newestToo) throws Exception {
+    private List<Message> compactWholeHistory(List<Message> messages, List<Exchange> exchanges, CompactionLevel level) throws Exception {
+        boolean newestToo = level == CompactionLevel.MAXIMUM;
         Exchange anchor = exchanges.getLast();
         List<Message> verbatim = new ArrayList<>();
         List<Message> toSummarize = new ArrayList<>();
         for (Exchange exchange : exchanges.subList(0, exchanges.size() - 1)) {
             if (exchange.assistant == null) {
                 for (Message message : exchange.followers) {
-                    (message.isCompactable() ? toSummarize : verbatim).add(message);
+                    (level.reaches(message.getCompactFrom()) ? toSummarize : verbatim).add(message);
                 }
             }
-            else if (exchange.compactable()) {
+            else if (exchange.reachedBy(level)) {
                 toSummarize.addAll(exchange.all());
             }
             else {
@@ -461,7 +463,7 @@ public class LLMContextCompactor implements ContextCompactor {
                     === END SUMMARY ===""", toSummarize.size(), summary));
             compacted.add(summaryMsg);
         }
-        if (newestToo && anchor.compactable() && anchor.carriesToolResults()) {
+        if (newestToo && anchor.reachedBy(level) && anchor.carriesToolResults()) {
             String recent = summarize(buildRecentExchangePrompt(anchor), CompactionType.RECENT_EXCHANGE);
             // this message replaces the turn about to be answered, so it asks for the same
             // answer: the handler and the output budget of the turn it stands in for
@@ -1023,30 +1025,31 @@ public class LLMContextCompactor implements ContextCompactor {
             return followers.size() + (assistant != null ? 1 : 0);
         }
 
-        /** Whether the exchange may be compacted as a unit: every message of it is compactable, so either side pins both. */
-        boolean compactable() {
-            if (assistant != null && !assistant.isCompactable()) {
-                return false;
-            }
+        /** The mark of the exchange as a unit: the latest among its messages, so either side holds both back. */
+        CompactFrom mark() {
+            CompactFrom mark = assistant != null ? assistant.getCompactFrom() : CompactFrom.LIGHT;
             for (Message message : followers) {
-                if (!message.isCompactable()) {
-                    return false;
-                }
+                mark = CompactFrom.later(mark, message.getCompactFrom());
             }
-            return true;
+            return mark;
         }
 
-        /** Whether MODERATE has anything to summarize here: an opening with a compactable message, or a compactable exchange. */
-        boolean hasCompactableContent() {
+        /** Whether the level may shorten the exchange as a unit. */
+        boolean reachedBy(CompactionLevel level) {
+            return level.reaches(mark());
+        }
+
+        /** Whether MODERATE has anything to summarize here: an opening with a message it reaches, or an exchange it reaches. */
+        boolean hasContentForModerate() {
             if (assistant == null) {
                 for (Message message : followers) {
-                    if (message.isCompactable()) {
+                    if (CompactionLevel.MODERATE.reaches(message.getCompactFrom())) {
                         return true;
                     }
                 }
                 return false;
             }
-            return compactable();
+            return reachedBy(CompactionLevel.MODERATE);
         }
 
         /** Whether an outgoing turn of the exchange carries a tool result. */

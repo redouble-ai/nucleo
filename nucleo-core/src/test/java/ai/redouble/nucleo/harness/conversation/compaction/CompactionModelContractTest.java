@@ -284,7 +284,7 @@ class CompactionModelContractTest {
             if (original instanceof OutgoingMessage<?> outgoing) {
                 assertNotSame(original, copied, "an outgoing turn is copied: compaction rewrites its blocks in place");
                 assertSame(outgoing.getResponseHandler(), ((OutgoingMessage<?>) copied).getResponseHandler(), "asking for the same answer");
-                assertEquals(outgoing.isCompactable(), copied.isCompactable());
+                assertEquals(outgoing.getCompactFrom(), copied.getCompactFrom());
             }
             else {
                 assertSame(original, copied, "a model's reply is shared: nothing edits one in place");

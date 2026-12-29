@@ -182,10 +182,10 @@ name and input, a tool result with its payload, never the placeholder form of
 ## What compaction never touches
 
 Compaction rewrites the MESSAGE list in place: the main objective and declared tools
-are not its business. Messages opt out
-individually via `Message.setCompactable(false)` - user inputs and final assistant
-answers are marked so by their owners and survive every level verbatim, as the same
-instances. A conversation opts out entirely via
+are not its business. A message says from which level it may be shortened with its mark,
+`Message.setCompactFrom` - a message marked `CompactFrom.NEVER` survives every level
+verbatim, as the same instance, and one marked for a later level survives the levels
+before it the same way. A conversation opts out entirely via
 `ConversationContext.setCompactable(false)`. No summary is written from an artifact:
 `ensureFits` begins with `ConversationContext.removeShownArtifactsBeforeNewestExchange`,
 which takes the notes of artifacts out of every message before the model's latest turn and

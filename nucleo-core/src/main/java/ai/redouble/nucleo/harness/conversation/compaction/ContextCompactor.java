@@ -27,10 +27,10 @@ public interface ContextCompactor {
     /**
      * Compacts a conversation context to reduce token count.
      *
-     * <p>Replaces compactable messages with summaries per the level, preserving
-     * semantic meaning and conversation continuity; non-compactable messages
-     * ({@link ai.redouble.nucleo.harness.conversation.Message#isCompactable()})
-     * survive verbatim.
+     * <p>Replaces the messages the level reaches with summaries, preserving semantic meaning
+     * and conversation continuity; a message whose mark the level does not reach
+     * ({@link ai.redouble.nucleo.harness.conversation.Message#getCompactFrom()},
+     * {@link CompactionLevel#reaches}) survives verbatim.
      *
      * @param context the context to compact, its message list rewritten in place
      * @param level how aggressively to compact
