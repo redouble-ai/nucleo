@@ -5,6 +5,21 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **The comfort window is now a measure of the history, and a compaction moves late tools,
+  skills and reply formats to the start of the request.** A compaction used to start, and
+  aim, by the size of the whole request, so an agent with a long system prompt or many
+  tools had that much less room and was compacted that much more often; with a fixed part
+  over half the window its aim could not be reached at all. It now starts when the turns of
+  the conversation are over the comfort window by more than one average round, and aims at
+  the turns alone; where the model's context window leaves the turns less room than the
+  comfort window, that room is the measure. The model's context window applies to the
+  whole request as before. A tool declared after the first call, a skill admitted after it
+  and a reply format first asked for after it used to stay in the turn they were written
+  into, and were written again at the end of the conversation each time a summary replaced
+  that turn. A compaction now moves them into the system prompt and the tool definitions
+  (`ConversationContext.moveDeclarationsToHead`), where they stay; what is declared after
+  it goes into the turn being sent, as before. Breaking: `ContextWindowManager.aim` takes
+  the estimate as well as the conversation.
 - **The JSON a model reads of an object is now compact.** A tool's result and an artifact
   shown with its fields used to be indented, one field per line, and the line breaks and
   indentation were counted as tokens on every call that carried them: 18.8% of the tokens

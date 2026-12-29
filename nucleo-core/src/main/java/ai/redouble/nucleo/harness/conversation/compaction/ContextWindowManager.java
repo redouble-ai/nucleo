@@ -42,11 +42,14 @@ import java.util.*;
  *
  * <p>A compaction is measured in the conversation's own rounds, a round being one call to
  * the model with the results of the tools it asked for
- * ({@link ConversationContext#averageRoundTokens}). It starts when the input is over the
- * effective limit by more than one average round, since a compaction rewrites messages the
- * model has read and so costs the model's thinking and the cached prefix; and it aims to
- * leave the conversation two average rounds under the effective limit, and never less than
- * half of it, so that the calls after it are not each compacted in turn
+ * ({@link ConversationContext#averageRoundTokens}), and it is a measure of the history: the
+ * turns of the conversation ({@link #history}), which are all a compaction shortens. The
+ * system content and the tool definitions are no part of it, so a thinker given a long
+ * prompt or many tools has the room of any other ({@link #historyLimit}). A compaction
+ * starts when the history is over its room by more than one average round, since a
+ * compaction rewrites messages the model has read and so costs the model's thinking and
+ * the cached prefix; and it aims to leave the history two average rounds under its room,
+ * and never less than half of it, so that the calls after it are not each compacted in turn
  * ({@link #ensureFits}).
  *
  * @author Andrey Santrosyan
@@ -130,11 +133,34 @@ public class ContextWindowManager {
     }
 
     /**
-     * What a compaction aims to leave: the effective limit less two average rounds, and never
-     * less than {@link #AIM_FLOOR_FRACTION} of the effective limit.
+     * The history of the conversation in the estimate: its turns ({@link ContextPart#MESSAGES}),
+     * the one part a compaction shortens. The system content and the tool definitions are
+     * what the thinker was given to work with and are the same at every call.
      */
-    int aim(ConversationContext context) {
-        return Math.max((int)(effectiveLimit() * AIM_FLOOR_FRACTION), effectiveLimit() - 2 * averageRound(context));
+    static int history(TokenLedger estimate) {
+        return estimate.inputByPart().get(ContextPart.MESSAGES);
+    }
+
+    /**
+     * The room the history has: the comfort window, or what the model's hard context leaves
+     * after the system content and the tool definitions when that is less. The comfort window
+     * is a measure of the history alone, so a thinker with a long system prompt or many tools
+     * works in the same room as one with few, and is not compacted the more often for them.
+     */
+    int historyLimit(TokenLedger estimate) {
+        int fixed = estimate.inputTokens() - history(estimate);
+        return Math.min(effectiveLimit(), model.getMaxContextTokens() - fixed);
+    }
+
+    /**
+     * What a compaction aims to leave of the history: its room ({@link #historyLimit}) less
+     * two average rounds, and never less than {@link #AIM_FLOOR_FRACTION} of that room.
+     *
+     * @param estimate the model's estimate of the conversation, which says how much of it is no history
+     */
+    int aim(ConversationContext context, TokenLedger estimate) {
+        int room = historyLimit(estimate);
+        return Math.max((int)(room * AIM_FLOOR_FRACTION), room - 2 * averageRound(context));
     }
 
     /** The least the average round is taken as: {@link #ROUND_FLOOR_FRACTION} of the effective limit. */
@@ -143,12 +169,13 @@ public class ContextWindowManager {
     }
 
     /**
-     * Whether the conversation needs compaction: compactable, and its estimated input above
-     * the effective limit by more than one average round, or above the model's hard context
-     * times the trigger whatever the round. A conversation over the limit by one round or
-     * less is left as it is: a compaction there buys less than it costs. The trigger is a
-     * margin for an estimate that runs low, so it applies where a request too long fails,
-     * at the model's hard context, and nowhere else.
+     * Whether the conversation needs compaction: compactable, and its history
+     * ({@link #history}) above the room it has ({@link #historyLimit}) by more than one
+     * average round, or its whole estimated input above the model's hard context times the
+     * trigger whatever the round. A history over its room by one round or less is left as it
+     * is: a compaction there buys less than it costs. The trigger is a margin for an estimate
+     * that runs low, so it applies where a request too long fails, at the model's hard
+     * context and on the whole request, and nowhere else.
      *
      * @param context  the conversation
      * @param estimate the model's estimate of it, as the caller holds it
@@ -157,16 +184,18 @@ public class ContextWindowManager {
         if (!context.isCompactable()) {
             return false;
         }
-        int input = estimate.inputTokens();
-        return input > effectiveLimit() + averageRound(context) || input > model.getMaxContextTokens() * compactionTrigger;
+        return history(estimate) > historyLimit(estimate) + averageRound(context) || estimate.inputTokens() > model.getMaxContextTokens() * compactionTrigger;
     }
 
     /**
      * Ensures the conversation fits within acceptable limits, compacting if needed, and aims
-     * to leave it two average rounds under the effective limit, so that the calls after it
-     * are not each compacted in turn. The steps, each followed by one fresh estimate, the
-     * next step decided on it:
+     * to leave its history two average rounds under the room it has ({@link #aim}), so that
+     * the calls after it are not each compacted in turn. The steps, each followed by one
+     * fresh estimate, the next step decided on it:
      * <ol>
+     *   <li>What the turns carry of the head is moved into it: the tools, skills and reply
+     *       formats declared since the first call
+     *       ({@link ConversationContext#moveDeclarationsToHead}).
      *   <li>The artifacts shown by every message before the model's latest turn are removed
      *       ({@link ConversationContext#removeShownArtifactsBeforeNewestExchange}).
      *   <li>LIGHT summarizes the tool results not yet summarized.
@@ -203,19 +232,24 @@ public class ContextWindowManager {
         if (!needsCompaction(context, estimate)) {
             return context;
         }
-        int aim = aim(context);
-        log.info("Context needs compaction: {} tokens, aiming for {}", Formats.compactNumber(estimate.inputTokens()), Formats.compactNumber(aim));
         ConversationContext current = context;
         // Kept as it stands, before anything is shortened: the last rungs ask the conversation's
         // own model for the summary of the whole history, and it reads this
         ConversationContext uncompacted = context.copy();
+        // What the turns carry of the head goes into it first: the tools, skills and reply
+        // formats declared since the first call. The cache past the head is lost to this
+        // compaction anyway, and from here on they are counted as what they are, no history
+        TokenLedger before = current.moveDeclarationsToHead() ? estimate(current) : estimate;
+        int aim = aim(current, before);
+        log.info("Context needs compaction: {} tokens, {} of them history, aiming for a history of {}", Formats.compactNumber(before.inputTokens()),
+                Formats.compactNumber(history(before)), Formats.compactNumber(aim));
         // The artifacts go first: the registry holds them, a model reads them by reference,
         // and no summary is written from them. The results the model has not answered yet
         // keep theirs: it is about to read them.
         current.removeShownArtifactsBeforeNewestExchange();
         ContextCompactor compactor = newCompactor(uncompacted);
         TokenLedger measured = estimate(current);
-        if (measured.inputTokens() <= aim) {
+        if (history(measured) <= aim) {
             log.info("Context fits without the artifacts its earlier messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
             return settled(current, measured);
         }
@@ -223,7 +257,7 @@ public class ContextWindowManager {
         // the artifacts the compacted text no longer names leave with the text that showed them
         current.releaseUnnamedArtifacts();
         measured = estimate(current);
-        if (measured.inputTokens() <= aim) {
+        if (history(measured) <= aim) {
             log.info("Context compacted with LIGHT to {} tokens", Formats.compactNumber(measured.inputTokens()));
             return settled(current, measured);
         }
@@ -235,7 +269,7 @@ public class ContextWindowManager {
             // a summary that failed keeps the originals: a step that freed nothing is not asked again
             boolean freed = after.inputTokens() < measured.inputTokens();
             measured = after;
-            if (measured.inputTokens() <= aim) {
+            if (history(measured) <= aim) {
                 log.info("Context compacted with its {} oldest exchanges summarized to {} tokens", oldest, Formats.compactNumber(measured.inputTokens()));
                 return settled(current, measured);
             }
@@ -300,7 +334,7 @@ public class ContextWindowManager {
             LLMContextCompactor.Exchange exchange = summarizable.get(count - 1);
             without.getMessages().subList(exchange.startIdx - removed, exchange.startIdx - removed + exchange.size()).clear();
             removed += exchange.size();
-            if (estimate(without).inputTokens() + count * SUMMARY_TOKENS <= aim) {
+            if (history(estimate(without)) + count * SUMMARY_TOKENS <= aim) {
                 return count;
             }
         }

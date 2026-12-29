@@ -1027,6 +1027,75 @@ public class CompactionContractTest {
         assertTrue(manager.needsCompaction(context, estimate), "a request this close to the model's own limit is compacted, no round of tolerance");
     }
 
+    /** A long text for the system content, of about the given size by the model's own counter. */
+    private static String briefOf(int approxTokens) {
+        String unit = "The quick brown fox jumps over the lazy dog. ";
+        return unit.repeat(approxTokens / TestModels.small().tokenCounter().countTokens(unit) + 1);
+    }
+
+    /**
+     * The comfort window is a measure of the history. A conversation whose turns are under
+     * it is left alone however long its system content, and the same tokens as turns are
+     * compacted.
+     */
+    @Test
+    void theComfortWindowMeasuresTheHistory_soALongSystemPromptBringsNoCompaction() {
+        ModelSpec model = TestModels.small();
+        int comfort = model.getMaxContextTokens() / 5;
+        ContextWindowManager manager = new ContextWindowManager(model, ROOT, comfort, null);
+        ConversationContext context = hugeConversation(comfort / 2);
+        context.putMainObjective("brief", briefOf(2 * comfort));
+        TokenLedger estimate = manager.estimate(context);
+        assertTrue(estimate.inputTokens() > comfort + manager.averageRound(context), "fixture: the whole request is over the comfort window by more than a round, at " + estimate.inputTokens());
+        assertTrue(estimate.inputTokens() < model.getMaxContextTokens() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER, "fixture: and inside the model's own context");
+        assertTrue(ContextWindowManager.history(estimate) < comfort, "fixture: its turns are under the comfort window, at " + ContextWindowManager.history(estimate));
+        assertEquals(comfort, manager.historyLimit(estimate), "the history has the whole comfort window");
+        assertFalse(manager.needsCompaction(context, estimate), "so the conversation is not compacted for its system content");
+
+        ConversationContext turns = hugeConversation(estimate.inputTokens());
+        assertTrue(manager.needsCompaction(turns, manager.estimate(turns)), "the same tokens as turns are compacted");
+    }
+
+    /** Where the model's own context leaves the history less room than the comfort window, that room is the measure and the aim is taken from it. */
+    @Test
+    void whenTheModelsContextLeavesTheHistoryLessRoomThanTheComfortWindow_theAimIsTakenFromThatRoom() {
+        ModelSpec model = TestModels.small();
+        // a comfort window as large as the model's context, and system content that takes about half of it
+        ContextWindowManager manager = new ContextWindowManager(model, ROOT, model.getMaxContextTokens(), null);
+        ConversationContext context = hugeConversation(1_000);
+        context.putMainObjective("brief", briefOf(model.getMaxContextTokens() / 2));
+        TokenLedger estimate = manager.estimate(context);
+        int fixed = estimate.inputTokens() - ContextWindowManager.history(estimate);
+        assertTrue(fixed > model.getMaxContextTokens() / 3, "fixture: the system content takes a large share of the model's context, " + fixed);
+        assertEquals(model.getMaxContextTokens() - fixed, manager.historyLimit(estimate), "the history has what the system content leaves of the model's context");
+        assertEquals(manager.historyLimit(estimate) - 2 * manager.roundFloor(), manager.aim(context, estimate), "and a compaction aims two rounds under that");
+    }
+
+    /** A compaction moves what was declared after the first call into the head before its first step, and measures the history without it. */
+    @Test
+    void aCompactionMovesAToolDeclaredAfterTheFirstCallIntoTheHead_andLeavesItInNoTurn() throws Exception {
+        ModelSpec model = TestModels.small();
+        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
+        ManagedWindow manager = new ManagedWindow(model, compactor);
+        ConversationContext context = conversationPastTheTrigger(manager);
+        GenericContentFormatter formatter = new GenericContentFormatter();
+        ToolDefinitionBlock first = new ToolDefinitionBlock("first_tool", "initial", "{}");
+        ToolDefinitionBlock late = new ToolDefinitionBlock("late_tool", "declared after the first call", "{}");
+        context.addTool(first);
+        context.prepareMessagesForLLM(formatter, false);
+        context.addTool(late);
+        assertEquals(List.of(first), context.prepareMessagesForLLM(formatter, false).toolDefinitions(), "fixture: the late tool is in a turn, and the head holds the first alone");
+
+        manager.ensureFits(context, manager.estimate(context));
+        assertEquals(List.of("LIGHT"), compactor.steps, "fixture: the compaction ran");
+        assertEquals(List.of(first, late), context.prepareMessagesForLLM(formatter, false).toolDefinitions(), "the tool definitions of the next request hold both");
+        for (Message message : context.getMessages()) {
+            if (message instanceof OutgoingMessage<?> outgoing) {
+                assertTrue(outgoing.getContentBlocks().stream().noneMatch(ToolDefinitionBlock.class::isInstance), "and no turn carries a definition: " + outgoing.getContentBlocks());
+            }
+        }
+    }
+
     /** The average round is what the conversation gained per call since it began to be measured, and a compaction's removal is no part of it. */
     @Test
     void theAverageRoundIsTheGrowthPerCall_neverLessThanTheFloor_andACompactionIsNotCountedAsGrowth() {
@@ -1041,7 +1110,7 @@ public class CompactionContractTest {
         context.measuredBeforeCall(120_000);
         assertEquals(50_000, context.averageRoundTokens(), "two rounds, of 40,000 and of 60,000");
         assertEquals(50_000, manager.averageRound(context));
-        assertEquals(manager.effectiveLimit() / 2, manager.aim(context), "two rounds of 50,000 under the limit is less than half of it, so the aim is half the limit");
+        assertEquals(manager.effectiveLimit() / 2, manager.aim(context, manager.estimate(context)), "two rounds of 50,000 under the limit is less than half of it, so the aim is half the limit");
         context.measuredAfterCompaction(30_000);
         context.measuredBeforeCall(40_000);
         assertEquals(36_666, context.averageRoundTokens(), "the third round is counted from what the compaction left: 10,000");
@@ -1050,7 +1119,7 @@ public class CompactionContractTest {
         small.measuredBeforeCall(3_000);
         assertEquals(2_000, small.averageRoundTokens());
         assertEquals(manager.roundFloor(), manager.averageRound(small), "a round under the floor is taken as the floor");
-        assertEquals(manager.effectiveLimit() - 2 * manager.roundFloor(), manager.aim(small), "a small round aims two rounds under the limit");
+        assertEquals(manager.effectiveLimit() - 2 * manager.roundFloor(), manager.aim(small, manager.estimate(small)), "a small round aims two rounds under the limit");
         ConversationContext huge = TestModels.conversation(model);
         huge.measuredBeforeCall(1_000);
         huge.measuredBeforeCall(1_000 + 3 * manager.effectiveLimit());

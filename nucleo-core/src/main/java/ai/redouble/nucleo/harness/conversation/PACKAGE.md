@@ -148,13 +148,18 @@ being sent at that point, so the system prompt of a conversation is the same at 
 The Anthropic clients send that block as a system message directly after its turn for a
 model whose entry says `supports_conversation_system_messages`; every other client sends it
 as text of the turn. A stored conversation restores the block in its turn, and an admitted
-skill whose turn is gone, replaced by a compaction's summary, is carried again by the next
-turn sent.
+skill whose turn is gone is carried again by the next turn sent.
 
 So does the definition of a reply format. A format a turn asks for by the first call is
 defined in the system prompt. A format first asked for later is defined in the turn that
 asks for it, as a `ReplyFormatBlock` every client sends as text of that turn, and the
 system prompt stays as it was first sent.
+
+A compaction moves all of these into the start of the request: every tool definition,
+skill and reply format a turn carries goes into the system prompt and the tool definitions,
+where a first call writes them, and stays there
+([Compaction](compaction/PACKAGE.md)). What is declared after a compaction is written into
+the turn being sent again.
 
 The shape of the answer you declared ([Answers as Java objects](../schema/PACKAGE.md)) is
 appended to the outgoing message. Two fields of it are left out when they would make the

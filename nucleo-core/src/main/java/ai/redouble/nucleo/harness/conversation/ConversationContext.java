@@ -126,7 +126,9 @@ public class ConversationContext implements Serializable {
      * instead of the head. Instance-lifetime only, never persisted: a restored
      * conversation starts unfrozen, so composition (and the use-time refresh of framework
      * slots) is legal again until its own first render - correctly free, because a fresh
-     * instance has no warm provider cache to lose.
+     * instance has no warm provider cache to lose. A compaction that moves what the turns
+     * carry of the head into it unfreezes the head for the same reason, until the next
+     * render ({@link #moveDeclarationsToHead}).
      *
      * <p>What freezes is the stored head: the authored slots and the framework's stored
      * ones. The system content a request carries is that head plus the definitions of the
@@ -871,9 +873,74 @@ public class ConversationContext implements Serializable {
             for (ToolDefinitionBlock td : pending) {
                 names.add(td.name());
             }
-            notes.add(frameworkNote("Additional tools are now available. Their definitions follow.", named.toString(), at));
+            notes.add(frameworkNote(TOOLS_ANNOUNCEMENT, named.toString(), at));
             notes.addAll(pending);
         }
+    }
+
+    /** The text of the note that precedes the definitions of tools declared after the head froze. */
+    static final String TOOLS_ANNOUNCEMENT = "Additional tools are now available. Their definitions follow.";
+
+    /**
+     * Moves into the head what the turns carry of it: the definition of every tool declared
+     * after the first call with the note that announced it, every skill admitted after it,
+     * the definition of every reply format first asked for after it, and the legend when a
+     * turn carries it. They are taken out of the turns and the head is unfrozen, so the next
+     * call writes them where a first call writes them, in the system content and the tool
+     * definitions, and freezes the head again ({@link #prepareMessagesForLLM}).
+     *
+     * <p>Called as a compaction begins. A compaction rewrites turns the model has read, so
+     * the provider's cache past the head is lost then whatever else is done, and a
+     * definition is never summarized: left in a turn it is written again, at the end of the
+     * conversation, each time a summary replaces that turn. Taking a block out of a turn is
+     * itself a rewrite of what the model has read, so the model's thinking is dropped
+     * ({@link #dropThinking}). A conversation whose turns carry none of these is left as it
+     * is, head, freeze and thinking.
+     *
+     * @return whether anything was moved
+     */
+    public boolean moveDeclarationsToHead() {
+        boolean moved = false;
+        for (ListIterator<Message> each = messages.listIterator(); each.hasNext(); ) {
+            if (!(each.next() instanceof OutgoingMessage<?> outgoing)) {
+                continue;
+            }
+            List<ContentBlock> kept = new ArrayList<>();
+            for (ContentBlock block : outgoing.getContentBlocks()) {
+                if (!isDeclaration(block)) {
+                    kept.add(block);
+                }
+            }
+            if (kept.size() == outgoing.getContentBlocks().size()) {
+                continue;
+            }
+            moved = true;
+            if (kept.isEmpty()) {
+                // a turn that held nothing else was opened for these blocks alone, after a reply of the model
+                each.remove();
+            }
+            else {
+                outgoing.replaceContentBlocks(kept);
+            }
+        }
+        if (moved) {
+            frozen = false;
+            skillsOfTheFrozenHead = Set.of();
+            formatsOfTheFrozenHead = Set.of();
+            dropThinking();
+        }
+        return moved;
+    }
+
+    /** Whether the block is a piece of the head that a turn carries because it was declared after the head froze. */
+    private static boolean isDeclaration(ContentBlock block) {
+        return switch (block) {
+            case ToolDefinitionBlock ignored -> true;
+            case SkillBlock ignored -> true;
+            case ReplyFormatBlock ignored -> true;
+            case InfoBlock info -> TOOLS_ANNOUNCEMENT.equals(info.text()) || LEGEND_RULES.equals(info.text());
+            default -> false;
+        };
     }
 
     /**

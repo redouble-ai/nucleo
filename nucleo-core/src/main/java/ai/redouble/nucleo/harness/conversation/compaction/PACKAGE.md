@@ -26,6 +26,13 @@ Two numbers decide it, and `ContextWindowManager` applies them:
   its declaration, otherwise `DEFAULT_COMPACTION_TRIGGER`, 0.92. It is the margin for an
   estimate that runs low, kept where a request too long fails.
 
+The limit is a measure of the history: the turns of the conversation, which are all a
+compaction shortens. The system prompt with the objective, and the tool definitions, are no
+part of it. A thinker given a long prompt or many tools therefore works in the same room as
+one with few, and is not compacted the more often for them. Where the model's hard limit
+leaves the history less room than the comfort window, after the system prompt and the tool
+definitions, that room is the limit.
+
 Compaction does not start at the limit itself. It is measured in the conversation's own
 rounds, a round being one call to the model with the results of the tools it asked for:
 
@@ -33,19 +40,34 @@ rounds, a round being one call to the model with the results of the tools it ask
   it began. It is never taken as less than a tenth of the limit, 12,800 tokens with the
   default comfort window, nor as more than the limit, so an agent
   with very large rounds is left alone at most up to twice the limit.
-- **Compaction starts** when the conversation is over the limit by more than one average
+- **Compaction starts** when the history is over the limit by more than one average
   round. Closer to the limit it is left alone, because a compaction there buys less than it
   costs: it rewrites messages the model has read, which drops the model's thinking and ends
   the prefix the provider had cached.
-- **Compaction aims** to leave the conversation two average rounds under the limit, so that
+- **Compaction aims** to leave the history two average rounds under the limit, so that
   the calls after it are not each compacted in turn. The aim is never less than half the
   limit, 64,000 tokens with the default comfort window: an agent with large rounds would
   otherwise be given an aim smaller than its newest exchange, which no step can reach.
-- A conversation over the model's hard limit times the trigger is compacted whatever its
-  round.
+- A conversation whose whole request, system prompt and tool definitions included, is over
+  the model's hard limit times the trigger is compacted whatever its round.
 
-With the defaults, an agent that adds 25,000 tokens per round is compacted at about 153,000
-tokens and left at about 78,000.
+With the defaults, an agent that adds 25,000 tokens per round is compacted when its history
+is at about 153,000 tokens, and its history is left at about 78,000.
+
+## What a compaction moves into the system prompt
+
+A tool declared after the first call, a skill admitted after it and a reply format first
+asked for after it are written into the turn that was being sent at that moment, so that
+the start of the request, which the provider has cached, stays as it was
+([Conversations](../PACKAGE.md)). A compaction ends that cache past the start whatever
+else it does, so it is the moment they are moved: before its first step, a compaction
+takes every tool definition, skill and reply format out of the turns, with the note that
+announced the tools and the notation legend when a turn carries it
+(`ConversationContext.moveDeclarationsToHead`). The next call writes them where a first
+call writes them, in the system prompt and the tool definitions, and from then on that
+part stays as it is until the next compaction. What is declared in between goes into the
+turn being sent, as before. A compaction that finds none of these in the turns leaves the
+system prompt and the tool definitions byte for byte as they were.
 
 ## How much is summarized
 
@@ -66,7 +88,8 @@ There are four levels of summary, `CompactionLevel`:
 | `AGGRESSIVE` | Everything before the newest exchange that may be compacted becomes one summary |
 | `MAXIMUM` | The same, and the newest exchange becomes a summary too: the last level before the conversation is refused |
 
-A compaction takes the mildest steps that reach its aim, and stops at the first that does:
+A compaction first moves what was declared after the first call into the system prompt
+(above), then takes the mildest steps that reach its aim, and stops at the first that does:
 
 1. `LIGHT` summarizes the tool results not yet summarized.
 2. The oldest exchanges become one summary each, as at `MODERATE`, only as many as the aim

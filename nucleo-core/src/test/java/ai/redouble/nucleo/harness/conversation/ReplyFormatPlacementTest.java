@@ -135,6 +135,28 @@ public class ReplyFormatPlacementTest {
         assertEquals(1, formatBlocks(after.turns().getLast().contentBlocks()).size());
     }
 
+    @Test
+    void aFormatFirstAskedForAfterTheFirstCallMovesIntoTheSystemContent_withItsLegend_whenDeclarationsMoveToTheHead() {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        conversation.putMainObjective("task", "extract the port labels");
+        conversation.getMessages().add(prose("tell me about it"));
+        prepare(conversation);
+        conversation.getMessages().add(structuredAsk("now answer structured"));
+        PreparedConversation before = prepare(conversation);
+        assertFalse(before.systemText().contains(DEFINITION_OF_PROBE), "fixture: the definition is in the turn");
+        assertFalse(before.systemText().contains("keys beginning with @"), "fixture: and so is the legend");
+
+        assertTrue(conversation.moveDeclarationsToHead());
+        PreparedConversation after = prepare(conversation);
+        assertEquals(1, occurrences(after.systemText(), DEFINITION_OF_PROBE), "the system content defines the format, once: " + after.systemText());
+        assertEquals(1, occurrences(after.systemText(), "keys beginning with @"), "after the legend that explains its notation, once");
+        for (ProcessedMessageData turn : after.turns()) {
+            assertEquals(0, formatBlocks(turn.contentBlocks()).size(), "no turn carries a definition");
+            assertFalse(textOf(turn.contentBlocks()).contains("keys beginning with @"), "or the legend: " + textOf(turn.contentBlocks()));
+        }
+        assertTrue(textOf(after.turns().getLast().contentBlocks()).endsWith(LINE_OF_PROBE), "the turn that asks still names the format");
+    }
+
     private static List<ContentBlocks.ReplyFormatBlock> formatBlocks(List<ContentBlocks.ContentBlock> blocks) {
         return blocks.stream().filter(ContentBlocks.ReplyFormatBlock.class::isInstance).map(ContentBlocks.ReplyFormatBlock.class::cast).toList();
     }

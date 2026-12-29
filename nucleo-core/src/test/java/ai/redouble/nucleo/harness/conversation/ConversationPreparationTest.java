@@ -288,6 +288,61 @@ public class ConversationPreparationTest {
                 "reconciliation is idempotent - a render with nothing pending adds nothing");
     }
 
+    /**
+     * What a compaction does with what was declared after the first call: it goes into the
+     * head, with what was there from the start, and out of the turns. What is declared after
+     * that is written into the turn being sent again.
+     */
+    @Test
+    void aToolAndASkillDeclaredAfterTheFirstCallMoveIntoTheHead_andWhatIsDeclaredAfterTheMoveGoesIntoTheTurnAgain() {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        ContentBlocks.ToolDefinitionBlock first = new ContentBlocks.ToolDefinitionBlock("first_tool", "initial", "{}");
+        ContentBlocks.ToolDefinitionBlock second = new ContentBlocks.ToolDefinitionBlock("second_tool", "admitted later", "{}");
+        ContentBlocks.ToolDefinitionBlock third = new ContentBlocks.ToolDefinitionBlock("third_tool", "admitted after the move", "{}");
+        conversation.addTool(first);
+        conversation.addSkill(skill("move.early", "EARLY-SKILL answer in one sentence"));
+        conversation.getMessages().add(message("user", USER_TURN));
+        prepare(conversation);
+        conversation.addTool(second);
+        conversation.addSkill(skill("move.late", "LATE-SKILL cite the port"));
+        PreparedConversation before = prepare(conversation);
+        assertEquals(List.of(first), before.toolDefinitions(), "fixture: the head holds the first call's tools");
+        assertEquals(List.of("move.late"), skillsCarriedBy(conversation.getLastOutgoingMessage()), "fixture: the late skill is in the turn");
+
+        assertTrue(conversation.moveDeclarationsToHead(), "there was something to move");
+        PreparedConversation after = prepare(conversation);
+        assertEquals(List.of(first, second), after.toolDefinitions(), "the tool definitions of the request hold both tools");
+        assertEquals(List.of("move.early", "move.late"), names(conversation.getSystemSkills()), "and the system prompt holds both skills");
+        OutgoingMessage<?> turn = conversation.getLastOutgoingMessage();
+        assertEquals(1, conversation.getMessages().size(), "the turn is still there");
+        assertEquals(List.of(), skillsCarriedBy(turn), "and carries no skill");
+        assertTrue(turn.getContentBlocks().stream().noneMatch(block -> block instanceof ContentBlocks.ToolDefinitionBlock || block instanceof ContentBlocks.InfoBlock),
+                "no tool definition, and no note announcing one: " + turn.getContentBlocks());
+        assertTrue(textOf(turn.getContentBlocks()).contains(USER_TURN), "what the person wrote in it stays");
+        assertEquals(after.systemText(), prepare(conversation).systemText(), "the head is frozen again: a second call sends the same system content");
+
+        conversation.addTool(third);
+        PreparedConversation later = prepare(conversation);
+        assertEquals(List.of(first, second), later.toolDefinitions(), "a tool declared after the move leaves the head as it is");
+        assertEquals(List.of(third), turn.getContentBlocks().stream().filter(block -> block instanceof ContentBlocks.ToolDefinitionBlock).toList(),
+                "and is written into the turn being sent, as before");
+    }
+
+    @Test
+    void aConversationWithNothingDeclaredLateIsLeftAsItIs_headThinkingAndFreeze() {
+        ConversationContext conversation = TestModels.conversation(TestModels.small());
+        conversation.putMainObjective("task", OBJECTIVE);
+        conversation.addTool(new ContentBlocks.ToolDefinitionBlock("first_tool", "initial", "{}"));
+        conversation.getMessages().add(message("user", USER_TURN));
+        PreparedConversation sent = prepare(conversation);
+
+        assertFalse(conversation.moveDeclarationsToHead(), "nothing was declared after the first call");
+        conversation.putMainObjective("task", "DIVERGENT-AFTER-THE-FREEZE");
+        PreparedConversation again = prepare(conversation);
+        assertEquals(sent.systemText(), again.systemText(), "the head is still frozen: a write that differs is refused, and the system content is the one that was sent");
+        assertEquals(sent.toolDefinitions(), again.toolDefinitions());
+    }
+
     private static ai.redouble.nucleo.prompt.skill.Skill skill(String name, String body) {
         return ai.redouble.nucleo.prompt.skill.TestSkills.skill(name, body);
     }
