@@ -41,6 +41,9 @@ class CatalogReleaseTest {
     private static final String READER = "catalog_reader";
     private static final String CITE = "release.cite";
     private static final Skill CITE_SKILL = TestSkills.skill(CITE, "How to cite a port", "CITE-BODY name the port and the berth");
+    /** A skill that requires the other; the thinker's catalog leaves it out until a test lets it in. */
+    private static final String BRIEF = "release.brief";
+    private static final Skill BRIEF_SKILL = new TextSkill(BRIEF, CITE_SKILL.description(), CITE_SKILL.body(), Map.of(), List.of(Dependency.required(CITE)), null);
 
     @BeforeAll
     static void startDispatcher() {
@@ -53,6 +56,7 @@ class CatalogReleaseTest {
         ToolHub.getInstance().resetAll();
         SkillRegistry.resetAll();
         SkillRegistry.register(CITE_SKILL);
+        SkillRegistry.register(BRIEF_SKILL);
     }
 
     /** The model asks for the skill, as {@code request_skill} does, and the next call carries it. */
@@ -156,7 +160,7 @@ class CatalogReleaseTest {
         ReleaseThinker thinker = new ReleaseThinker();
         ConversationContext conversation = conversationOf(thinker);
         activateReader(thinker, conversation);
-        thinker.withheld = READER;
+        thinker.withheld.add(READER);
 
         thinker.releaseFromCatalog(conversation);
         assertTrue(thinker.toolRegistry.hasTool(READER), "a tool the model could not ask for again is not released");
@@ -261,7 +265,7 @@ class CatalogReleaseTest {
         ReleaseThinker thinker = new ReleaseThinker();
         ConversationContext conversation = conversationOf(thinker);
         admitCite(thinker, conversation);
-        thinker.withheld = CITE;
+        thinker.withheld.add(CITE);
 
         thinker.releaseFromCatalog(conversation);
         assertEquals(List.of(CITE), skillsSent(conversation), "a skill the model could not ask for again is not released");
@@ -277,6 +281,21 @@ class CatalogReleaseTest {
 
         thinker.releaseFromCatalog(conversation);
         assertEquals(List.of(CITE), skillsSent(conversation), "a skill that would not be granted again is not released");
+        assertNull(releaseNote(conversation));
+    }
+
+    @Test
+    void aSkillThatAnOfferedSkillRequiresStays() throws Exception {
+        ReleaseThinker thinker = new ReleaseThinker();
+        ConversationContext conversation = conversationOf(thinker);
+        admitCite(thinker, conversation);
+        // the catalog now offers a skill that requires the one the model asked for
+        thinker.withheld.remove(BRIEF);
+        thinker.reconcileToolRegistry();
+        assertEquals(List.of(CITE), thinker.capabilityResolution().requiredSkills().stream().map(Skill::name).toList(), "fixture: the skill is required now");
+
+        thinker.releaseFromCatalog(conversation);
+        assertEquals(List.of(CITE), skillsSent(conversation), "a required skill is held for as long as what requires it is offered");
         assertNull(releaseNote(conversation));
     }
 
@@ -308,7 +327,7 @@ class CatalogReleaseTest {
     /** A thinker with no tool of its own and a catalog of one reader and one writer. */
     private static class ReleaseThinker extends AbstractThinker<VoidThinkerInput, VoidThinkerOutput> {
         /** A tool or a skill this thinker narrows out of its catalog, when set. */
-        String withheld;
+        final Set<String> withheld = new HashSet<>(Set.of(BRIEF));
 
         ReleaseThinker() {
             super(ROOT, new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT), false);
@@ -331,14 +350,14 @@ class CatalogReleaseTest {
 
         @Override
         protected SkillSelector declareCompatibleSkills() {
-            return new SkillSelector(CITE);
+            return new SkillSelector(CITE, BRIEF);
         }
 
         @Override
         protected Set<Skill> reconcileSkillCatalog(Set<Skill> compatible) {
             Set<Skill> kept = new LinkedHashSet<>();
             for (Skill skill : compatible) {
-                if (!skill.name().equals(withheld)) {
+                if (!withheld.contains(skill.name())) {
                     kept.add(skill);
                 }
             }
@@ -349,7 +368,7 @@ class CatalogReleaseTest {
         protected Set<ToolProvider> reconcileCatalog(Set<ToolProvider> compatible) {
             Set<ToolProvider> kept = new LinkedHashSet<>();
             for (ToolProvider provider : compatible) {
-                if (!provider.name().equals(withheld)) {
+                if (!withheld.contains(provider.name())) {
                     kept.add(provider);
                 }
             }
