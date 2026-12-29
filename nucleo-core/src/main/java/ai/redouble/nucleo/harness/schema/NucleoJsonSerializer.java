@@ -6,6 +6,7 @@
 
 package ai.redouble.nucleo.harness.schema;
 
+import ai.redouble.nucleo.*;
 import ai.redouble.nucleo.harness.artifacts.*;
 import ai.redouble.nucleo.util.*;
 import com.fasterxml.jackson.annotation.*;
@@ -154,6 +155,11 @@ public class NucleoJsonSerializer {
 
     // --- LLM-aware serialization ---
 
+    /** The writer of what a model reads: compact, or indented when the deployment asked for it. */
+    private static ObjectWriter modelWriter() {
+        return Settings.get(SchemaSettings.class).indentModelJson ? PRETTY_WRITER : MAPPER.writer();
+    }
+
     /**
      * Serialize an object as a model is shown it: an artifact with its fields, each long
      * {@code @LLMSummarizable} field as its summary, and no {@code @LLMContextIgnore} field.
@@ -161,11 +167,11 @@ public class NucleoJsonSerializer {
      * needs a model is a cut of the text for this write, with nothing kept.
      *
      * @param obj the object to serialize
-     * @return pretty-printed JSON with long fields summarized
+     * @return JSON with long fields summarized, compact unless {@link SchemaSettings#indentModelJson} is set
      */
     public static String writeSummarized(Object obj) {
         try {
-            return MAPPER.writerWithDefaultPrettyPrinter()
+            return modelWriter()
                 .withAttribute(ATTR_MODE, MODE_SUMMARIZED)
                 .writeValueAsString(obj);
         }
@@ -281,7 +287,8 @@ public class NucleoJsonSerializer {
     }
 
     /**
-     * Same as {@link #writeSummarized(Object)} but compact (no pretty-print).
+     * Same as {@link #writeSummarized(Object)} but compact whatever
+     * {@link SchemaSettings#indentModelJson} says.
      * For observability storage (a job record's artifact columns), where the bytes are
      * kept forever and every reader parses before rendering.
      *
@@ -311,11 +318,11 @@ public class NucleoJsonSerializer {
      *
      * @param obj the object to serialize
      * @param registry the artifact registry for discovery and registration
-     * @return pretty-printed JSON with artifacts as refs
+     * @return JSON with artifacts as refs, compact unless {@link SchemaSettings#indentModelJson} is set
      */
     public static String writeSummarizedWithRefs(Object obj, ArtifactRegistry registry) {
         try {
-            return MAPPER.writerWithDefaultPrettyPrinter()
+            return modelWriter()
                 .withAttribute(ATTR_MODE, MODE_LLM_REF)
                 .withAttribute(ATTR_REGISTRY, registry)
                 .writeValueAsString(obj);

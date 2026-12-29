@@ -7,8 +7,10 @@
 package ai.redouble.nucleo.harness.schema;
 
 import ai.redouble.nucleo.harness.artifacts.*;
+import com.fasterxml.jackson.databind.*;
 import org.junit.jupiter.api.*;
 
+import java.io.*;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -100,7 +102,7 @@ public class NucleoJsonSerializerArtifactTest {
         String json = NucleoJsonSerializer.writeSummarizedWithRefs(a, registry);
 
         assertTrue(json.contains("@ref"), "top-level artifact should serialize as @ref: " + json);
-        assertFalse(json.contains("\"value\" : \"hello\""), "artifact body should be replaced: " + json);
+        assertEquals(List.of(), bodies(json), "artifact body should be replaced: " + json);
         assertNotNull(a.getArtifactRef(), "artifact should have a ref assigned");
         assertEquals(1, registry.size());
         assertSame(a, registry.get(a.getArtifactRef()));
@@ -115,9 +117,9 @@ public class NucleoJsonSerializerArtifactTest {
 
         String json = NucleoJsonSerializer.writeSummarizedWithRefs(c, registry);
 
-        assertTrue(json.contains("\"label\" : \"wrapper\""), "plain field preserved: " + json);
+        assertEquals("wrapper", tree(json).get("label").asText(), "plain field preserved: " + json);
         assertTrue(json.contains("@ref"), "nested artifact replaced: " + json);
-        assertFalse(json.contains("\"value\" : \"inside\""), "artifact body should not leak: " + json);
+        assertEquals(List.of(), bodies(json), "artifact body should not leak: " + json);
         assertEquals(1, registry.size());
     }
 
@@ -132,7 +134,7 @@ public class NucleoJsonSerializerArtifactTest {
         String json = NucleoJsonSerializer.writeSummarizedWithRefs(l1, registry);
 
         assertTrue(json.contains("@ref"), "deeply nested artifact should be replaced: " + json);
-        assertFalse(json.contains("\"value\" : \"deep\""));
+        assertEquals(List.of(), bodies(json), "artifact body should not leak: " + json);
         assertEquals(1, registry.size());
     }
 
@@ -149,9 +151,7 @@ public class NucleoJsonSerializerArtifactTest {
         int refCount = countOccurrences(json, "@ref");
         assertEquals(3, refCount, "three list entries should each become a @ref: " + json);
         assertEquals(3, registry.size());
-        assertFalse(json.contains("\"value\" : \"one\""));
-        assertFalse(json.contains("\"value\" : \"two\""));
-        assertFalse(json.contains("\"value\" : \"three\""));
+        assertEquals(List.of(), bodies(json), "no entry's body should leak: " + json);
     }
 
     @Test
@@ -216,8 +216,7 @@ public class NucleoJsonSerializerArtifactTest {
         // Both artifacts replaced
         assertEquals(2, countOccurrences(json, "@ref"), "two artifacts (one direct, one nested): " + json);
         assertEquals(2, registry.size());
-        assertFalse(json.contains("\"value\" : \"only-this\""));
-        assertFalse(json.contains("\"value\" : \"deep-only-this\""));
+        assertEquals(List.of(), bodies(json), "neither artifact's body should leak: " + json);
     }
 
     @Test
@@ -265,7 +264,7 @@ public class NucleoJsonSerializerArtifactTest {
 
         String json = NucleoJsonSerializer.writeSummarizedWithRefs(w, registry);
 
-        assertTrue(json.contains("\"name\" : \"only-name\""));
+        assertEquals("only-name", tree(json).get("name").asText());
         assertFalse(json.contains("@ref"));
         assertEquals(0, registry.size());
     }
@@ -330,6 +329,21 @@ public class NucleoJsonSerializerArtifactTest {
         c.setLabel(label);
         c.setArtifact(artifact);
         return c;
+    }
+
+    /** The JSON as a tree, so an assertion is about the data and holds whatever the spacing. */
+    private static JsonNode tree(String json) {
+        try {
+            return NucleoJsonSerializer.readTree(json);
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Every {@code value} anywhere in the JSON: the one field of a {@link SimpleArtifact}, so the bodies that were written. */
+    private static List<String> bodies(String json) {
+        return tree(json).findValuesAsText("value");
     }
 
     private static int countOccurrences(String haystack, String needle) {

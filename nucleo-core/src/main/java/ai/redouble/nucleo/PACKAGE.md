@@ -96,6 +96,7 @@ field the property wins.
 | `McpSettings.descMaxChars` | `nucleo.mcp.desc-max-chars` | the longest description of a remote MCP tool shown to a model | 4096 |
 | `SommelierSettings.listedTools` | `nucleo.sommelier.listed-tools` | the longest tool catalog listed to a thinker's model; a longer one is found through `find_tools` ([Finding a tool in a long catalog](tools/sommelier/PACKAGE.md)) | 30 |
 | `SommelierSettings.partTokens` | `nucleo.sommelier.part-tokens` | about how many tokens of tool pages one model call of a catalog lookup reads | 50000 |
+| `SchemaSettings.indentModelJson` | `nucleo.schema.indent-model-json` | whether the JSON a model reads of an object (a tool's result, an artifact) is indented, one field per line; compact costs fewer tokens ([The serializer](harness/schema/SERIALIZER.md)) | `false` |
 | `DatabaseSettings.name` | `nucleo.database.name` | the name the application's database is registered under ([Admission](harness/admission/PACKAGE.md)) | `default` |
 | `DatabaseSettings.maxConcurrent` | `nucleo.database.max-concurrent` | how many jobs may use the application's database at once; unset registers no database | unset |
 | `AnthropicSettings.connectionPoolSize` | `nucleo.anthropic.connection-pool-size` | the idle connections kept by the Anthropic SDK client, in `nucleo-provider-anthropic` | 200 |

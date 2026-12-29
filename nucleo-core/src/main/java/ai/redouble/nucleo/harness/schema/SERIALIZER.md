@@ -201,6 +201,13 @@ The write modes:
 - `writeSummarized` / `writeSummarizedCompact`: an artifact written with its fields, its
   `@LLMSummarizable` fields summarized as above and `@LLMContextIgnore` fields omitted; a
   `ListArtifact` rendered as a bounded digest. The form in which the note after a result shows each artifact it returned.
+- `writeSummarizedWithRefs`: an object as a tool result carries it, each artifact in it
+  written as its reference.
+
+What a model reads (`writeSummarized`, `writeSummarizedWithRefs`) is compact JSON, with no
+line break or indentation between fields; `SchemaSettings.indentModelJson` set to `true`
+indents it, one field per line. The value of a text field is written as it is either way.
+`writeSummarizedCompact` is compact whatever the setting says.
 - `modelFacingFields(artifact)`: the fields of one artifact as a JSON object, whole, with
   `@LLMContextIgnore` fields omitted and an artifact inside written as its reference. What
   the artifact tools read and search; `modelFacingFieldNames(class)` lists the names.

@@ -4,3 +4,4 @@ ai.redouble.nucleo.http.HttpSettings
 ai.redouble.nucleo.mcp.McpSettings
 ai.redouble.nucleo.tools.sommelier.SommelierSettings
 ai.redouble.nucleo.harness.admission.DatabaseSettings
+ai.redouble.nucleo.harness.schema.SchemaSettings

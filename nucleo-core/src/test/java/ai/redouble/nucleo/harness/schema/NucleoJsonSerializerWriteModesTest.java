@@ -6,6 +6,7 @@
 
 package ai.redouble.nucleo.harness.schema;
 
+import ai.redouble.nucleo.*;
 import ai.redouble.nucleo.harness.artifacts.*;
 import ch.qos.logback.classic.*;
 import ch.qos.logback.classic.spi.*;
@@ -146,6 +147,40 @@ class NucleoJsonSerializerWriteModesTest {
         String compact = NucleoJsonSerializer.writeSummarizedCompact(page());
         assertFalse(compact.contains("\n"), "the compact form carries no formatting whitespace");
         assertTrue(compact.contains(label), "and summarizes the same way");
+    }
+
+    @Test
+    void whatAModelReadsIsCompactAndATextValueKeepsItsLineBreaks() throws java.io.IOException {
+        Holder holder = new Holder();
+        holder.held = new Held("held");
+        holder.label = "first line\nsecond line";
+        String withRefs = NucleoJsonSerializer.writeSummarizedWithRefs(holder, new ArtifactRegistry());
+        assertFalse(withRefs.contains("\n"), "a tool result carries no line break between its fields: " + withRefs);
+        assertEquals("first line\nsecond line", NucleoJsonSerializer.readTree(withRefs).get("label").asText(), "a text value comes back with its own line breaks");
+        String shown = NucleoJsonSerializer.writeSummarized(page());
+        assertFalse(shown.contains("\n"), "an artifact shown with its fields is compact as well: " + shown);
+        assertEquals(NucleoJsonSerializer.readTree(NucleoJsonSerializer.writeSummarizedCompact(page())), NucleoJsonSerializer.readTree(shown), "and says what the compact write says");
+    }
+
+    @Test
+    void theSettingIndentsWhatAModelReadsAndChangesNothingElse() throws java.io.IOException {
+        Holder holder = new Holder();
+        holder.held = new Held("held");
+        holder.label = "first line\nsecond line";
+        String compact = NucleoJsonSerializer.writeSummarizedWithRefs(holder, new ArtifactRegistry());
+        SchemaSettings settings = Settings.get(SchemaSettings.class);
+        settings.indentModelJson = true;
+        try {
+            String indented = NucleoJsonSerializer.writeSummarizedWithRefs(holder, new ArtifactRegistry());
+            assertTrue(indented.contains("\n"), "with the setting on, a tool result is one field per line: " + indented);
+            assertEquals("first line\nsecond line", NucleoJsonSerializer.readTree(indented).get("label").asText(), "the text value is the same either way");
+            assertEquals(NucleoJsonSerializer.readTree(compact).get("label"), NucleoJsonSerializer.readTree(indented).get("label"), "and so is the rest of the data");
+            assertTrue(NucleoJsonSerializer.writeSummarized(page()).contains("\n"), "an artifact shown with its fields is indented too");
+            assertFalse(NucleoJsonSerializer.writeSummarizedCompact(page()).contains("\n"), "the compact write stays compact whatever the setting says");
+        }
+        finally {
+            settings.indentModelJson = false;
+        }
     }
 
     @Test

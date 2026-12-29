@@ -5,6 +5,15 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **The JSON a model reads of an object is now compact.** A tool's result and an artifact
+  shown with its fields used to be indented, one field per line, and the line breaks and
+  indentation were counted as tokens on every call that carried them: 18.8% of the tokens
+  of the tool results in 650 recorded steps. They are now written with no line break or
+  indentation between fields. The value of a text field is written as it was, its own line
+  breaks included. `SchemaSettings.indentModelJson` (`nucleo.schema.indent-model-json`)
+  set to `true` brings the indentation back. A test that compared the text of
+  `NucleoJsonSerializer.writeSummarized` or `writeSummarizedWithRefs` with an indented
+  literal now fails; compare with the compact text, or parse both.
 - **Fixed: a `LIGHT` compaction no longer asks for summaries that free nothing.** A tool
   result of 1,000 tokens or fewer, the size a summary is counted as, now stays as the tool
   returned it; it used to cost a call to a model and come back about as long. The request
