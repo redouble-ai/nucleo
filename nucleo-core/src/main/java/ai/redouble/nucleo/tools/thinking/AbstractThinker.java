@@ -1271,9 +1271,9 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     }
 
     /**
-     * The per-turn compaction check: records the conversation's size, by which its average
-     * round is known, warns the user near the window, and when the comfort window is passed by
-     * more than one average round runs {@link ContextWindowManager#ensureFits}, the one ladder the
+     * The per-turn compaction check: warns the user near the window, and when the history
+     * before the newest exchange is over its room
+     * ({@link ContextWindowManager#needsCompaction}) runs {@link ContextWindowManager#ensureFits}, the one ladder the
      * framework has (LIGHT, MODERATE and AGGRESSIVE best-effort, MAXIMUM loud). On overflow the refusal
      * propagates after a diagnostic dump of what filled the window.
      *
@@ -1294,8 +1294,6 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         ContextWindowManager manager = new ContextWindowManager(accountingSpec, this, comfortContextTokens, compactionTrigger);
         // One estimate per turn: the warning, the trigger and the ladder's first rung all read it
         TokenLedger estimate = manager.estimate(conversation);
-        // what the conversation gained since it was last measured is one round, the measure the compaction decides by
-        conversation.measuredBeforeCall(estimate.inputTokens());
         double usage = manager.getUsagePercentage(estimate);
 
         // Early warning for ALL conversations (compactable or not)
@@ -1308,7 +1306,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
         // Skip when nothing to do: below the trigger, or not compactable at all
         if (!manager.needsCompaction(conversation, estimate)) {
-            // a summary asked for a round ago was for a compaction that did not come
+            // nothing asked for a round ago is of use to a conversation that is not compacted
             summaryAhead.drop();
             summaryExpected = manager.wholeHistorySummaryExpected(conversation, estimate);
             return conversation;

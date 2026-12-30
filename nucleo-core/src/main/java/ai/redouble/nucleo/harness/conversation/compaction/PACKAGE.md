@@ -33,31 +33,28 @@ one with few, and is not compacted the more often for them. Where the model's ha
 leaves the history less room than the comfort window, after the system prompt and the tool
 definitions, that room is the limit.
 
-Compaction does not start at the limit itself. It is measured in the conversation's own
-rounds, a round being one call to the model with the results of the tools it asked for:
+The newest exchange, the model's latest turn and the results that answer it, is not counted
+against the limit either. The model has not read those results, and no step before
+`MAXIMUM` shortens them:
 
-- **The average round** is the number of tokens the conversation has gained per round since
-  it began. It is never taken as less than a tenth of the limit, 12,800 tokens with the
-  default comfort window, nor as more than the limit, so an agent
-  with very large rounds is left alone at most up to twice the limit.
-- **Compaction starts** when the history is over the limit by more than one average
-  round. Closer to the limit it is left alone, because a compaction there buys less than it
-  costs: it rewrites messages the model has read, which drops the model's thinking and ends
-  the prefix the provider had cached.
+- **Compaction starts** when the history before the newest exchange is over the limit. A
+  large tool result therefore starts no compaction by its size: it is sent as it is, and it
+  is shortened at the next call, when it is history.
 - **Compaction aims** to leave the history before the newest exchange at a fifth of the
   limit, 25,600 tokens with the default comfort window, so that the calls after it are not
-  each compacted in turn. The newest
-  exchange, the model's latest turn and the results that answer it, is no part of the aim:
-  no step before `MAXIMUM` shortens it, so a large tool result is never the reason the
-  earlier history is summarized harder. It counts in one way only: what a step leaves, the
-  newest exchange included, is also something no compaction would be started for. A fifth
-  leaves four fifths of the limit to grow into, which is three rounds for an agent whose
-  round is a quarter of the limit.
-- A conversation whose whole request, system prompt and tool definitions included, is over
-  the model's hard limit times the trigger is compacted whatever its round.
+  each compacted in turn: four fifths of the limit are left to grow into. The newest
+  exchange is no part of the aim, so a large tool result is never the reason the earlier
+  history is summarized harder.
+- A conversation whose whole request, system prompt, tool definitions and newest exchange
+  included, is over the model's hard limit times the trigger is compacted whatever the
+  size of its parts, and only such a request has its newest exchange summarized.
 
-With the defaults, an agent that adds 25,000 tokens per round is compacted when its history
-is at about 153,000 tokens, and its history is left at about 78,000.
+Whether the next call compacts is known when a conversation is sent: everything sent is
+history before the newest exchange by then.
+
+With the defaults, an agent that adds 25,000 tokens at each call is compacted when the
+history the model has read is over 128,000 tokens, with the newest 25,000 on top, and that
+history is left at about 25,600.
 
 ## What a compaction moves into the system prompt
 
@@ -145,8 +142,8 @@ A compaction first moves what was declared after the first call into the system 
    and skills the model can get again are released (above).
 
 `AGGRESSIVE` is the last step that leaves the model the results it has not read yet. What
-it leaves is accepted as long as it is within one average round of the limit, which is
-where a compaction would not have been started. Only past that does `MAXIMUM` run.
+it leaves is accepted unless the whole request is still over the model's hard limit times
+the trigger. Only then does `MAXIMUM` run.
 
 `MAXIMUM` also summarizes, with the rest of the history, every message marked
 `CompactFrom.MAXIMUM`, which is the mark of a person's words: a chat of any length can be
@@ -165,16 +162,16 @@ next step, so compaction never leaves a conversation worse than it found it. A f
 `MAXIMUM` fails the call.
 
 The one summary of the whole history is asked for a round early when it can be seen coming.
-When a thinker sends a conversation whose history is already over its room, and counting
-every exchange as one summary would still leave it over the aim, the next compaction needs
-that summary (`ContextWindowManager.wholeHistorySummaryExpected`). The thinker then asks the
+When a thinker sends a conversation whose history is over its room, the next call compacts,
+and when counting every exchange as one summary would still leave that history over the aim,
+the compaction needs that summary (`ContextWindowManager.wholeHistorySummaryExpected`). The thinker then asks the
 conversation's model for it two seconds after the call started, while the model answers
 (`SummaryAhead`). The request is the conversation as it was sent with one message added, so
 a provider that caches a conversation's beginning serves all of it from there. At the next
 round the summary takes the place of everything that was sent, the model's reply and the
 results that answer it stay as they are, and neither `LIGHT` nor the summaries of exchanges
 run. A summary that is not needed is dropped: the call was answered within the two seconds,
-the reply was the final answer, or the next round needs no compaction. One that failed
+or the reply was the final answer. One that failed
 leaves the compaction to ask for its summary itself.
 
 Compaction measures the conversation's input alone, as the model's own provider counts it

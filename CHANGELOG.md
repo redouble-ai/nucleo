@@ -5,6 +5,19 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **The results a model has not read yet no longer start a compaction.** A compaction
+  started when the whole history, the newest tool results included, was over the comfort
+  window by more than the conversation's average round, a figure kept per conversation and
+  never taken as less than a tenth of the window. It now starts when the history before the
+  newest exchange is over the comfort window (`ContextWindowManager.needsCompaction`): the
+  newest results are sent as they are and shortened at the next call, when they are history.
+  Whether the next call compacts is therefore known when a conversation is sent, and a
+  summary asked for ahead (`SummaryAhead`) is asked only for a compaction that comes.
+  `MAXIMUM`, which summarizes the newest exchange, now runs only for a request over the
+  model's hard context times the trigger. The aim stays a fifth of the comfort window.
+  Breaking: `ConversationContext.measuredBeforeCall`, `measuredAfterCompaction` and
+  `averageRoundTokens` are removed, as nothing reads an average round any more; a caller
+  drops the calls.
 - **The summary of a whole history is now written while the model answers.** A compaction
   that replaces the history with one summary (`AGGRESSIVE`) asked for it at the start of the
   round that needed it, after the milder steps had run and not reached the aim, and the run

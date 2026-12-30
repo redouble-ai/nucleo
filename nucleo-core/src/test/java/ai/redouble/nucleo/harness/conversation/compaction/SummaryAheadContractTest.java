@@ -167,13 +167,13 @@ class SummaryAheadContractTest {
     void aSummaryIsExpectedWhenTheHistoryIsOverItsRoom_andSummariesOfEveryExchangeWouldLeaveItOverTheAim() {
         ModelSpec model = TestModels.small();
         ContextWindowManager manager = new ContextWindowManager(model, ROOT, 20_000, null);
-        // ten exchanges of one size, together half a round over the room; the repeated unit tokenizes about a tenth tighter than one copy of it
-        ConversationContext many = exchanges(model, 10, (int)((manager.effectiveLimit() + manager.roundFloor() / 2) / 10 * 1.1));
+        // ten exchanges of one size, together a twentieth over the room; the repeated unit tokenizes about a tenth tighter than one copy of it
+        ConversationContext many = exchanges(model, 10, (int)((manager.effectiveLimit() + manager.effectiveLimit() / 10 / 2) / 10 * 1.1));
         TokenLedger estimate = manager.estimate(many);
         int room = manager.historyLimit(estimate);
         int aim = manager.aim(estimate);
         assertTrue(ContextWindowManager.history(estimate) > room, "fixture: ten exchanges are over the room of " + room + " at " + ContextWindowManager.history(estimate));
-        assertFalse(manager.needsCompaction(many, estimate), "fixture: and within one round of it, so no compaction starts yet");
+        assertFalse(manager.needsCompaction(many, estimate), "fixture: and without the newest of them within it, so no compaction starts yet");
         assertTrue(10 * ContextWindowManager.SUMMARY_TOKENS > aim, "fixture: ten summaries are over the aim of " + aim);
         assertTrue(manager.wholeHistorySummaryExpected(many, estimate), "the steps before AGGRESSIVE cannot reach the aim, so its summary is expected");
         ConversationContext few = exchanges(model, 2, 12_000);
@@ -184,7 +184,7 @@ class SummaryAheadContractTest {
         estimate = manager.estimate(under);
         assertTrue(ContextWindowManager.history(estimate) <= room, "fixture: ten small exchanges are within the room, at " + ContextWindowManager.history(estimate));
         assertTrue(10 * ContextWindowManager.SUMMARY_TOKENS > aim);
-        assertFalse(manager.wholeHistorySummaryExpected(under, estimate), "a history within its room is one round or more from a compaction");
+        assertFalse(manager.wholeHistorySummaryExpected(under, estimate), "a history within its room starts no compaction at the next call");
         many.setCompactable(false);
         assertFalse(manager.wholeHistorySummaryExpected(many, manager.estimate(many)), "a conversation that is never compacted has no summary to expect");
     }
@@ -317,7 +317,7 @@ class SummaryAheadContractTest {
 
     /** Twelve exchanges of one size, together over the point a compaction starts at. */
     private static ConversationContext exchangesPastTheTrigger(ContextWindowManager manager, ModelSpec model) {
-        ConversationContext context = exchanges(model, 12, (int)((manager.effectiveLimit() + manager.roundFloor()) / 12 * 1.15));
+        ConversationContext context = exchanges(model, 12, (int)((manager.effectiveLimit() + manager.effectiveLimit() / 10) / 12 * 1.15));
         assertTrue(manager.needsCompaction(context, manager.estimate(context)), "fixture: past the trigger");
         return context;
     }

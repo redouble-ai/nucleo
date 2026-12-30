@@ -28,19 +28,16 @@ Every decision reads one `TokenLedger`, the model's estimate of the conversation
 (`ModelSpec.estimate`, [Tokens](../../tokens/PACKAGE.md)), and reads its `inputTokens()`
 alone. Compaction shrinks input and nothing else, so the room a call needs for its answer is
 no part of its arithmetic: if the input is small and the reserve is what does not fit, no
-compaction can help, and the client's pre-flight is the check that says so. `needsCompaction` answers yes when the input is over the effective limit by more than one
-average round (`averageRound`: the conversation's `averageRoundTokens`, never less than
-`roundFloor`, which is `ROUND_FLOOR_FRACTION` of the effective limit, nor more than `effectiveLimit`), or over `max_context_tokens` times
-the trigger whatever the round. A conversation still above the
+compaction can help, and the client's pre-flight is the check that says so. `needsCompaction` answers yes when the history before the newest exchange (`history` less
+`newestExchangeTokens`) is over its room (`historyLimit`), or the whole input is over
+`max_context_tokens` times the trigger. The newest exchange is measured only for a history
+that is over its room with it. A conversation still above the
 comfort window after every step is accepted as long as its input fits `max_context_tokens`;
 only that failure is a `ContextOverflowException`, and it names the input by part. A caller
 that already holds the estimate passes it in, so one estimate serves one decision; the
-thinker's per-turn check estimates once, records the estimate on the conversation
-(`ConversationContext.measuredBeforeCall`, which counts the growth since the last
-measurement as one round) and hands the ledger to the warning, the trigger and
+thinker's per-turn check estimates once and hands the ledger to the warning, the trigger and
 the compaction, which estimates once more after each step and once per candidate when it
-sizes the oldest exchanges. What a compaction leaves is recorded too
-(`measuredAfterCompaction`), so the next round is counted from there. The
+sizes the oldest exchanges. The
 summary jobs' own conversations are estimated by their bindings when they are priced; the
 window manager is never applied to them, so compaction does not recurse.
 
@@ -48,9 +45,9 @@ window manager is never applied to them, so compaction does not recurse.
 
 `ensureFits` aims to leave the history before the newest exchange at `AIM_FRACTION` of its
 room (`aim`). The newest exchange is
-measured once (`newestExchangeTokens`) and counted on top of the aim, and the line the
-steps are compared with is never above the one a compaction is started at
-(`historyLimit` plus `averageRound`). The walk ends at the first step that reaches it: the removal of the artifacts shown before the model's
+measured once (`newestExchangeTokens`) and counted on top of the aim. The walk ends at the
+first step that reaches it with the whole request within `max_context_tokens` times the
+trigger: the removal of the artifacts shown before the model's
 latest turn, LIGHT, then `ContextCompactor.summarizeOldestExchanges` for as many of the
 oldest exchanges as `oldestExchangesToReach` sized (the conversation estimated without
 them, each counted back in as `SUMMARY_TOKENS`), repeated on the measurement while it
@@ -299,7 +296,7 @@ its run ends; `drop` cancels a request still running.
 
 | Class | Role |
 |-------|------|
-| `ContextWindowManager` | The two numbers, `effectiveLimit`, the average round, and `ensureFits`, which decides each step on a fresh estimate |
+| `ContextWindowManager` | The two numbers, `effectiveLimit`, the room of the history and the aim, and `ensureFits`, which decides each step on a fresh estimate |
 | `ContextCompactor` | The compaction strategy interface: in-place, level-driven |
 | `LLMContextCompactor` | The shipped compactor: exchanges, the pairing check, age weighting, parallel jobs |
 | `CompactionLevel` | LIGHT / MODERATE / AGGRESSIVE / MAXIMUM |

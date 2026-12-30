@@ -543,8 +543,6 @@ public final class LiveCompactionProbe {
             ModelSpec model = conversation.getModel();
             ContextWindowManager manager = new ContextWindowManager(model, this, comfort, null);
             TokenLedger estimate = manager.estimate(conversation);
-            // the round is counted as the runtime counts it before it decides, so both decide alike; a second count at the same size changes nothing
-            conversation.measuredBeforeCall(estimate.inputTokens());
             if (!manager.needsCompaction(conversation, estimate)) {
                 ConversationContext unchanged = super.performCompactionLoop(conversation, context, iteration);
                 checked = Instant.now();
