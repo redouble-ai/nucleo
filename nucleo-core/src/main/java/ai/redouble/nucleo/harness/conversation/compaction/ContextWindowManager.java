@@ -90,9 +90,10 @@ public class ContextWindowManager {
     private final int comfortContextTokens;
     private final double compactionTrigger;
     private CatalogReleaser catalogReleaser;
+    private SummaryAhead summaryAhead;
 
     /**
-     * @param model           the spec accounting runs under
+     * @param model          the spec accounting runs under
      * @param parent          lineage for the compaction jobs
      * @param comfortOverride the thinker's comfort window, or null to resolve through the entry and the default
      * @param triggerOverride the thinker's compaction trigger in (0, 1], or null for the default
@@ -118,6 +119,14 @@ public class ContextWindowManager {
      */
     public void setCatalogReleaser(CatalogReleaser catalogReleaser) {
         this.catalogReleaser = catalogReleaser;
+    }
+
+    /**
+     * Where a summary of the whole history asked for ahead of a compaction is found; null, the
+     * value a manager starts with, means none is. See {@link #ensureFits}.
+     */
+    public void setSummaryAhead(SummaryAhead summaryAhead) {
+        this.summaryAhead = summaryAhead;
     }
 
     /** Lets the releaser, when there is one, give up the tools and skills the conversation can do without. */
@@ -240,6 +249,11 @@ public class ContextWindowManager {
      * history at AGGRESSIVE and MAXIMUM comes from this manager's model, read from a copy of
      * the conversation taken before the artifacts were removed.
      *
+     * <p>When a summary of everything before the newest exchange was asked for a round ago
+     * ({@link #setSummaryAhead}, {@link SummaryAhead#covers}), LIGHT and the summaries of
+     * exchanges are not run: the walk goes from the removal of the artifacts to AGGRESSIVE,
+     * which takes that summary.
+     *
      * <p>The overflow refusal below is left for a conversation in which what no compaction
      * touches exceeds the hard limit by itself: the system part and the tool definitions,
      * messages the application marked {@link CompactFrom#NEVER}, and a newest exchange
@@ -278,27 +292,31 @@ public class ContextWindowManager {
             log.info("Context fits without the artifacts its earlier messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
             return settled(current, measured);
         }
-        current = compactor.compact(current, CompactionLevel.LIGHT);
-        // the artifacts the compacted text no longer names leave with the text that showed them
-        current.releaseUnnamedArtifacts();
-        measured = estimate(current);
-        if (history(measured) <= aim) {
-            log.info("Context compacted with LIGHT to {} tokens", Formats.compactNumber(measured.inputTokens()));
-            return settled(current, measured);
-        }
-        int oldest = oldestExchangesToReach(current, aim);
-        while (oldest > 0) {
-            current = compactor.summarizeOldestExchanges(current, oldest);
+        // A summary of everything before the newest exchange asked for a round ago, because the
+        // steps before AGGRESSIVE were not expected to reach the aim: they are not run to find that out again
+        if (summaryAhead == null || !summaryAhead.covers(context)) {
+            current = compactor.compact(current, CompactionLevel.LIGHT);
+            // the artifacts the compacted text no longer names leave with the text that showed them
             current.releaseUnnamedArtifacts();
-            TokenLedger after = estimate(current);
-            // a summary that failed keeps the originals: a step that freed nothing is not asked again
-            boolean freed = after.inputTokens() < measured.inputTokens();
-            measured = after;
+            measured = estimate(current);
             if (history(measured) <= aim) {
-                log.info("Context compacted with its {} oldest exchanges summarized to {} tokens", oldest, Formats.compactNumber(measured.inputTokens()));
+                log.info("Context compacted with LIGHT to {} tokens", Formats.compactNumber(measured.inputTokens()));
                 return settled(current, measured);
             }
-            oldest = freed ? oldestExchangesToReach(current, aim) : 0;
+            int oldest = oldestExchangesToReach(current, aim);
+            while (oldest > 0) {
+                current = compactor.summarizeOldestExchanges(current, oldest);
+                current.releaseUnnamedArtifacts();
+                TokenLedger after = estimate(current);
+                // a summary that failed keeps the originals: a step that freed nothing is not asked again
+                boolean freed = after.inputTokens() < measured.inputTokens();
+                measured = after;
+                if (history(measured) <= aim) {
+                    log.info("Context compacted with its {} oldest exchanges summarized to {} tokens", oldest, Formats.compactNumber(measured.inputTokens()));
+                    return settled(current, measured);
+                }
+                oldest = freed ? oldestExchangesToReach(current, aim) : 0;
+            }
         }
         // The summaries of exchanges did not reach the aim: everything before the newest exchange becomes one
         current = compactor.compact(current, CompactionLevel.AGGRESSIVE);
@@ -367,18 +385,64 @@ public class ContextWindowManager {
      * @return the fewest that reach the aim, every one that may be summarized when none does, 0 when there is none
      */
     private int oldestExchangesToReach(ConversationContext current, int aim) {
+        List<Integer> left = historyWithOldestSummarized(current);
+        for (int count = 1; count <= left.size(); count++) {
+            if (left.get(count - 1) <= aim) {
+                return count;
+            }
+        }
+        return left.size();
+    }
+
+    /**
+     * What the history comes to with its oldest exchanges summarized, sized before any
+     * summary is asked for: element {@code n - 1} is the history with the {@code n} oldest
+     * exchanges that may be summarized each counted as one summary of {@link #SUMMARY_TOKENS}.
+     */
+    private List<Integer> historyWithOldestSummarized(ConversationContext current) {
         List<LLMContextCompactor.Exchange> summarizable = LLMContextCompactor.summarizableExchanges(LLMContextCompactor.exchanges(current.getMessages()));
         ConversationContext without = current.copy();
+        List<Integer> left = new ArrayList<>();
         int removed = 0;
         for (int count = 1; count <= summarizable.size(); count++) {
             LLMContextCompactor.Exchange exchange = summarizable.get(count - 1);
             without.getMessages().subList(exchange.startIdx - removed, exchange.startIdx - removed + exchange.size()).clear();
             removed += exchange.size();
-            if (history(estimate(without)) + count * SUMMARY_TOKENS <= aim) {
-                return count;
-            }
+            left.add(history(estimate(without)) + count * SUMMARY_TOKENS);
         }
-        return summarizable.size();
+        return left;
+    }
+
+    /**
+     * Whether the compaction of the next round is expected to need one summary of the whole
+     * history, said of a conversation about to be sent, so that the summary can be asked for
+     * while the model answers ({@link SummaryAhead}). It is when both hold:
+     * <ul>
+     *   <li>the history is already over its room ({@link #historyLimit}), so one more average
+     *       round starts a compaction ({@link #needsCompaction});
+     *   <li>the steps before AGGRESSIVE cannot reach the aim: without the artifacts its
+     *       messages show, and with every exchange that may be summarized counted as one
+     *       summary of {@link #SUMMARY_TOKENS}, the history is still over {@link #aim}.
+     * </ul>
+     * The conversation is measured as that compaction will find it: everything in it is then
+     * before the newest exchange, which the model's reply opens.
+     *
+     * @param context  the conversation about to be sent
+     * @param estimate the model's estimate of it, as the caller holds it
+     */
+    public boolean wholeHistorySummaryExpected(ConversationContext context, TokenLedger estimate) {
+        if (!context.isCompactable() || history(estimate) <= historyLimit(estimate)) {
+            return false;
+        }
+        ConversationContext earlier = context.copy();
+        earlier.removeShownArtifacts();
+        // the reply the model is about to write, which opens the newest exchange of the next round
+        IncomingMessage<String> reply = new IncomingMessage<>(StringResponseHandler.instance);
+        reply.overwriteRawContent("");
+        earlier.getMessages().add(reply);
+        List<Integer> left = historyWithOldestSummarized(earlier);
+        int least = left.isEmpty() ? history(estimate(earlier)) : left.getLast();
+        return least > aim(estimate);
     }
 
     /**
@@ -393,6 +457,7 @@ public class ContextWindowManager {
         LLMContextCompactor compactor = new LLMContextCompactor(parent);
         compactor.setDeclaredWindow(effectiveLimit());
         compactor.setOwnModel(model, uncompacted);
+        compactor.setSummaryAhead(summaryAhead);
         return compactor;
     }
 

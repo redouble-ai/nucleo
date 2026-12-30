@@ -31,6 +31,7 @@ import java.io.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.*;
 
 /**
  * Base class for implementing reasoning agents that coordinate tool execution.
@@ -421,6 +422,15 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      * one thinker on every model of its grade.
      */
     private ModelSpec pinned;
+    /** The summary of the whole history this run asks for ahead of the compaction that needs it. */
+    private final SummaryAhead summaryAhead = newSummaryAhead();
+    /** Whether the turn about to be sent is one such a summary is asked for with; decided by {@link #performCompactionLoop}. */
+    private boolean summaryExpected;
+
+    /** What this run asks through for the summary of its whole history ahead of a compaction; made once, when the thinker is. */
+    protected SummaryAhead newSummaryAhead() {
+        return new SummaryAhead(this);
+    }
 
     @Override
     public void pinModel(ModelSpec model) {
@@ -530,6 +540,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
         }
         finally {
+            // a summary asked for ahead of a compaction this run no longer reaches
+            summaryAhead.drop();
             // Release conversation if we acquired it from the service
             if (shouldReleaseConversation) {
                 // what this run said, called and was told, kept on the thinker for whoever
@@ -1273,6 +1285,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
      */
     protected ConversationContext performCompactionLoop(ConversationContext conversation, JobContext<?> context, int iteration) throws Exception {
 
+        summaryExpected = false;
         ModelSpec accountingSpec = accountingSpec(conversation);
         if (accountingSpec == null) {
             // Never resolved and no prior: a fresh conversation with no history to compact
@@ -1295,6 +1308,9 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
 
         // Skip when nothing to do: below the trigger, or not compactable at all
         if (!manager.needsCompaction(conversation, estimate)) {
+            // a summary asked for a round ago was for a compaction that did not come
+            summaryAhead.drop();
+            summaryExpected = manager.wholeHistorySummaryExpected(conversation, estimate);
             return conversation;
         }
 
@@ -1303,13 +1319,47 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         context.publishUserNotification(UserNotificationEvent.Severity.INFO, "Context Compaction", "Context approaching limit, starting compaction");
 
         manager.setCatalogReleaser(this::releaseFromCatalog);
+        manager.setSummaryAhead(summaryAhead);
         try {
-            return manager.ensureFits(conversation, estimate);
+            ConversationContext fitted = manager.ensureFits(conversation, estimate);
+            // a compaction that left the newest exchange as it was may leave the history over its room still
+            summaryExpected = manager.wholeHistorySummaryExpected(fitted, manager.estimate(fitted));
+            return fitted;
         }
         catch (ContextOverflowException overflow) {
             dumpContextForDiagnosis(conversation, accountingSpec);
             throw overflow;
         }
+        finally {
+            summaryAhead.drop();
+        }
+    }
+
+    /**
+     * Submits a loop's call on its conversation and waits for the answer. When the
+     * compaction of the next round is expected to need one summary of the whole history
+     * ({@link ContextWindowManager#wholeHistorySummaryExpected}, decided by
+     * {@link #performCompactionLoop} for this turn), the request for that summary is made from
+     * the conversation before the call is submitted ({@link SummaryAhead#requestFor}), and
+     * sent while the model answers ({@link SummaryAhead#askWhile}), so the next round finds
+     * the summary written.
+     *
+     * @param submit       submits the call
+     * @param conversation the conversation that call sends, ready to be sent
+     */
+    protected <R> R answered(Supplier<JobHandle<R>> submit, ConversationContext conversation) throws ExecutionException, InterruptedException {
+        ConversationContext request = null;
+        ModelSpec model = null;
+        if (summaryExpected) {
+            summaryExpected = false;
+            model = accountingSpec(conversation);
+            request = summaryAhead.requestFor(conversation, model);
+        }
+        JobHandle<R> call = submit.get();
+        if (request != null) {
+            summaryAhead.askWhile(call, request, model);
+        }
+        return call.get();
     }
 
     /**

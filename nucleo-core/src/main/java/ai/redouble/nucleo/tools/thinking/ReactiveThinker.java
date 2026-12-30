@@ -333,10 +333,10 @@ public abstract class ReactiveThinker<A extends ChatAnswer> extends AbstractThin
 
             // Submit LLM call with token overflow handling
             LLMCall<ThinkingResponse<A>> llmCall = newLLMCall(context, conversation);
-            JobHandle<ThinkingResponse<A>> handle = submitInIteration((long) iteration, llmCall);
+            final long turn = iteration;
             ThinkingResponse<A> response;
             try {
-                response = handle.get();
+                response = answered(() -> submitInIteration(turn, llmCall), conversation);
             } catch (ExecutionException e) {
                 if (e.getCause() instanceof TokenEstimateExceedsLimitException overflow) {
                     final long attempt = iteration;

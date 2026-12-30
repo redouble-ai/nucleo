@@ -952,7 +952,7 @@ public class CompactionContractTest {
     }
 
     /** One exchange of about the given size: the model calls a tool, and the result fills it. */
-    private static void addExchange(ConversationContext context, String toolUseId, int approxTokens) {
+    static void addExchange(ConversationContext context, String toolUseId, int approxTokens) {
         String unit = "The quick brown fox jumps over the lazy dog. ";
         int unitTokens = TestModels.small().tokenCounter().countTokens(unit);
         context.getMessages().add(assistantCalling("looking", true, toolUseId));

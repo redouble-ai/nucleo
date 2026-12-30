@@ -89,11 +89,24 @@ public class LLMContextCompactor implements ContextCompactor {
             + "Write it: how the work progressed, what was found, what was decided and what remains to be done, in enough detail to continue without the history. "
             + "Your latest turn and the results that answered it are kept apart from this summary, so leave them out. " + KEEP_REFERENCES
             + " Call no tool. Reply with the summary as plain text and nothing else.";
+    /**
+     * What the conversation's own model is asked when the summary of the whole history is
+     * written ahead of the compaction that needs it ({@link SummaryAhead}): a message of its
+     * own after the request the model is answering at that moment, so everything above it is
+     * what the summary replaces, the latest results included.
+     */
+    static final String SUMMARY_AHEAD_REQUEST = "Set the task aside for this one reply, and leave the request above unanswered here. "
+            + "This conversation has grown too long to continue as it is: "
+            + "everything above is about to be replaced by the summary you write now, and the work then continues from that summary. "
+            + "Write it: how the work progressed, what was found, what was decided and what remains to be done, in enough detail to continue without the history. "
+            + "The latest results are replaced with the rest, so say what they show. " + KEEP_REFERENCES
+            + " Call no tool. Reply with the summary as plain text and nothing else.";
     private final Grade compactionGrade;
     private final Identifiable parent;
     private Integer declaredWindow;
     private ModelSpec ownModel;
     private ConversationContext uncompacted;
+    private SummaryAhead summaryAhead;
 
     /**
      * Creates a compactor using the small/fast model for cheap compaction.
@@ -144,6 +157,14 @@ public class LLMContextCompactor implements ContextCompactor {
     public void setOwnModel(ModelSpec ownModel, ConversationContext uncompacted) {
         this.ownModel = ownModel;
         this.uncompacted = uncompacted;
+    }
+
+    /**
+     * Where a summary of the whole history asked for ahead of this compaction is found; null,
+     * the value a compactor starts with, means none was asked for.
+     */
+    public void setSummaryAhead(SummaryAhead summaryAhead) {
+        this.summaryAhead = summaryAhead;
     }
 
     @Override
@@ -946,21 +967,27 @@ public class LLMContextCompactor implements ContextCompactor {
      * read it all along, which is the form a provider's cache holds. It fits when its input
      * under the model's estimate plus the room booked for the answer is within the model's
      * context window. A summary that comes back empty is a failed compaction.
+     *
+     * <p>A summary asked for ahead of this compaction, when one was written for the
+     * conversation as it stood before the model's latest turn ({@link SummaryAhead#summaryFor}),
+     * is that summary, and the model is not asked again.
      */
     private String summarizeByOwnModel() throws Exception {
         if (ownModel == null) {
             return null;
         }
+        if (summaryAhead != null) {
+            String ahead = summaryAhead.summaryFor(uncompacted);
+            if (ahead != null) {
+                return ahead;
+            }
+        }
         ConversationContext request = uncompacted.copy();
         request.addText(OWN_MODEL_SUMMARY_REQUEST);
-        request.setResponseHandler(StringResponseHandler.instance);
-        // the answer is a summary, sized as every compaction summary is, whatever the turn it rides on asked for
-        request.setRequestedOutputTokens(null);
-        request.setOutputDeclaration(OutputDeclaration.of(OutputSize.STANDARD));
-        int needed = ownModel.estimate(request).inputTokens() + request.outputReserve(ownModel);
-        if (needed > ownModel.getMaxContextTokens()) {
-            log.info("The uncompacted conversation with room for a summary needs {} tokens and {} holds {}: summarizing the shortened history at grade {}",
-                    needed, ownModel.getId(), ownModel.getMaxContextTokens(), compactionGrade);
+        asksForSummary(request);
+        if (!fits(request, ownModel)) {
+            log.info("The uncompacted conversation with room for a summary does not fit {}, which holds {}: summarizing the shortened history at grade {}",
+                    ownModel.getId(), ownModel.getMaxContextTokens(), compactionGrade);
             return null;
         }
         String summary = askOwnModel(request, ownModel);
@@ -968,6 +995,46 @@ public class LLMContextCompactor implements ContextCompactor {
             throw new UncorrectableRuntimeLLMException("The conversation's model returned no summary - cannot compact the context");
         }
         return summary;
+    }
+
+    /**
+     * The request for a summary of a conversation that is about to be sent to its model, to
+     * be made while the model answers: a copy of it, unchanged, and one message after it that
+     * carries {@link #SUMMARY_AHEAD_REQUEST} and is answered as plain text. The turn the model
+     * answers keeps its response handler, so it renders as it is sent, and the added message
+     * is {@link Cacheability#NEVER}: the last stored prefix the request names is the one the
+     * call being answered stores, which a provider's cache serves this request from.
+     * <p>
+     * The artifacts the conversation shows are written into it first
+     * ({@link ConversationContext#keepShownArtifacts}). The note that shows a turn's artifacts
+     * carries the moment it was written, so a copy taken before that would write a note of its
+     * own, and the request would differ from the call at that note.
+     *
+     * @param sent the conversation, ready to be sent and not yet submitted
+     */
+    static ConversationContext summaryAheadRequest(ConversationContext sent) {
+        sent.keepShownArtifacts();
+        ConversationContext request = sent.copy();
+        OutgoingMessage<String> asking = new OutgoingMessage<>();
+        asking.setRole("user");
+        asking.setTimestamp(Instant.now());
+        asking.setCacheability(Cacheability.NEVER);
+        asking.addText(SUMMARY_AHEAD_REQUEST);
+        request.getMessages().add(asking);
+        asksForSummary(request);
+        return request;
+    }
+
+    /** Makes the turn about to be sent one that is answered by a summary: plain text, sized as every compaction summary is, whatever the turn asked for before. */
+    private static void asksForSummary(ConversationContext request) {
+        request.setResponseHandler(StringResponseHandler.instance);
+        request.setRequestedOutputTokens(null);
+        request.setOutputDeclaration(OutputDeclaration.of(OutputSize.STANDARD));
+    }
+
+    /** Whether the request, with the room booked for its answer, is within the model's context window under the model's estimate. */
+    static boolean fits(ConversationContext request, ModelSpec model) {
+        return model.estimate(request).inputTokens() + request.outputReserve(model) <= model.getMaxContextTokens();
     }
 
     /**

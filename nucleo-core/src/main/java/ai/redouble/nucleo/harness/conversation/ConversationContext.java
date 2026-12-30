@@ -1633,9 +1633,11 @@ public class ConversationContext implements Serializable {
      * as they are at this moment: what was sent to a model is never rewritten, so a record
      * that is read again with other values is shown with them in the result that read it
      * again, and the earlier result keeps what it showed. A turn whose artifacts are settled,
-     * written in by an earlier render or removed by a compaction, is left as it is.
+     * written in by an earlier render or removed by a compaction, is left as it is. A render
+     * for a model does this itself; a caller that copies the conversation before that render
+     * and needs the copy to read as the conversation will be sent does it first.
      */
-    private void keepShownArtifacts() {
+    public void keepShownArtifacts() {
         ContentProcessor processor = new ContentProcessor(this);
         for (Map.Entry<String, ContentBlock> slot : mainObjective.entrySet()) {
             if (slot.getValue() instanceof PojoBlock && !objectiveArtifacts.containsKey(slot.getKey())) {

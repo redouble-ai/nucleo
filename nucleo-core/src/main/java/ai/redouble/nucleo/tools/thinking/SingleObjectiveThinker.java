@@ -272,7 +272,7 @@ public abstract class SingleObjectiveThinker<I extends ThinkerInput, O extends T
      */
     protected ThinkingResponse<O> submitThinkingCall(ConversationContext conversation, JobContext<O> context, int iteration) throws ExecutionException, InterruptedException {
         LLMCall<ThinkingResponse<O>> llmCall = newLLMCall(context, conversation);
-        return submitInIteration((long) iteration, llmCall).get();
+        return answered(() -> submitInIteration((long) iteration, llmCall), conversation);
     }
 
     /**

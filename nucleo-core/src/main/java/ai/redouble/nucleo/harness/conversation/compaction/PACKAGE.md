@@ -164,6 +164,19 @@ reads is what your model read: a call with its input, a result with its payload.
 next step, so compaction never leaves a conversation worse than it found it. A failure at
 `MAXIMUM` fails the call.
 
+The one summary of the whole history is asked for a round early when it can be seen coming.
+When a thinker sends a conversation whose history is already over its room, and counting
+every exchange as one summary would still leave it over the aim, the next compaction needs
+that summary (`ContextWindowManager.wholeHistorySummaryExpected`). The thinker then asks the
+conversation's model for it two seconds after the call started, while the model answers
+(`SummaryAhead`). The request is the conversation as it was sent with one message added, so
+a provider that caches a conversation's beginning serves all of it from there. At the next
+round the summary takes the place of everything that was sent, the model's reply and the
+results that answer it stay as they are, and neither `LIGHT` nor the summaries of exchanges
+run. A summary that is not needed is dropped: the call was answered within the two seconds,
+the reply was the final answer, or the next round needs no compaction. One that failed
+leaves the compaction to ask for its summary itself.
+
 Compaction measures the conversation's input alone, as the model's own provider counts it
 ([Tokens](../../tokens/PACKAGE.md)). A conversation that is still above the comfort window
 after every step is accepted as long as its input fits the model's hard limit. When it does

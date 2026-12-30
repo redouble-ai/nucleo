@@ -159,6 +159,122 @@ class ForcedCompactionTest {
         return oneTurn(model, unit.repeat((int)((long)target * target / measured) / unitTokens + 1));
     }
 
+    /** Asks no model: records the requests, lets the call it was asked beside be answered, and counts what the thinker does with it. */
+    private static final class RecordingAhead extends SummaryAhead {
+        final List<ConversationContext> requests = new ArrayList<>();
+        int asks;
+        int drops;
+        JobHandle<String> answering;
+
+        RecordingAhead(Identifiable parent) {
+            super(parent);
+        }
+
+        @Override
+        public void askWhile(JobHandle<?> call, ConversationContext sent, ModelSpec model) throws InterruptedException {
+            asks++;
+            super.askWhile(call, sent, model);
+        }
+
+        @Override
+        protected Instant startedAt(JobHandle<?> call) {
+            return Instant.now().minus(DELAY);
+        }
+
+        @Override
+        protected JobHandle<String> submit(ConversationContext request, ModelSpec model) {
+            requests.add(request);
+            answering.asFuture().complete("ANSWER");
+            return call(request);
+        }
+
+        @Override
+        public void drop() {
+            drops++;
+            super.drop();
+        }
+    }
+
+    /** A thinker whose summary ahead is the recording one. */
+    private static final class AheadProbe extends ProbeThinker {
+        // no initializer: the thinker's constructor asks for it before this class's fields are set
+        RecordingAhead ahead;
+
+        @Override
+        protected SummaryAhead newSummaryAhead() {
+            ahead = new RecordingAhead(this);
+            return ahead;
+        }
+    }
+
+    private static JobHandle<String> call(ConversationContext conversation) {
+        return new JobHandle<>(new JobContext<>(new LLMCall<String>(Job.workflow("forced-compaction-test", "call"), conversation), "tester", Duration.ofMinutes(1), new JobRequirements()));
+    }
+
+    /** A question and the given number of exchanges, each a call of a tool and a result of about the given size. */
+    private static ConversationContext exchanges(ModelSpec model, int count, int each) {
+        ConversationContext conversation = oneTurn(model, "the question");
+        conversation.setDepth(Depth.STANDARD);
+        String unit = "The quick brown fox jumps over the lazy dog. ";
+        int unitTokens = model.tokenCounter().countTokens(unit);
+        for (int i = 1; i <= count; i++) {
+            IncomingMessage<String> turn = new IncomingMessage<>(StringResponseHandler.instance);
+            turn.setContentBlocks(List.of(new ContentBlocks.TextBlock("looking"), new ContentBlocks.ToolUseBlock("E" + i, "read", "{}")));
+            turn.overwriteRawContent("looking");
+            conversation.getMessages().add(turn);
+            OutgoingMessage<String> results = new OutgoingMessage<>(StringResponseHandler.instance);
+            results.setRole("user");
+            results.addToolResult("E" + i, unit.repeat(each / unitTokens + 1), false);
+            conversation.getMessages().add(results);
+        }
+        return conversation;
+    }
+
+    /**
+     * The turn before a compaction that needs the whole history in one summary asks for that
+     * summary while the model answers; a turn that expects no such compaction asks for
+     * none, and drops what an earlier turn asked for; and the run drops it when it ends.
+     */
+    @Test
+    void theTurnBeforeACompactionThatNeedsOneSummaryOfTheHistoryAsksForIt_andWhatIsNotUsedIsDropped() throws Exception {
+        ModelSpec model = TestModels.small();
+        AheadProbe thinker = new AheadProbe();
+        thinker.setComfortContextTokens(20_000);
+        ContextWindowManager manager = new ContextWindowManager(model, thinker, 20_000, null);
+        JobContext<VoidThinkerOutput> context = new JobContext<>(thinker, "tester", Duration.ofMinutes(1), new JobRequirements());
+        // ten exchanges, together half a round over the room of 20,000; the repeated unit tokenizes about a tenth tighter than one copy of it
+        ConversationContext over = exchanges(model, 10, 2_310);
+        assertFalse(manager.needsCompaction(over, manager.estimate(over)), "fixture: no compaction starts at this turn");
+        assertTrue(manager.wholeHistorySummaryExpected(over, manager.estimate(over)), "fixture: the next one needs the whole history in one summary");
+        assertSame(over, thinker.performCompactionLoop(over, context, 1));
+        JobHandle<String> call = call(over);
+        thinker.ahead.answering = call;
+        assertEquals("ANSWER", thinker.answered(() -> call, over), "the loop gets the call's answer");
+        assertEquals(1, thinker.ahead.requests.size(), "and the summary was asked for while the call ran");
+        assertEquals(over.getMessages().size() + 1, thinker.ahead.requests.getFirst().getMessages().size(), "of the conversation that call sent");
+        JobHandle<String> again = call(over);
+        again.asFuture().complete("ANSWER");
+        thinker.answered(() -> again, over);
+        assertEquals(1, thinker.ahead.asks, "a call made without a new check of the conversation asks for nothing");
+        ConversationContext under = exchanges(model, 10, 1_200);
+        assertFalse(manager.wholeHistorySummaryExpected(under, manager.estimate(under)), "fixture: a history within its room expects no such compaction");
+        int drops = thinker.ahead.drops;
+        assertSame(under, thinker.performCompactionLoop(under, context, 2));
+        assertTrue(thinker.ahead.drops > drops, "a round that needs no compaction drops the summary asked for before it");
+        JobHandle<String> plain = call(under);
+        plain.asFuture().complete("ANSWER");
+        thinker.answered(() -> plain, under);
+        assertEquals(1, thinker.ahead.asks, "and its call asks for none");
+        thinker.performCompactionLoop(over, context, 3);
+        JobHandle<String> last = call(over);
+        thinker.ahead.answering = last;
+        thinker.answered(() -> last, over);
+        assertEquals(2, thinker.ahead.requests.size());
+        drops = thinker.ahead.drops;
+        thinker.execute(context);
+        assertTrue(thinker.ahead.drops > drops, "a run that ends drops the summary it asked for and did not use");
+    }
+
     private static ConversationContext oneTurn(ModelSpec model, String text) {
         ConversationContext conversation = TestModels.conversation(model);
         OutgoingMessage<String> message = new OutgoingMessage<>(StringResponseHandler.instance);

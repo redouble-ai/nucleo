@@ -5,6 +5,15 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **The summary of a whole history is now written while the model answers.** A compaction
+  that replaces the history with one summary (`AGGRESSIVE`) asked for it at the start of the
+  round that needed it, after the milder steps had run and not reached the aim, and the run
+  waited for all of it. A thinker now sees that compaction a round ahead
+  (`ContextWindowManager.wholeHistorySummaryExpected`) and asks the conversation's model for
+  the summary two seconds after it sent the conversation (`SummaryAhead`). The request is
+  the conversation as sent with one message added, so a provider's cache serves it. At the
+  next round the summary is in place and the milder steps do not run. A summary that is not
+  needed is dropped, and a failed one leaves the compaction as it was.
 - **A large tool result no longer makes a compaction summarize the whole history.** The aim
   of a compaction was compared with the whole history, the newest exchange included, which
   no step before `MAXIMUM` shortens. When that exchange was larger than the aim by itself,

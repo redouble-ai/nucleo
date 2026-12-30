@@ -263,6 +263,38 @@ own summary stays a `CompactionJob`.
 A forced compaction sets no own model: the conversation it compacts was just refused as too
 large for that model.
 
+### Asked for a round early
+
+`AbstractThinker.performCompactionLoop` asks `wholeHistorySummaryExpected` of the
+conversation it is about to send: the history is over `historyLimit`, and
+`historyWithOldestSummarized`, the sizing the walk itself uses, leaves it over `aim` with
+every exchange counted as one summary. The conversation is measured as the next compaction
+will find it, without the artifacts it shows and with a reply after it, so its last exchange
+counts among those that may be summarized.
+
+When that holds, `AbstractThinker.answered` makes the request before it submits the call
+(`SummaryAhead.requestFor`), while the conversation is the thinker's alone. The request is
+`LLMContextCompactor.summaryAheadRequest`: a copy of the conversation, whose last turn keeps
+its handler and so renders its reply instructions as the call sends them, then one message
+with `SUMMARY_AHEAD_REQUEST`, marked `Cacheability.NEVER`. `CacheBreakpointPlacement`
+chooses nothing on or after a `NEVER` turn, so the request carries the breakpoints the call
+carries and stores no prefix of its own. The artifacts the conversation shows are written
+into it before the copy (`ConversationContext.keepShownArtifacts`): the note that shows a
+turn's artifacts carries the moment it was written, and a copy taken before the call's
+render would write a second note, at which the request would stop matching the call.
+
+`answered` then submits the call and hands it to `SummaryAhead.askWhile`, which waits on
+the call's future until `SummaryAhead.DELAY` has passed since the call started
+(`JobSnapshot.getStartedAt`), and returns without asking when the call is answered or fails
+first. The request runs as an `OwnModelSummaryJob`.
+
+`SummaryAhead.covers` holds for a conversation with exactly one more turn of the model than
+the one sent. `ensureFits` then skips LIGHT and the summaries of exchanges, and
+`summarizeByOwnModel` returns `SummaryAhead.summaryFor`, waiting for a request still
+running. A failed or blank summary is logged and `summarizeByOwnModel` asks as before. The
+thinker drops the summary after the compaction, when the next round needs none, and when
+its run ends; `drop` cancels a request still running.
+
 ## Classes
 
 | Class | Role |
@@ -274,6 +306,7 @@ large for that model.
 | `CompactionJob` | One summary as a model-dependent tool, corrected like any typed answer |
 | `CompactionResult` | The LLM's typed answer |
 | `OwnModelSummaryJob` | The summary of the whole history, asked of the conversation's own model |
+| `SummaryAhead` | That summary asked for while the model answers, a round before the compaction that needs it |
 
 Related packages: [conversation](../PACKAGE.md) (the messages being compacted, the
 `compactable` flags, `ContextOverflowException`), [tokens](../../tokens/PACKAGE.md) (the

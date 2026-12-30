@@ -459,6 +459,8 @@ public final class LiveCompactionProbe {
     @Impact(ToolImpact.READ_ONLY)
     public static class YardAuditor extends SingleObjectiveThinker<YardTask, YardReport> {
         final List<Compaction> compactions = new ArrayList<>();
+        /** When the conversation was last checked before a call. */
+        private Instant checked = Instant.now();
         Integer comfort;
         boolean corrected;
 
@@ -541,16 +543,22 @@ public final class LiveCompactionProbe {
             ModelSpec model = conversation.getModel();
             ContextWindowManager manager = new ContextWindowManager(model, this, comfort, null);
             TokenLedger estimate = manager.estimate(conversation);
+            // the round is counted as the runtime counts it before it decides, so both decide alike; a second count at the same size changes nothing
+            conversation.measuredBeforeCall(estimate.inputTokens());
             if (!manager.needsCompaction(conversation, estimate)) {
-                return super.performCompactionLoop(conversation, context, iteration);
+                ConversationContext unchanged = super.performCompactionLoop(conversation, context, iteration);
+                checked = Instant.now();
+                return unchanged;
             }
             // the runtime compacts the conversation it is given, so the copy is taken first
             ConversationContext before = conversation.copy();
             List<Integer> readBefore = new ArrayList<>(logReads);
             boolean heldSeal = toolRegistry.hasTool(SEAL_TOOL);
             int sealReadsBefore = sealReads.size();
-            Instant start = Instant.now();
+            // a summary asked for while the model answered the round before belongs to this compaction, so its calls are counted from that round's check
+            Instant start = checked;
             ConversationContext after = super.performCompactionLoop(conversation, context, iteration);
+            checked = Instant.now();
             compactions.add(new Compaction(iteration, before, after.copy(), estimate.inputTokens(), model.estimate(after).inputTokens(), manager.effectiveLimit(), start, Instant.now(),
                     readBefore, corrected, heldSeal && !toolRegistry.hasTool(SEAL_TOOL), sealReadsBefore,
                     before.skillsRequested().contains(NOTE_SKILL) && !after.skillsRequested().contains(NOTE_SKILL)));
@@ -675,7 +683,19 @@ public final class LiveCompactionProbe {
     record SummaryCall(Instant jobStarted, String sent, TokenLedger usage, long latencyMs) {
     }
 
+    /** One call to a model as it went out: the body sent, what the provider counted, and whether it asked for a summary ahead of a compaction. */
+    record WireCall(Instant sent, String body, TokenLedger usage, long latencyMs, boolean ahead) {
+    }
+
+    private static final List<WireCall> wireCalls = Collections.synchronizedList(new ArrayList<>());
+
     private static void recordSummaryCalls(TerminalEvent event) {
+        for (LLMResponse<?> response : event.getLlmResponses()) {
+            // the request's conversation may hold the reply by now, so the turn that asked is looked for by its text
+            boolean ahead = response.getRequest().getContext().getMessages().stream()
+                    .anyMatch(message -> message instanceof OutgoingMessage<?> && ModelText.render(message).contains(LLMContextCompactor.SUMMARY_AHEAD_REQUEST));
+            wireCalls.add(new WireCall(response.getStartTime(), response.getRequest().getInputJson(), response.getUsage(), response.getLatencyMs(), ahead));
+        }
         Class<?> job = event.snapshot().jobClass();
         if (job != CompactionJob.class && job != OwnModelSummaryJob.class) {
             return;
@@ -772,6 +792,37 @@ public final class LiveCompactionProbe {
         }
     }
 
+    /**
+     * What each summary asked for ahead of a compaction read of the provider's cache, beside
+     * the call it was asked with: the last call sent before it. The two bodies are compared
+     * from their first character, since the cache serves the summary only as far as they agree.
+     */
+    private void reportSummariesAskedAhead() {
+        List<WireCall> calls;
+        synchronized (wireCalls) {
+            calls = new ArrayList<>(wireCalls);
+        }
+        calls.sort(Comparator.comparing(WireCall::sent));
+        report("calls to a model", calls.size() + ", " + calls.stream().filter(WireCall::ahead).count() + " of them for a summary ahead of a compaction");
+        for (int i = 1; i < calls.size(); i++) {
+            WireCall summary = calls.get(i);
+            if (!summary.ahead()) {
+                continue;
+            }
+            WireCall call = calls.get(i - 1);
+            int same = 0;
+            while (same < call.body().length() && same < summary.body().length() && call.body().charAt(same) == summary.body().charAt(same)) {
+                same++;
+            }
+            report("summary asked ahead", "sent " + Duration.between(call.sent(), summary.sent()).toMillis() + " ms after its call, answered in " + summary.latencyMs()
+                    + " ms; input " + summary.usage().inputTokens() + ", read from the cache " + summary.usage().cacheReadTokens() + ", written to it " + summary.usage().cacheWriteTokens()
+                    + "; its call: input " + call.usage().inputTokens() + ", read " + call.usage().cacheReadTokens() + ", written " + call.usage().cacheWriteTokens()
+                    + "; the bodies agree for " + same + " of the call's " + call.body().length() + " characters, then the call has ["
+                    + call.body().substring(same, Math.min(call.body().length(), same + 300)) + "] and the summary ["
+                    + summary.body().substring(same, Math.min(summary.body().length(), same + 300)) + "]");
+        }
+    }
+
     private void report(String what, Object value) {
         log.info("[CompactionProbe] {} REPORT {}: {}", spec.getId(), what, value);
     }
@@ -810,6 +861,7 @@ public final class LiveCompactionProbe {
         SkillRegistry.register(TestSkills.skill(NOTE_SKILL, "How a depot's seal is noted",
                 "After a call to depot_seal, write one line of text: the word NOTED, a space, and the seal the tool returned."));
         summaryCalls.clear();
+        wireCalls.clear();
         report("yard", "seed " + seed + ", " + depots + " depots of " + lines + " log lines, comfort window " + (comfort == null ? "the framework's" : comfort));
         YardAuditor auditor = new YardAuditor(Job.workflow(USER, "compaction-probe-audit"));
         auditor.pinModel(spec);
@@ -832,6 +884,7 @@ public final class LiveCompactionProbe {
             log.error("[CompactionProbe] {} the audit failed", spec.getId(), e);
         }
         List<Compaction> compactions = auditor.compactions;
+        reportSummariesAskedAhead();
         // a compaction that only removes the artifacts the messages showed asks no summary model; the ones that count here did
         List<Compaction> summarized = compactions.stream().filter(compaction -> !sentBetween(compaction.start(), compaction.end()).isEmpty()).toList();
         check("the runtime compacted the conversation twice by itself, with summaries", summarized.size() >= 2,
