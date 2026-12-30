@@ -78,7 +78,7 @@ A tool the model activated from its catalog with `request_tools`
 on, and its definition is often several times the size of a tool the thinker starts with.
 Once a compaction has made one summary of the history, at `AGGRESSIVE` or at `MAXIMUM`,
 the thinker releases those tools: each leaves the thinker and the tool definitions of the
-request. A compaction that ends at a milder step releases none.
+request. A compaction that ends at a milder level releases none.
 
 A tool is released only when the model is sure to get it back. All of these hold at that
 moment, or the tool stays:
@@ -125,23 +125,38 @@ There are four levels of summary, `CompactionLevel`:
 
 | Level | What is summarized |
 |-------|--------------------|
-| `LIGHT` | Only tool results: each result's payload becomes a summary inside the result itself, so every call keeps its result; a result of 1,000 tokens or fewer stays as the tool returned it, because a summary would be no smaller; a result an earlier compaction summarized stays as that summary; everything else stays as it was |
+| `LIGHT` | Only tool results: each result's payload becomes a summary inside the result itself, so every call keeps its result; a result under 2,000 tokens stays as the tool returned it, because its summary would free little; a result an earlier compaction summarized stays as that summary; everything else stays as it was |
 | `MODERATE` | Each exchange becomes one summary, the call and what it returned together; the older the exchange, the shorter its summary |
 | `AGGRESSIVE` | Everything before the newest exchange that may be compacted becomes one summary |
 | `MAXIMUM` | The same, and the newest exchange becomes a summary too: the last level before the conversation is refused |
 
 A compaction first moves what was declared after the first call into the system prompt
-(above), then takes the mildest steps that reach its aim, and stops at the first that does:
+(above). It then decides which level to run before it asks for any summary, from the sizes
+of what the conversation holds (`ContextWindowManager.plan`), and runs that level alone.
+The level is the mildest one expected to leave the history before the newest exchange at
+its aim:
 
-1. `LIGHT` summarizes the tool results not yet summarized.
-2. The oldest exchanges become one summary each, as at `MODERATE`, only as many as the aim
-   needs. How many is worked out before any summary is asked for, from the sizes of the
-   exchanges, a summary counted as 1,000 tokens. The later exchanges stay as `LIGHT` left
+1. `LIGHT`, when that history is at the aim with every tool result `LIGHT` summarizes
+   counted as one summary.
+2. `LIGHT` and then one summary for each of the oldest exchanges, as at `MODERATE`, when it
+   is at the aim with exchanges counted as one summary each too. Only as many exchanges as
+   the aim needs are summarized, the oldest first. The later exchanges stay as `LIGHT` left
    them, with the model's calls and one summary per result.
-3. `AGGRESSIVE` makes one summary of everything before the newest exchange, and the tools
-   and skills the model can get again are released (above).
+3. `AGGRESSIVE` otherwise: one summary of everything before the newest exchange, after
+   which the tools and skills the model can get again are released (above).
 
-`AGGRESSIVE` is the last step that leaves the model the results it has not read yet. What
+The count is exact for what exists and a fixed figure for what does not. A summary an
+earlier compaction wrote is counted at its own size and is not planned to shrink: a result
+`LIGHT` summarized stays that summary, and it is summarized again only with its exchange.
+A summary not yet written is counted as 1,000 tokens. A tool result, or an exchange, under
+2,000 tokens is not summarized by itself and is counted at its own size.
+
+What the level leaves is measured once. It is accepted when no compaction would be started
+for it, at the aim or not: a level that left more than was expected brings the next
+compaction sooner and is not followed by a harsher one. Only a conversation a compaction
+would still be started for goes on to `AGGRESSIVE`.
+
+`AGGRESSIVE` is the last level that leaves the model the results it has not read yet. What
 it leaves is accepted unless the whole request is still over the model's hard limit times
 the trigger. Only then does `MAXIMUM` run.
 
@@ -157,14 +172,15 @@ model carry tool results, the call and its results get one summary of their own.
 for the turn about to be answered, so it carries that turn's response handler and output
 budget; every other summary carries no handler and renders as its text alone. What the summary model
 reads is what your model read: a call with its input, a result with its payload. Below
-`MAXIMUM`, a summary that fails keeps the original messages and the compaction moves to its
-next step, so compaction never leaves a conversation worse than it found it. A failure at
+`MAXIMUM`, a summary that fails keeps the original messages, so compaction never leaves a
+conversation worse than it found it. A failure at
 `MAXIMUM` fails the call.
 
 The one summary of the whole history is asked for a round early when it can be seen coming.
-When a thinker sends a conversation whose history is over its room, the next call compacts,
-and when counting every exchange as one summary would still leave that history over the aim,
-the compaction needs that summary (`ContextWindowManager.wholeHistorySummaryExpected`). The thinker then asks the
+When a thinker sends a conversation whose history is over its room, the next call compacts.
+The level of that compaction is decided from sizes alone, so it is decided now, of the
+conversation as the compaction will find it, and when it is `AGGRESSIVE`
+the compaction makes that summary (`ContextWindowManager.wholeHistorySummaryExpected`). The thinker then asks the
 conversation's model for it two seconds after the call started, while the model answers
 (`SummaryAhead`). The request is the conversation as it was sent with one message added, so
 a provider that caches a conversation's beginning serves all of it from there. At the next
@@ -191,7 +207,7 @@ the artifacts they show, because the model is about to read them; they lose them
 before `MAXIMUM`, the one level that summarizes those results. Otherwise the steps
 run on the text that is left, where an artifact is named by its reference alone, and a
 summary is asked to keep the reference of every artifact it relies on and to say with each
-one what the artifact is and how it was obtained. After each step the conversation releases the artifacts its text no longer names
+one what the artifact is and how it was obtained. After each level the conversation releases the artifacts its text no longer names
 (`ConversationContext.releaseUnnamedArtifacts`); a kept reference keeps its artifact with
 everything it contains, and the model reads it whole with `read_artifacts`.
 

@@ -64,7 +64,7 @@ public class CompactionContractTest {
 
     private static final String CANNED = "CANNED-SUMMARY";
     /** Repeats of the filler in a tool result of {@link #results}: enough that the result is longer than a summary is counted as, so LIGHT summarizes it. */
-    private static final int VERBOSE = 800;
+    private static final int VERBOSE = 2_000;
     private static final Identifiable ROOT = Job.workflow("compaction-test", "compaction-test");
 
     /** Compactor whose LLM is a constant - selection logic runs for real, summaries are canned. */
@@ -147,25 +147,35 @@ public class CompactionContractTest {
         return ((TextBlock)((OutgoingMessage<?>)message).getContentBlocks().getFirst()).text();
     }
 
-    /** MODERATE for the oldest exchanges alone: as many as asked for become one summary each, and every later exchange stays the very message it was. */
+    /** Asks a compactor for one summary of each of the given number of oldest exchanges that may be summarized, or of all of them when there are fewer. */
+    private static void summarizeOldest(ContextCompactor compactor, ConversationContext context, int count) {
+        List<LLMContextCompactor.Exchange> oldest = LLMContextCompactor.summarizableExchanges(LLMContextCompactor.exchanges(context.getMessages()));
+        List<Integer> chosen = new ArrayList<>();
+        for (LLMContextCompactor.Exchange exchange : oldest.subList(0, Math.min(count, oldest.size()))) {
+            chosen.add(exchange.startIdx);
+        }
+        compactor.summarizeExchanges(context, chosen);
+    }
+
+    /** MODERATE for chosen exchanges alone: each one chosen becomes one summary, and every other exchange stays the very message it was. */
     @Test
     void summarizingTheOldestExchangesLeavesEveryLaterExchangeAsItWas() {
         ConversationContext context = conversation();
         List<Message> before = new ArrayList<>(context.getMessages());
-        new CannedCompactor().summarizeOldestExchanges(context, 1);
+        summarizeOldest(new CannedCompactor(), context,1);
         List<Message> after = context.getMessages();
         assertEquals(8, after.size(), "the first exchange, call and results, became one message");
         assertSame(before.get(0), after.get(0), "the question keeps its place");
         assertEquals(CANNED, textOf(after.get(1)), "the oldest exchange is its summary");
         assertEquals(before.subList(3, 9), after.subList(2, 8), "and every later message is the one it was");
 
-        new CannedCompactor().summarizeOldestExchanges(context, 5);
+        summarizeOldest(new CannedCompactor(), context,5);
         assertEquals(7, context.getMessages().size(), "asked for more than there are, it summarizes the one left; the newest exchange and the exchange that may not be compacted are never among them");
         assertEquals(CANNED, textOf(context.getMessages().get(2)));
         assertSame(before.get(7), context.getMessages().get(5), "the newest exchange is untouched");
 
         List<Message> settled = new ArrayList<>(context.getMessages());
-        new CannedCompactor().summarizeOldestExchanges(context, 3);
+        summarizeOldest(new CannedCompactor(), context,3);
         assertEquals(settled, context.getMessages(), "with no exchange left to summarize nothing changes");
     }
 
@@ -174,7 +184,7 @@ public class CompactionContractTest {
     void aggressiveMakesOneSummaryOfTheSummariesOfEarlierExchanges_andLeavesTheNewestExchange() {
         ConversationContext context = conversation();
         Message question = context.getMessages().getFirst();
-        new CannedCompactor().summarizeOldestExchanges(context, 2);
+        summarizeOldest(new CannedCompactor(), context,2);
         assertEquals(7, context.getMessages().size(), "fixture: the question and two summaries stand before the model's first turn");
         Message call = context.getMessages().get(5);
         Message results = context.getMessages().get(6);
@@ -226,9 +236,9 @@ public class CompactionContractTest {
         LLMContextCompactor.requirePaired(after);
     }
 
-    /** LIGHT leaves a result no longer than a summary is counted as: a summary of it would be a call to a model that frees nothing. */
+    /** LIGHT leaves a result under the size a result is summarized from, twice what a summary is counted as: a summary of it would be a call to a model that frees little. */
     @Test
-    void lightLeavesAResultNoLongerThanASummaryAsTheToolReturnedIt_andSummarizesALongerOneBesideIt() {
+    void lightLeavesAResultUnderTwiceASummaryAsTheToolReturnedIt_andSummarizesALongerOneBesideIt() {
         ModelSpec model = TestModels.small();
         ConversationContext context = TestModels.conversation(model);
         context.getMessages().add(user("USER-QUESTION", false));
@@ -239,8 +249,8 @@ public class CompactionContractTest {
         context.getMessages().add(answers);
         context.getMessages().add(assistantCalling("checking", true, "C"));
         context.getMessages().add(results(true, "C"));
-        assertTrue(model.tokenCounter().countTokens(small) <= ContextWindowManager.SUMMARY_TOKENS, "fixture: the small result is no longer than a summary is counted as");
-        assertTrue(model.tokenCounter().countTokens(payloadOf(answers, "LARGE")) > ContextWindowManager.SUMMARY_TOKENS, "fixture: the large result is longer than that");
+        assertTrue(model.tokenCounter().countTokens(small) < ContextWindowManager.SUMMARIZED_FROM, "fixture: the small result is under the size a result is summarized from");
+        assertTrue(model.tokenCounter().countTokens(payloadOf(answers, "LARGE")) >= ContextWindowManager.SUMMARIZED_FROM, "fixture: the large result is of that size or more");
         List<LLMContextCompactor.CompactionTask> asked = new ArrayList<>();
         LLMContextCompactor compactor = new CannedCompactor() {
             @Override
@@ -855,7 +865,7 @@ public class CompactionContractTest {
         }
 
         @Override
-        ContextCompactor newCompactor(ConversationContext uncompacted) {
+        protected ContextCompactor newCompactor(ConversationContext uncompacted) {
             return compactor;
         }
     }
@@ -871,8 +881,8 @@ public class CompactionContractTest {
         }
 
         @Override
-        public ConversationContext summarizeOldestExchanges(ConversationContext context, int count) {
-            steps.add("oldest " + count);
+        public ConversationContext summarizeExchanges(ConversationContext context, List<Integer> exchanges) {
+            steps.add("exchanges " + exchanges.size());
             return context;
         }
     }
@@ -898,8 +908,8 @@ public class CompactionContractTest {
         ContextOverflowException overflow = assertThrows(ContextOverflowException.class,
                 () -> manager.ensureFits(huge, manager.estimate(huge)),
                 "when nothing can shrink and the model limit is exceeded, the overflow is loud");
-        assertEquals(List.of("LIGHT", "AGGRESSIVE", "MAXIMUM"), futile.steps,
-                "every step was attempted first; no exchange stands before the newest one, so none was asked to be summarized");
+        assertEquals(List.of("AGGRESSIVE", "MAXIMUM"), futile.steps,
+                "the levels that could bring it within the model's limit were attempted first; no tool result and no exchange stands before the newest one, so no milder level was planned");
         assertTrue(overflow.getMessage().contains(ContextPart.MESSAGES.name()), "the refusal says which part filled the window: " + overflow.getMessage());
         assertTrue(overflow.getLLMMessage().contains("Start a new conversation"), "the model is told what it can do about it: " + overflow.getLLMMessage());
         assertFalse(overflow.isCorrectable(), "no parameter change fixes a conversation that cannot fit");
@@ -918,8 +928,28 @@ public class CompactionContractTest {
     }
 
     /**
-     * A compactor that records the steps it was asked for, and summarizes the oldest exchanges
-     * for real in shape: each one asked for becomes one short message.
+     * A conversation LIGHT is planned for: a question and twelve exchanges of one tool result
+     * each. The eleven before the newest are over the room of the history as the tool
+     * returned them, and under the aim with each result counted as one summary.
+     */
+    private ConversationContext conversationLightIsPlannedFor(ContextWindowManager manager) {
+        ConversationContext context = TestModels.conversation(TestModels.small());
+        context.getMessages().add(user("USER-QUESTION", false));
+        // the repeated unit tokenizes about a tenth tighter than one copy of it
+        int each = (int)((manager.effectiveLimit() + manager.effectiveLimit() / 10) / 11 * 1.15);
+        for (int i = 1; i <= 12; i++) {
+            addExchange(context, "E" + i, each);
+        }
+        TokenLedger estimate = manager.estimate(context);
+        assertTrue(manager.needsCompaction(context, estimate), "fixture: the history before the newest exchange is over its room, at " + estimate.inputTokens());
+        assertEquals(CompactionLevel.LIGHT, manager.plan(context, estimate).level(), "fixture: eleven summaries of a result are under the aim of " + manager.aim(estimate));
+        return context;
+    }
+
+    /**
+     * A compactor that records the steps it was asked for. The level it shrinks at runs for
+     * real with canned summaries, every other level leaves the conversation as it was, and
+     * each exchange asked for becomes one short message.
      */
     static final class RecordingCompactor implements ContextCompactor {
         final List<String> steps = new ArrayList<>();
@@ -932,20 +962,19 @@ public class CompactionContractTest {
         @Override
         public ConversationContext compact(ConversationContext context, CompactionLevel level) {
             steps.add(level.name());
-            if (level == shrinksAt) {
-                context.getMessages().set(0, user("small", true));
-            }
-            return context;
+            // the level that shrinks runs for real, its summaries canned; every other level leaves the conversation as it was
+            return level == shrinksAt ? new CannedCompactor().compact(context, level) : context;
         }
 
         @Override
-        public ConversationContext summarizeOldestExchanges(ConversationContext context, int count) {
-            steps.add("oldest " + count);
+        public ConversationContext summarizeExchanges(ConversationContext context, List<Integer> exchanges) {
+            steps.add("exchanges " + exchanges.size());
             List<Message> messages = context.getMessages();
-            List<LLMContextCompactor.Exchange> oldest = LLMContextCompactor.summarizableExchanges(LLMContextCompactor.exchanges(messages));
-            for (LLMContextCompactor.Exchange exchange : oldest.subList(0, count).reversed()) {
-                messages.subList(exchange.startIdx, exchange.startIdx + exchange.size()).clear();
-                messages.add(exchange.startIdx, user("SUMMARY-OF-AN-EXCHANGE", true));
+            for (LLMContextCompactor.Exchange exchange : LLMContextCompactor.summarizableExchanges(LLMContextCompactor.exchanges(messages)).reversed()) {
+                if (exchanges.contains(exchange.startIdx)) {
+                    messages.subList(exchange.startIdx, exchange.startIdx + exchange.size()).clear();
+                    messages.add(exchange.startIdx, user("SUMMARY-OF-AN-EXCHANGE", true));
+                }
             }
             return context;
         }
@@ -963,43 +992,121 @@ public class CompactionContractTest {
     }
 
     /**
-     * The rule a compaction decides by. The aim is for the history before the newest exchange,
-     * which is what the steps may shorten. LIGHT runs first; when it leaves that history
-     * over a fifth of its limit, the oldest exchanges become one summary each,
-     * only as many as the aim needs, sized before any summary is asked for. The exchanges
-     * after them stay as they were, and no later step runs.
+     * A question and the given number of exchanges before a newest one, each with two tool
+     * results. The earlier exchanges are over the room of the history as the tools returned
+     * them. Returned with the size of one result.
+     */
+    private static ConversationContext exchangesOfTwoResults(ContextWindowManager manager, int earlier) {
+        ConversationContext context = TestModels.conversation(TestModels.small());
+        context.getMessages().add(user("USER-QUESTION", false));
+        String unit = "The quick brown fox jumps over the lazy dog. ";
+        int unitTokens = TestModels.small().tokenCounter().countTokens(unit);
+        // the repeated unit tokenizes about a tenth tighter than one copy of it, so the earlier results are sized a fifth over the room to land over it
+        int each = (int)(manager.effectiveLimit() * 1.2 / (2 * earlier) * 1.15);
+        for (int i = 1; i <= earlier + 1; i++) {
+            context.getMessages().add(assistantCalling("looking", true, "A" + i, "B" + i));
+            OutgoingMessage<String> results = new OutgoingMessage<>(StringResponseHandler.instance);
+            results.setRole("user");
+            results.addToolResult("A" + i, unit.repeat(each / unitTokens + 1), false);
+            results.addToolResult("B" + i, unit.repeat(each / unitTokens + 1), false);
+            context.getMessages().add(results);
+        }
+        return context;
+    }
+
+    /**
+     * The rule a compaction decides by, before any summary is asked for. The aim is for the
+     * history before the newest exchange. When that history is over the aim with each tool
+     * result counted as one summary, and within it with exchanges counted as one summary
+     * each, LIGHT runs and then the oldest exchanges become one summary each, only as many
+     * as the aim needs. The exchanges after them stay as LIGHT left them, and no harsher
+     * level runs.
      */
     @Test
-    void theOldestExchangesAreSummarizedOnlyAsFarAsTheAimNeeds_andTheLaterOnesStayAsTheyWere() throws Exception {
+    void whenTheSummariesOfResultsAreOverTheAimTheOldestExchangesAreSummarizedOnlyAsFarAsItNeeds_andNoHarsherLevelRuns() throws Exception {
         ModelSpec model = TestModels.small();
-        RecordingCompactor compactor = new RecordingCompactor(null);
+        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        ConversationContext context = TestModels.conversation(model);
-        context.getMessages().add(user("USER-QUESTION", false));
-        // twelve exchanges of one size; the repeated unit tokenizes about a tenth tighter than one copy of it, so together they are a little over the trigger point
-        int each = (int)((manager.effectiveLimit() + manager.effectiveLimit() / 10) / 12 * 1.15);
-        for (int i = 1; i <= 12; i++) {
-            addExchange(context, "E" + i, each);
-        }
+        // so many results before the newest exchange that their summaries alone, at what a summary is counted as, are three thousand tokens over the aim
+        int earlier = (manager.aim(manager.estimate(TestModels.conversation(model))) / ContextWindowManager.SUMMARY_TOKENS + 3) / 2 + 1;
+        ConversationContext context = exchangesOfTwoResults(manager, earlier);
         TokenLedger estimate = manager.estimate(context);
         int aim = manager.aim(estimate);
         assertTrue(manager.needsCompaction(context, estimate), "fixture: the history before the newest exchange is over its room, at " + estimate.inputTokens());
-        int one = manager.newestExchangeTokens(context, estimate);
-        assertTrue(one < aim, "fixture: one exchange is under the aim, so the sizing can leave an earlier one as it was, at " + one);
+        ContextWindowManager.Plan plan = manager.plan(context, estimate);
+        assertEquals(CompactionLevel.MODERATE, plan.level(), "the summaries of " + 2 * earlier + " results are over the aim of " + aim + ", and the summaries of exchanges are within it");
+        int summarized = plan.exchanges().size();
+        assertTrue(summarized >= 1 && summarized < earlier, "some of the " + earlier + " earlier exchanges are chosen and not all of them: " + summarized);
+        List<Integer> oldest = new ArrayList<>();
+        for (int i = 0; i < summarized; i++) {
+            // the question, then two messages for each exchange
+            oldest.add(1 + 2 * i);
+        }
+        assertEquals(oldest, plan.exchanges(), "the exchanges chosen are the oldest");
+        assertTrue(plan.expected() <= aim, "the plan expects the history before the newest exchange at the aim, at " + plan.expected());
+        assertTrue(plan.expected() > aim - ContextWindowManager.SUMMARIZED_FROM, "and no further than one exchange under it: an exchange of two summaries counted as one frees less than that");
         List<Message> before = List.copyOf(context.getMessages());
         manager.ensureFits(context, estimate);
-        assertEquals(2, compactor.steps.size(), "LIGHT first; it freed nothing here, so the oldest exchanges were summarized once, as many as the sizing said, and nothing ran after them: " + compactor.steps);
-        assertEquals("LIGHT", compactor.steps.getFirst());
-        assertTrue(compactor.steps.getLast().startsWith("oldest "), compactor.steps.toString());
-        int summarized = Integer.parseInt(compactor.steps.getLast().substring("oldest ".length()));
-        assertTrue(summarized >= 1 && summarized < 11, "some of the eleven earlier exchanges were summarized and not all of them: " + summarized);
+        assertEquals(List.of("LIGHT", "exchanges " + summarized), compactor.steps, "LIGHT, then the exchanges the plan chose, and nothing after them");
         TokenLedger left = manager.estimate(context);
         int earlierLeft = ContextWindowManager.history(left) - manager.newestExchangeTokens(context, left);
         assertTrue(earlierLeft <= aim, "the history before the newest exchange is left at the aim, at " + earlierLeft);
-        assertTrue(earlierLeft + one + (summarized - 1) * ContextWindowManager.SUMMARY_TOKENS > aim, "and one exchange fewer summarized would have left it over the aim, a summary counted as the sizing counts it");
-        assertEquals(1 + summarized + 2 * (12 - summarized), context.getMessages().size(), "the question, one summary for each exchange summarized, and the other exchanges of two messages each");
-        assertSame(before.get(1 + 2 * summarized), context.getMessages().get(1 + summarized), "the first exchange not summarized stands where the summaries end, as it was");
-        assertSame(before.get(23), context.getMessages().get(context.getMessages().size() - 2), "and the newest exchange is untouched");
+        assertEquals(1 + summarized + 2 * (earlier + 1 - summarized), context.getMessages().size(), "the question, one summary for each exchange summarized, and the other exchanges of two messages each");
+        assertSame(before.get(1 + 2 * summarized), context.getMessages().get(1 + summarized), "the turn of the model in the first exchange not summarized stands where the summaries end");
+        assertSame(before.get(before.size() - 2), context.getMessages().get(context.getMessages().size() - 2), "and the newest exchange is untouched");
+        assertSame(before.getLast(), context.getMessages().getLast());
+    }
+
+    /** A summary that exists is counted as it is: results an earlier compaction summarized are not planned to shrink again, so LIGHT is not the plan for a history that is over its aim with them. */
+    @Test
+    void aResultAnEarlierCompactionSummarizedIsCountedAsItIs_andLightIsNotPlannedForIt() {
+        ModelSpec model = TestModels.small();
+        ManagedWindow manager = new ManagedWindow(model, new RecordingCompactor(null));
+        ConversationContext context = conversationLightIsPlannedFor(manager);
+        List<Message> messages = context.getMessages();
+        for (int i = 0; i < messages.size() - 2; i++) {
+            if (messages.get(i) instanceof OutgoingMessage<?> outgoing && outgoing.getContentBlocks().getFirst() instanceof ToolResultBlock result) {
+                messages.set(i, OutgoingMessage.copyWithBlocks(outgoing, List.of(new ToolResultBlock(result.toolUseId(), result.resultJson(), result.isError(), true))));
+            }
+        }
+        ContextWindowManager.Plan plan = manager.plan(context, manager.estimate(context));
+        assertEquals(CompactionLevel.MODERATE, plan.level(), "the same results marked as summaries leave LIGHT nothing to shorten, and the exchanges that hold them are summarized as units");
+    }
+
+    /**
+     * A level that leaves more than the plan expected is not followed by a harsher one when
+     * no compaction would be started for what it left: the next compaction comes sooner.
+     */
+    @Test
+    void aLevelThatLeavesMoreThanPlannedIsNotFollowedByAHarsherOne() throws Exception {
+        ModelSpec model = TestModels.small();
+        List<String> steps = new ArrayList<>();
+        String long_summary = "a summary three times as long as one is counted as. ".repeat(3 * ContextWindowManager.SUMMARY_TOKENS / 10);
+        ContextCompactor verbose = new CannedCompactor() {
+            @Override
+            public ConversationContext compact(ConversationContext context, CompactionLevel level) {
+                steps.add(level.name());
+                return super.compact(context, level);
+            }
+
+            @Override
+            Map<CompactionTask, String> runSummaries(List<CompactionTask> tasks, List<Message> messages) {
+                Map<CompactionTask, String> results = new LinkedHashMap<>();
+                for (CompactionTask task : tasks) {
+                    results.put(task, long_summary);
+                }
+                return results;
+            }
+        };
+        ManagedWindow manager = new ManagedWindow(model, verbose);
+        ConversationContext context = conversationLightIsPlannedFor(manager);
+        TokenLedger estimate = manager.estimate(context);
+        manager.ensureFits(context, estimate);
+        TokenLedger left = manager.estimate(context);
+        int earlierLeft = ContextWindowManager.history(left) - manager.newestExchangeTokens(context, left);
+        assertTrue(earlierLeft > manager.aim(left), "fixture: the summaries came out longer than counted, and the history before the newest exchange is over the aim, at " + earlierLeft);
+        assertFalse(manager.needsCompaction(context, left), "fixture: and within its room");
+        assertEquals(List.of("LIGHT"), steps, "LIGHT was the plan, and no harsher level followed it");
     }
 
     /** One earlier exchange and a newest exchange of the given sizes, as one copy of the unit counts; repeated, the unit tokenizes about a tenth tighter. */
@@ -1012,15 +1119,15 @@ public class CompactionContractTest {
     }
 
     /**
-     * A newest exchange larger than the aim does not send the walk on: the aim is for the
-     * history before it. The mildest step that brings that history to its aim, and the whole
-     * to where no compaction would be started, ends the compaction, and AGGRESSIVE does not
-     * make one summary of a history a milder step had already shortened enough.
+     * A newest exchange larger than the aim is no reason for a harsher level: the aim is for
+     * the history before it. The mildest level planned to bring that history to its aim is
+     * the one that runs, and AGGRESSIVE does not make one summary of a history a milder
+     * level shortens enough.
      */
     @Test
-    void aNewestExchangeLargerThanTheAimIsNoReasonForAggressive_theMildestStepThatShortensTheEarlierHistoryEnds() throws Exception {
+    void aNewestExchangeLargerThanTheAimIsNoReasonForAggressive_theMildestLevelThatShortensTheEarlierHistoryIsTheOneRun() throws Exception {
         ModelSpec model = TestModels.small();
-        RecordingCompactor compactor = new RecordingCompactor(null);
+        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
         ManagedWindow manager = new ManagedWindow(model, compactor);
         // the repeated unit tokenizes about a tenth tighter than one copy of it, so the earlier exchange is sized a fifth over the room to land over it
         ConversationContext context = oneEarlierExchangeAndANewestOf(model, (int)(manager.effectiveLimit() * 1.2), (int)(manager.effectiveLimit() * 0.3));
@@ -1031,28 +1138,29 @@ public class CompactionContractTest {
         Message newestCall = context.getMessages().get(3);
         Message newestResults = context.getMessages().get(4);
         manager.ensureFits(context, estimate);
-        assertEquals(List.of("LIGHT", "oldest 1"), compactor.steps, "the one earlier exchange was summarized, and neither AGGRESSIVE nor MAXIMUM ran");
-        assertSame(newestCall, context.getMessages().get(2), "the newest exchange is as it was");
-        assertSame(newestResults, context.getMessages().get(3));
+        assertEquals(List.of("LIGHT"), compactor.steps, "the result of the one earlier exchange was summarized, and neither AGGRESSIVE nor MAXIMUM ran");
+        assertSame(newestCall, context.getMessages().get(3), "the newest exchange is as it was");
+        assertSame(newestResults, context.getMessages().get(4));
         assertFalse(manager.needsCompaction(context, manager.estimate(context)));
     }
 
     /**
-     * When the summaries of exchanges cannot bring the earlier history to its aim, AGGRESSIVE
-     * runs: here the history before the newest exchange is one long opening, which only the
-     * one summary of the whole history shortens. It leaves the newest exchange, so what it
-     * leaves is accepted as soon as a compaction would not be started for it, and MAXIMUM,
-     * which would summarize what the model has not read, does not run.
+     * When neither LIGHT nor the summaries of exchanges are planned to bring the earlier
+     * history to its aim, AGGRESSIVE runs, and no milder level runs before it: here the
+     * history before the newest exchange is one long opening, which only the one summary of
+     * the whole history shortens. It leaves the newest exchange, so what it leaves is
+     * accepted as soon as a compaction would not be started for it, and MAXIMUM, which would
+     * summarize what the model has not read, does not run.
      */
     @Test
-    void whenTheOldestExchangesDoNotReachTheAimAggressiveRuns_andItsResultIsAcceptedWithinOneRoundOfTheLimit() throws Exception {
+    void aHistoryNoMilderLevelIsPlannedToBringToTheAimGoesStraightToAggressive_andMaximumDoesNotRun() throws Exception {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.AGGRESSIVE);
         ManagedWindow manager = new ManagedWindow(model, compactor);
         ConversationContext context = conversationPastTheTrigger(manager);
         Message newest = context.getMessages().getLast();
         manager.ensureFits(context, manager.estimate(context));
-        assertEquals(List.of("LIGHT", "AGGRESSIVE"), compactor.steps, "no exchange stands before the newest, so none was summarized; AGGRESSIVE followed because the aim was not reached, and MAXIMUM did not run");
+        assertEquals(List.of("AGGRESSIVE"), compactor.steps, "no tool result and no exchange stands before the newest, so no milder level was planned or run, and MAXIMUM did not run");
         assertSame(newest, context.getMessages().getLast(), "the newest exchange is as it was");
         assertFalse(manager.needsCompaction(context, manager.estimate(context)));
     }
@@ -1065,7 +1173,7 @@ public class CompactionContractTest {
     @Test
     void onlyARequestStillPastTheModelsHardContextAfterAggressiveGoesOnToMaximum() throws Exception {
         ModelSpec model = TestModels.small();
-        RecordingCompactor compactor = new RecordingCompactor(null);
+        RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.MAXIMUM);
         ManagedWindow manager = new ManagedWindow(model, compactor);
         // a newest exchange that alone takes the request past the hard context times the trigger; the repeated unit tokenizes about a tenth tighter than one copy of it
         ConversationContext context = oneEarlierExchangeAndANewestOf(model, 30_000, (int)(model.getMaxContextTokens() * 0.96 * 1.1));
@@ -1073,18 +1181,19 @@ public class CompactionContractTest {
         assertTrue(manager.newestExchangeTokens(context, estimate) > model.getMaxContextTokens() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER,
                 "fixture: the newest exchange alone is past the model's hard context times the trigger, at " + manager.newestExchangeTokens(context, estimate));
         manager.ensureFits(context, estimate);
-        assertEquals(List.of("LIGHT", "oldest 1", "AGGRESSIVE", "MAXIMUM"), compactor.steps);
+        assertEquals(List.of("AGGRESSIVE", "MAXIMUM"), compactor.steps, "no milder level leaves the request within the hard context, so the plan is AGGRESSIVE, and MAXIMUM follows because the newest exchange alone is past it");
+        assertFalse(manager.needsCompaction(context, manager.estimate(context)));
     }
 
-    /** The walk ends at the first step that reaches the aim: a conversation LIGHT brings there runs LIGHT alone. */
+    /** A conversation LIGHT is planned to bring to the aim runs LIGHT alone. */
     @Test
-    void aConversationThatLightBringsToTheAimRunsLightAlone() throws Exception {
+    void aConversationThatLightIsPlannedToBringToTheAimRunsLightAlone() throws Exception {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        ConversationContext context = conversationPastTheTrigger(manager);
+        ConversationContext context = conversationLightIsPlannedFor(manager);
         manager.ensureFits(context, manager.estimate(context));
-        assertEquals(List.of("LIGHT"), compactor.steps, "LIGHT reached the aim, and nothing ran after it");
+        assertEquals(List.of("LIGHT"), compactor.steps, "LIGHT was planned, and nothing ran after it");
         TokenLedger left = manager.estimate(context);
         assertTrue(ContextWindowManager.history(left) - manager.newestExchangeTokens(context, left) <= manager.aim(left), "the history before the newest exchange is at the aim");
     }
@@ -1152,7 +1261,7 @@ public class CompactionContractTest {
         ModelSpec model = TestModels.small();
         RecordingCompactor compactor = new RecordingCompactor(CompactionLevel.LIGHT);
         ManagedWindow manager = new ManagedWindow(model, compactor);
-        ConversationContext context = conversationPastTheTrigger(manager);
+        ConversationContext context = conversationLightIsPlannedFor(manager);
         GenericContentFormatter formatter = new GenericContentFormatter();
         ToolDefinitionBlock first = new ToolDefinitionBlock("first_tool", "initial", "{}");
         ToolDefinitionBlock late = new ToolDefinitionBlock("late_tool", "declared after the first call", "{}");
@@ -1178,7 +1287,7 @@ public class CompactionContractTest {
         RecordingCompactor mild = new RecordingCompactor(CompactionLevel.LIGHT);
         ManagedWindow endsAtLight = new ManagedWindow(model, mild);
         endsAtLight.setCatalogReleaser(conversation -> mild.steps.add("release"));
-        ConversationContext first = conversationPastTheTrigger(endsAtLight);
+        ConversationContext first = conversationLightIsPlannedFor(endsAtLight);
         endsAtLight.ensureFits(first, endsAtLight.estimate(first));
         assertEquals(List.of("LIGHT"), mild.steps, "a compaction that ends at LIGHT releases nothing");
 
@@ -1187,8 +1296,7 @@ public class CompactionContractTest {
         reachesMaximum.setCatalogReleaser(conversation -> last.steps.add("release"));
         ConversationContext second = conversationPastTheTrigger(reachesMaximum);
         reachesMaximum.ensureFits(second, reachesMaximum.estimate(second));
-        List<String> walked = last.steps.stream().filter(step -> !step.startsWith("oldest")).toList();
-        assertEquals(List.of("LIGHT", "AGGRESSIVE", "release", "MAXIMUM", "release"), walked, "the release follows each step that makes one summary of the history");
+        assertEquals(List.of("AGGRESSIVE", "release", "MAXIMUM", "release"), last.steps, "the release follows each level that makes one summary of the history");
     }
 
     /** A chat in which a person asks and the model answers with no tool, the latest question still unanswered; every question is about a tenth of the model's hard context. */
@@ -1272,26 +1380,6 @@ public class CompactionContractTest {
         assertFalse(manager.needsCompaction(largeEarlier, estimate), "a conversation that may not be compacted never is");
     }
 
-    /** A window manager that counts the estimates its ladder asks for. */
-    static final class CountingWindow extends ContextWindowManager {
-        int estimates;
-
-        CountingWindow(ModelSpec model) {
-            super(model, ROOT, null, null);
-        }
-
-        @Override
-        public TokenLedger estimate(ConversationContext context) {
-            estimates++;
-            return super.estimate(context);
-        }
-
-        @Override
-        ContextCompactor newCompactor(ConversationContext uncompacted) {
-            return new FutileCompactor();
-        }
-    }
-
     /** A conversation of one question, one call and its result, the result returning pages until their artifacts take the conversation past the trigger. */
     private static ConversationContext filledByTheArtifactsOfOneResult(ContextWindowManager manager, ModelSpec model) {
         ConversationContext context = TestModels.conversation(model);
@@ -1366,27 +1454,12 @@ public class CompactionContractTest {
         assertEquals(2, newest.getContentBlocks().size(), "fixture: the newest turn holds its result and the artifacts it shows");
         int held = context.getArtifactRegistry().size();
         manager.ensureFits(context, manager.estimate(context));
-        assertEquals(List.of("LIGHT", "AGGRESSIVE"), compactor.steps,
-                "the steps that leave the newest exchange alone run with its artifacts in place, and MAXIMUM does not run once they are removed");
+        assertEquals(List.of("AGGRESSIVE"), compactor.steps,
+                "the level that leaves the newest exchange alone runs with its artifacts in place, and MAXIMUM does not run once they are removed");
         assertEquals(1, newest.getContentBlocks().size(), "the artifacts the newest turn showed are removed");
         assertInstanceOf(ToolResultBlock.class, newest.getContentBlocks().getFirst(), "and the result stays as the tool returned it, each artifact by its reference");
         assertEquals(held, context.getArtifactRegistry().size(), "the registry holds every artifact the text still names");
         assertFalse(manager.needsCompaction(context, manager.estimate(context)));
-    }
-
-    @Test
-    void aCompactionEstimatesOnceAfterEachRemovalOfArtifacts_andOncePerStep() throws Exception {
-        ModelSpec model = TestModels.small();
-        CountingWindow manager = new CountingWindow(model);
-        ConversationContext context = conversationPastTheTrigger(manager);
-        manager.estimates = 0;
-        TokenLedger estimate = manager.estimate(context);
-        assertEquals(1, manager.estimates);
-        manager.ensureFits(context, estimate);
-        assertEquals(1 + 1 + 1 + 3 + 1 + 4, manager.estimates, "the caller's estimate is the one the walk starts from; one estimate measures the newest exchange, which the aim leaves out; one follows the removal of the artifacts shown before the latest turn, "
-                + "each of the three steps run here (LIGHT, AGGRESSIVE, MAXIMUM) re-estimates once, and one more follows the removal of the newest exchange's artifacts before MAXIMUM; "
-                + "the question whether a compaction would be started is asked four times of a history over its room (at the start, after AGGRESSIVE, after that removal and after MAXIMUM), and each measures the newest exchange once; "
-                + "with no exchange before the newest, sizing the oldest exchanges asks for none");
     }
 
     @Test

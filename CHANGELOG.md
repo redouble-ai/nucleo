@@ -5,6 +5,24 @@ group `ai.redouble`; a published version is never changed in place.
 
 ## Unreleased
 
+- **A compaction now decides which level it needs before it asks for any summary.** It used
+  to run `LIGHT`, measure, summarize the oldest exchanges, measure, and go on to
+  `AGGRESSIVE` when the aim was still not reached. It now counts what each level would
+  leave (`ContextWindowManager.plan`), a summary not yet written as 1,000 tokens
+  (`SUMMARY_TOKENS`) and a summary an earlier compaction wrote at its own size, and runs the
+  mildest level expected to bring the history before the newest exchange to the aim: `LIGHT`
+  alone, or `LIGHT` and a summary of each of the oldest exchanges as far as the aim needs,
+  or `AGGRESSIVE` at once. What the level leaves is accepted unless a compaction would be
+  started for it again. `LIGHT` now leaves a tool result under 2,000 tokens
+  (`SUMMARIZED_FROM`) as the tool returned it, where the line used to be 1,000. On four
+  recorded runs of 39 to 200 calls the summaries asked for fell from 98, 460, 1,226 and
+  1,692 to 90, 127, 595 and 938, and the summaries of a whole history from 0, 1, 1 and 2 to
+  0, 0, 0 and 1. The summary asked for ahead (`SummaryAhead`) is now asked exactly when that
+  plan, made for the conversation with an empty reply added, is `AGGRESSIVE`. Breaking:
+  `ContextCompactor.summarizeOldestExchanges(ConversationContext, int)` is replaced by
+  `summarizeExchanges(ConversationContext, List<Integer>)`, which is given the place of the
+  model's turn that opens each exchange to summarize; an implementation of the interface
+  provides it in place of the other.
 - **The results a model has not read yet no longer start a compaction.** A compaction
   started when the whole history, the newest tool results included, was over the comfort
   window by more than the conversation's average round, a figure kept per conversation and
@@ -150,8 +168,8 @@ group `ai.redouble`; a published version is never changed in place.
   to 200 calls the compactions fell from 11, 29, 61 and 98 to 7, 13, 36 and 48. Requests
   now reach one average round above the comfort window, and the compaction trigger applies
   to the model's own context window alone. Breaking: `ContextCompactor` gains
-  `summarizeOldestExchanges(ConversationContext, int)`, which an implementation of the
-  interface has to provide; `ContextWindowManager.needsCompaction` answers by the new rule
+  a method that summarizes exchanges, `summarizeExchanges` in its final form, which an
+  implementation of the interface has to provide; `ContextWindowManager.needsCompaction` answers by the new rule
   ([#89](https://github.com/redouble-ai/nucleo/issues/89)).
 - **`AGGRESSIVE` now leaves the newest exchange as it is, and `MAXIMUM` is the one level
   that summarizes it.** `AGGRESSIVE` used to replace the results of the model's latest tool

@@ -7,6 +7,7 @@
 package ai.redouble.nucleo.harness.conversation.compaction;
 
 import ai.redouble.nucleo.harness.conversation.*;
+import java.util.*;
 
 /**
  * Interface for compacting conversation contexts to reduce token count.
@@ -39,13 +40,13 @@ public interface ContextCompactor {
     ConversationContext compact(ConversationContext context, CompactionLevel level);
 
     /**
-     * {@link CompactionLevel#MODERATE} for the oldest exchanges alone: each of the given
-     * number of oldest exchanges that have a turn of the model and may be compacted becomes
-     * one summary, and every later exchange stays as it is. Best-effort, as MODERATE is.
+     * {@link CompactionLevel#MODERATE} for the given exchanges alone: each of them that has a
+     * turn of the model and may be compacted becomes one summary, and every other exchange
+     * stays as it is. Best-effort, as MODERATE is.
      *
-     * @param context the context to compact, its message list rewritten in place
-     * @param count   how many of the oldest such exchanges to summarize; the newest exchange is never one of them
+     * @param context   the context to compact, its message list rewritten in place
+     * @param exchanges the place in the message list of the model's turn that opens each exchange to summarize; the newest exchange is never summarized
      * @return the same context
      */
-    ConversationContext summarizeOldestExchanges(ConversationContext context, int count);
+    ConversationContext summarizeExchanges(ConversationContext context, List<Integer> exchanges);
 }

@@ -44,17 +44,29 @@ window manager is never applied to them, so compaction does not recurse.
 ## The ladder
 
 `ensureFits` aims to leave the history before the newest exchange at `AIM_FRACTION` of its
-room (`aim`). The newest exchange is
-measured once (`newestExchangeTokens`) and counted on top of the aim. The walk ends at the
-first step that reaches it with the whole request within `max_context_tokens` times the
-trigger: the removal of the artifacts shown before the model's
-latest turn, LIGHT, then `ContextCompactor.summarizeOldestExchanges` for as many of the
-oldest exchanges as `oldestExchangesToReach` sized (the conversation estimated without
-them, each counted back in as `SUMMARY_TOKENS`), repeated on the measurement while it
-frees anything, then AGGRESSIVE. AGGRESSIVE is the last step that leaves the newest
-exchange, so what it leaves is accepted when `needsCompaction` no longer holds. Only
-otherwise does it go on, each step ending it when `needsCompaction` no longer holds: the
-removal of the newest exchange's artifacts, then MAXIMUM. It is the
+room (`aim`). After the removal of the artifacts shown before the model's latest turn it
+decides the level with no call to a model (`plan`, a `Plan` of level, chosen exchanges,
+expected size and aim), "fits" meaning the history before the newest exchange at the aim
+and the whole request within `max_context_tokens` times the trigger:
+
+- no level, when the conversation fits as it stands;
+- LIGHT, when it fits on a copy in which every result LIGHT summarizes
+  (`LLMContextCompactor.summarizedAtLight`) is emptied
+  (`LLMContextCompactor.emptyWhatLightSummarizes`) and counted back in as `SUMMARY_TOKENS`;
+- MODERATE, when it fits with exchanges removed from that copy and counted back in as
+  `SUMMARY_TOKENS` each, from the oldest (`LLMContextCompactor.summarizableExchanges`),
+  an exchange under `SUMMARIZED_FROM` as LIGHT leaves it passed over. The plan holds the
+  place of each exchange chosen, and stops at the first count that fits;
+- AGGRESSIVE otherwise, and always when a summary asked ahead covers the conversation.
+
+A result that carries `ToolResultBlock.summarized` and a summary message, which stands in
+the opening exchange or among the followers of an earlier one, are never emptied or
+removed, so a summary that exists is counted at its size. The planned level then runs:
+LIGHT, and for MODERATE `ContextCompactor.summarizeExchanges` with the planned places,
+which LIGHT does not move because it rewrites results inside their messages. One estimate
+follows, and the result is accepted when `needsCompaction` no longer holds, at the aim or
+not. Only otherwise does it go on, each step ending it when `needsCompaction` no longer
+holds: AGGRESSIVE, the removal of the newest exchange's artifacts, then MAXIMUM. It is the
 one ladder the framework has: the thinker loop's per-turn check
 (`AbstractThinker.performCompactionLoop`) delegates here rather than walking levels of
 its own. That check also warns the user, at every turn whose input is at or past 80% of the
@@ -107,9 +119,9 @@ orphan on either side is a compactor bug, thrown as `IllegalStateException` nami
 - **LIGHT** summarizes each tool result of a compactable exchange before the anchor on its
   own, one `ToolResultTask` per `ToolResultBlock`, and the summary replaces the payload
   inside a copy of the block that keeps its id (`OutgoingMessage.copyWithBlocks`) and is
-  marked `ToolResultBlock.summarized`. A result of `ContextWindowManager.SUMMARY_TOKENS`
-  or fewer, counted by the tokenizer of the conversation's model, is given no task and
-  stays unmarked: its summary would free nothing. The request of a task shows the one call
+  marked `ToolResultBlock.summarized`. A result under `ContextWindowManager.SUMMARIZED_FROM`,
+  counted by the tokenizer of the conversation's model, is given no task and
+  stays unmarked: its summary would free little (`LLMContextCompactor.summarizedAtLight`). The request of a task shows the one call
   that asked for the result, with the text and the reasoning of its turn
   (`LLMContextCompactor.callWithReasoning`), and none of the turn's other calls. A block that carries the mark is given no task, so a
   compaction summarizes only the results added since the one before it; the mark is stored
@@ -263,11 +275,11 @@ large for that model.
 ### Asked for a round early
 
 `AbstractThinker.performCompactionLoop` asks `wholeHistorySummaryExpected` of the
-conversation it is about to send: the history is over `historyLimit`, and
-`historyWithOldestSummarized`, the sizing the walk itself uses, leaves it over `aim` with
-every exchange counted as one summary. The conversation is measured as the next compaction
-will find it, without the artifacts it shows and with a reply after it, so its last exchange
-counts among those that may be summarized.
+conversation it is about to send: the history is over `historyLimit`, and `plan`, the
+decision the compaction itself acts on, is AGGRESSIVE. The plan is made of the conversation
+as the next compaction will find it: its declarations moved to the head, without the
+artifacts it shows, and with a reply after it, so its last exchange counts among those that
+may be summarized.
 
 When that holds, `AbstractThinker.answered` makes the request before it submits the call
 (`SummaryAhead.requestFor`), while the conversation is the thinker's alone. The request is

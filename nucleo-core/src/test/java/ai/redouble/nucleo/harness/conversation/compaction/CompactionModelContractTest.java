@@ -251,7 +251,7 @@ class CompactionModelContractTest {
         // a comfort window of one token: the ladder runs, and every rung is futile
         ContextWindowManager manager = new ContextWindowManager(model, ROOT, 1, null) {
             @Override
-            ContextCompactor newCompactor(ConversationContext uncompacted) {
+            protected ContextCompactor newCompactor(ConversationContext uncompacted) {
                 handed.add(uncompacted);
                 return new CompactionContractTest.CannedCompactor();
             }

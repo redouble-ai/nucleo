@@ -222,21 +222,76 @@ public class LLMContextCompactor implements ContextCompactor {
     }
 
     @Override
-    public ConversationContext summarizeOldestExchanges(ConversationContext context, int count) {
+    public ConversationContext summarizeExchanges(ConversationContext context, List<Integer> chosenExchanges) {
         List<Message> messages = context.getMessages();
         List<Exchange> exchanges = exchanges(messages);
-        List<Exchange> oldest = summarizableExchanges(exchanges);
         Set<Exchange> chosen = Collections.newSetFromMap(new IdentityHashMap<>());
-        chosen.addAll(oldest.subList(0, Math.min(count, oldest.size())));
+        for (Exchange exchange : summarizableExchanges(exchanges)) {
+            if (chosenExchanges.contains(exchange.startIdx)) {
+                chosen.add(exchange);
+            }
+        }
         if (chosen.isEmpty()) {
             return context;
         }
-        log.info("Summarizing the {} oldest of {} exchanges", chosen.size(), exchanges.size());
+        log.info("Summarizing {} of {} exchanges", chosen.size(), exchanges.size());
         return rewritten(context, exchanges, compactModerate(messages, exchanges, chosen::contains));
     }
 
     /**
-     * The exchanges {@link #summarizeOldestExchanges} may take, oldest first: every exchange
+     * Whether LIGHT summarizes a tool result: one no compaction has summarized yet, of
+     * {@link ContextWindowManager#SUMMARIZED_FROM} tokens or more by the given tokenizer. A
+     * smaller one stays as the tool returned it, unmarked: its summary frees little.
+     *
+     * @param counter the tokenizer a result is measured by, or null to summarize every result
+     */
+    static boolean summarizedAtLight(ToolResultBlock result, TokenCounter counter) {
+        // a result an earlier compaction summarized stays as that summary: a summary of it would hardly be smaller, and further from what the tool returned
+        return !result.summarized() && (counter == null || counter.countTokens(result.resultJson()) >= ContextWindowManager.SUMMARIZED_FROM);
+    }
+
+    /**
+     * Empties, in the given messages, every tool result LIGHT would summarize, so that a
+     * conversation can be sized as LIGHT would leave it before any summary is asked for.
+     *
+     * @param messages the messages of a copy of the conversation, rewritten in place
+     * @param counter  the tokenizer a result is measured by, or null to count every result
+     * @return for each exchange of the messages, in order, how many of its results were emptied
+     */
+    static List<Integer> emptyWhatLightSummarizes(List<Message> messages, TokenCounter counter) {
+        List<Exchange> exchanges = exchanges(messages);
+        List<Integer> emptied = new ArrayList<>();
+        for (Exchange exchange : exchanges) {
+            int here = 0;
+            if (exchange != exchanges.getLast() && exchange.reachedBy(CompactionLevel.LIGHT)) {
+                for (int i = 0; i < exchange.followers.size(); i++) {
+                    if (exchange.followers.get(i) instanceof OutgoingMessage<?> outgoing) {
+                        List<ContentBlock> blocks = new ArrayList<>();
+                        int inMessage = 0;
+                        for (ContentBlock block : outgoing.getContentBlocks()) {
+                            if (block instanceof ToolResultBlock result && summarizedAtLight(result, counter)) {
+                                blocks.add(new ToolResultBlock(result.toolUseId(), "{}", result.isError(), true));
+                                inMessage++;
+                            }
+                            else {
+                                blocks.add(block);
+                            }
+                        }
+                        if (inMessage > 0) {
+                            // the followers come right after the model's turn that opens the exchange, when it has one
+                            messages.set(exchange.startIdx + exchange.size() - exchange.followers.size() + i, OutgoingMessage.copyWithBlocks(outgoing, blocks));
+                            here += inMessage;
+                        }
+                    }
+                }
+            }
+            emptied.add(here);
+        }
+        return emptied;
+    }
+
+    /**
+     * The exchanges {@link #summarizeExchanges} may take, oldest first: every exchange
      * with a turn of the model that may be compacted as a unit, the newest exchange left out.
      * Package-private so the window manager can size them before any is summarized.
      */
@@ -333,7 +388,7 @@ public class LLMContextCompactor implements ContextCompactor {
      * on, or ran on last when no model is resolved now. Null for a conversation that never
      * resolved a model: there is nothing to measure by, and LIGHT then summarizes every result.
      */
-    private static TokenCounter counterOf(ConversationContext context) {
+    static TokenCounter counterOf(ConversationContext context) {
         ModelSpec spec = context.isModelResolved() ? context.getModel() : Models.findSpec(context.getPriorSpecId());
         return spec == null ? null : spec.tokenCounter();
     }
@@ -341,9 +396,8 @@ public class LLMContextCompactor implements ContextCompactor {
     /**
      * LIGHT: every tool result in a compactable exchange before the anchor is summarized on its
      * own, and the summary replaces the payload inside the result's block. Nothing else moves;
-     * every id, every pairing and every message stay where they were. A result no longer than
-     * a summary is counted as ({@link ContextWindowManager#SUMMARY_TOKENS}) stays as the tool
-     * returned it, unmarked: its summary would be a call to a model that frees nothing.
+     * every id, every pairing and every message stay where they were. Which results are
+     * summarized is {@link #summarizedAtLight}.
      *
      * @param counter the tokenizer a result is measured by, or null to summarize every result
      */
@@ -356,9 +410,7 @@ public class LLMContextCompactor implements ContextCompactor {
             for (Message follower : exchange.followers) {
                 if (follower instanceof OutgoingMessage<?> outgoing) {
                     for (ContentBlock block : outgoing.getContentBlocks()) {
-                        // a result an earlier compaction summarized stays as that summary: a summary of it would hardly be smaller, and further from what the tool returned
-                        if (block instanceof ToolResultBlock result && !result.summarized()
-                                && (counter == null || counter.countTokens(result.resultJson()) > ContextWindowManager.SUMMARY_TOKENS)) {
+                        if (block instanceof ToolResultBlock result && summarizedAtLight(result, counter)) {
                             tasks.add(new ToolResultTask(exchange, outgoing, result));
                         }
                     }

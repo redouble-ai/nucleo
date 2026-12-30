@@ -61,11 +61,22 @@ public class ContextWindowManager {
     /** Framework compaction trigger, applied when the thinker declares none. */
     public static final double DEFAULT_COMPACTION_TRIGGER = 0.92;
     /**
-     * What a summary is counted as when a step is sized before it runs. Measured: over 5,823
-     * summaries of tool results and of exchanges, the median stayed between 415 and 1,128
-     * tokens whether the text summarized was 2,000 tokens or 50,000.
+     * What a summary not yet written is counted as when a compaction is planned
+     * ({@link #plan}). It is the output a provider bills for one: 944 tokens on average over
+     * 9,066 summaries of a text of 2,000 tokens or more. That output counts the thinking of
+     * the model that wrote the summary, so the figure is an upper one: on sixteen recorded
+     * runs compacted again, 252 summaries of a tool result averaged 366 tokens as they stand
+     * in the conversation, and 154 summaries of an exchange or of a history 603. A plan
+     * therefore expects more than a level leaves, and never less.
      */
-    static final int SUMMARY_TOKENS = 1_000;
+    public static final int SUMMARY_TOKENS = 1_000;
+    /**
+     * The size from which a tool result, or an exchange, is summarized by itself: twice what
+     * its summary is counted as, so that a summary is asked for only where it is expected to
+     * free at least as much as it leaves. A smaller text is left as it is and counted at its
+     * own size.
+     */
+    public static final int SUMMARIZED_FROM = 2 * SUMMARY_TOKENS;
     /**
      * What a compaction aims to leave of the history before the newest exchange, a fraction
      * of the room the history has. A compaction starts when that history is over the room,
@@ -198,53 +209,119 @@ public class ContextWindowManager {
     }
 
     /**
-     * Whether a step of the walk left the conversation where it ends: the history at the
-     * aim, and the whole request within the model's hard context times the trigger. The aim
-     * leaves the newest exchange out, so a conversation whose newest exchange alone takes it
-     * past the hard context is at its aim and still goes on, to the step that shortens that
-     * exchange.
+     * What a compaction does, decided before any summary is asked for.
+     *
+     * @param level     LIGHT, MODERATE or AGGRESSIVE: the mildest that is expected to leave the history before the newest exchange at the aim; null when it is there as it stands, and no level is run
+     * @param exchanges at MODERATE, the place in the message list of the model's turn that opens each exchange to summarize, oldest first; empty at the other levels
+     * @param expected  the history before the newest exchange the level is expected to leave; at AGGRESSIVE, what the milder levels would have left at their most
+     * @param aim       what that history is aimed at ({@link #aim})
      */
-    private boolean reached(TokenLedger measured, int aim) {
-        return history(measured) <= aim && !pastHardContext(measured);
+    record Plan(CompactionLevel level, List<Integer> exchanges, int expected, int aim) {
+    }
+
+    /**
+     * Plans the compaction of a conversation from the sizes of what it holds, with no call
+     * to a model: the mildest level that leaves the history before the newest exchange at
+     * the aim ({@link #aim}), and the whole request within the model's hard context times
+     * the trigger. A summary that exists is counted as it is; one not yet written is counted
+     * as {@link #SUMMARY_TOKENS}; a tool result or an exchange under
+     * {@link #SUMMARIZED_FROM} is left as it is and counted as it is.
+     * <ol>
+     *   <li>LIGHT, when the history fits with every tool result LIGHT summarizes
+     *       ({@link LLMContextCompactor#summarizedAtLight}) counted as one summary.
+     *   <li>MODERATE, when it fits with exchanges counted as one summary each as well, taken
+     *       from the oldest and only as many as it needs. The exchanges are those that may
+     *       be summarized as a unit ({@link LLMContextCompactor#summarizableExchanges}) and
+     *       are of {@link #SUMMARIZED_FROM} or more as LIGHT leaves them.
+     *   <li>AGGRESSIVE otherwise: one summary of everything before the newest exchange,
+     *       whose size is not estimated, since nothing milder is left to choose.
+     * </ol>
+     * Because the plan reads sizes alone, the same question can be asked of a conversation
+     * about to be sent ({@link #wholeHistorySummaryExpected}) and gets the answer the
+     * compaction of the next call acts on.
+     *
+     * @param prepared the conversation with its declarations moved to the head and the artifacts shown before its newest exchange removed
+     * @param measured the model's estimate of it
+     */
+    Plan plan(ConversationContext prepared, TokenLedger measured) {
+        int newest = newestExchangeTokens(prepared, measured);
+        int aim = aim(measured);
+        // what is sent whatever a compaction does: the system content, the tool definitions and the newest exchange
+        int kept = measured.inputTokens() - history(measured) + newest;
+        if (fits(history(measured) - newest, aim, kept)) {
+            return new Plan(null, List.of(), history(measured) - newest, aim);
+        }
+        ConversationContext light = prepared.copy();
+        List<Integer> emptied = LLMContextCompactor.emptyWhatLightSummarizes(light.getMessages(), LLMContextCompactor.counterOf(prepared));
+        int earlier = history(estimate(light)) - newest;
+        int expected = earlier + emptied.stream().mapToInt(Integer::intValue).sum() * SUMMARY_TOKENS;
+        if (fits(expected, aim, kept)) {
+            return new Plan(CompactionLevel.LIGHT, List.of(), expected, aim);
+        }
+        List<LLMContextCompactor.Exchange> exchanges = LLMContextCompactor.exchanges(light.getMessages());
+        List<Integer> chosen = new ArrayList<>();
+        int removed = 0;
+        for (LLMContextCompactor.Exchange exchange : LLMContextCompactor.summarizableExchanges(exchanges)) {
+            // the exchange as LIGHT leaves it: what the history loses without it, and one summary for each result emptied in it
+            light.getMessages().subList(exchange.startIdx - removed, exchange.startIdx - removed + exchange.size()).clear();
+            removed += exchange.size();
+            int without = history(estimate(light)) - newest;
+            int size = earlier - without + emptied.get(exchanges.indexOf(exchange)) * SUMMARY_TOKENS;
+            earlier = without;
+            if (size >= SUMMARIZED_FROM) {
+                chosen.add(exchange.startIdx);
+                expected -= size - SUMMARY_TOKENS;
+                if (fits(expected, aim, kept)) {
+                    return new Plan(CompactionLevel.MODERATE, chosen, expected, aim);
+                }
+            }
+        }
+        return new Plan(CompactionLevel.AGGRESSIVE, List.of(), expected, aim);
+    }
+
+    /** Whether a history before the newest exchange of the given size is at the aim, and the request with it within the model's hard context times the trigger. */
+    private boolean fits(int earlier, int aim, int kept) {
+        return earlier <= aim && kept + earlier <= model.getMaxContextTokens() * compactionTrigger;
     }
 
     /**
      * Ensures the conversation fits within acceptable limits, compacting if needed, and aims
      * to leave its history before the newest exchange at a fifth of the room it has
      * ({@link #aim}), so that the calls after it are not each compacted in turn. The
-     * newest exchange is no part of the aim, because no step before MAXIMUM shortens it. The
-     * steps, each followed by one fresh estimate, the next step decided on it:
+     * newest exchange is no part of the aim, because no level before MAXIMUM shortens it.
      * <ol>
      *   <li>What the turns carry of the head is moved into it: the tools, skills and reply
      *       formats declared since the first call
      *       ({@link ConversationContext#moveDeclarationsToHead}).
      *   <li>The artifacts shown by every message before the model's latest turn are removed
-     *       ({@link ConversationContext#removeShownArtifactsBeforeNewestExchange}).
-     *   <li>LIGHT summarizes the tool results not yet summarized.
-     *   <li>The oldest exchanges become one summary each
-     *       ({@link ContextCompactor#summarizeOldestExchanges}), only as many as are needed to
-     *       reach the aim. How many is sized before any summary is asked for, a summary
-     *       counted as {@link #SUMMARY_TOKENS}; the later exchanges stay as LIGHT left them.
-     *   <li>AGGRESSIVE makes one summary of everything before the newest exchange, which
-     *       stays as it is with the artifacts it shows. The tools and skills the model can
-     *       ask for again are then released ({@link CatalogReleaser}), and again after MAXIMUM.
+     *       ({@link ConversationContext#removeShownArtifactsBeforeNewestExchange}). A
+     *       conversation that is then at its aim is left there.
+     *   <li>The level is planned from the sizes of what the conversation holds, before any
+     *       summary is asked for ({@link #plan}), and that level alone is run: LIGHT
+     *       summarizes the tool results not yet summarized; MODERATE does the same and then
+     *       makes one summary of each exchange the plan chose
+     *       ({@link ContextCompactor#summarizeExchanges}), the later exchanges staying as
+     *       LIGHT left them; AGGRESSIVE makes one summary of everything before the newest
+     *       exchange, which stays as it is with the artifacts it shows, and the tools and
+     *       skills the model can ask for again are then released ({@link CatalogReleaser}).
      * </ol>
-     * The walk ends at the first step that reaches the aim. AGGRESSIVE is the last step that
-     * leaves the model the results it has not read, so what it leaves is accepted when a
-     * compaction would not be started for it ({@link #needsCompaction}). Only past that are
-     * the artifacts of the newest exchange removed too
-     * ({@link ConversationContext#removeShownArtifacts}) and MAXIMUM run, which summarizes
-     * that exchange. LIGHT, the summaries of exchanges and AGGRESSIVE are best-effort (a
-     * failed summary keeps the originals and the walk continues); the failures of MAXIMUM
-     * propagate. The summaries of the first steps come from a model of the compactor's grade
-     * whose context window is at least {@link #effectiveLimit()}; the one summary of the whole
-     * history at AGGRESSIVE and MAXIMUM comes from this manager's model, read from a copy of
-     * the conversation taken before the artifacts were removed.
+     * What the planned level leaves is measured once and accepted when no compaction would
+     * be started for it ({@link #needsCompaction}), whether or not it is at the aim: a level
+     * that left more than was expected brings the next compaction sooner, and is not followed
+     * by a harsher one. Only a conversation a compaction would still be started for goes on:
+     * to AGGRESSIVE when a milder level was run, then to the removal of the newest
+     * exchange's artifacts ({@link ConversationContext#removeShownArtifacts}) and MAXIMUM,
+     * which summarizes that exchange. LIGHT, the summaries of exchanges and AGGRESSIVE are
+     * best-effort (a failed summary keeps the originals); the failures of MAXIMUM
+     * propagate. The summaries of LIGHT and of exchanges come from a model of the
+     * compactor's grade whose context window is at least {@link #effectiveLimit()}; the one
+     * summary of the whole history at AGGRESSIVE and MAXIMUM comes from this manager's
+     * model, read from a copy of the conversation taken before the artifacts were removed.
      *
      * <p>When a summary of everything before the newest exchange was asked for a round ago
-     * ({@link #setSummaryAhead}, {@link SummaryAhead#covers}), LIGHT and the summaries of
-     * exchanges are not run: the walk goes from the removal of the artifacts to AGGRESSIVE,
-     * which takes that summary.
+     * ({@link #setSummaryAhead}, {@link SummaryAhead#covers}), the level is AGGRESSIVE, which
+     * takes that summary: it was asked for because the plan of this conversation, made when
+     * it was sent, was AGGRESSIVE.
      *
      * <p>The overflow refusal below is left for a conversation in which what no compaction
      * touches exceeds the hard limit by itself: the system part and the tool definitions,
@@ -267,50 +344,43 @@ public class ContextWindowManager {
         // What the turns carry of the head goes into it first: the tools, skills and reply
         // formats declared since the first call. The cache past the head is lost to this
         // compaction anyway, and from here on they are counted as what they are, no history
-        TokenLedger before = current.moveDeclarationsToHead() ? estimate(current) : estimate;
-        // The aim is for what the steps before MAXIMUM may shorten, so the newest exchange is
-        // counted on top of it
-        int newest = newestExchangeTokens(current, before);
-        int aim = aim(before) + newest;
-        log.info("Context needs compaction: {} tokens, {} of them history, {} of that the newest exchange, aiming for a history of {}",
-                Formats.compactNumber(before.inputTokens()), Formats.compactNumber(history(before)), Formats.compactNumber(newest), Formats.compactNumber(aim));
+        current.moveDeclarationsToHead();
         // The artifacts go first: the registry holds them, a model reads them by reference,
         // and no summary is written from them. The results the model has not answered yet
         // keep theirs: it is about to read them.
         current.removeShownArtifactsBeforeNewestExchange();
         ContextCompactor compactor = newCompactor(uncompacted);
         TokenLedger measured = estimate(current);
-        if (reached(measured, aim)) {
+        // A summary of everything before the newest exchange asked for a round ago was asked
+        // for because the plan of this conversation, made when it was sent, was AGGRESSIVE
+        Plan plan = summaryAhead != null && summaryAhead.covers(context) ? new Plan(CompactionLevel.AGGRESSIVE, List.of(), history(measured), aim(measured)) : plan(current, measured);
+        if (plan.level() == null) {
             log.info("Context fits without the artifacts its earlier messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
             return current;
         }
-        // A summary of everything before the newest exchange asked for a round ago, because the
-        // steps before AGGRESSIVE were not expected to reach the aim: they are not run to find that out again
-        if (summaryAhead == null || !summaryAhead.covers(context)) {
+        log.info("Context needs compaction: {} tokens, {} of them history; the history before the newest exchange is aimed at {} tokens and expected at {} with {}",
+                measured.inputTokens(), history(measured), plan.aim(), plan.expected(), plan.level());
+        if (plan.level() != CompactionLevel.AGGRESSIVE) {
             current = compactor.compact(current, CompactionLevel.LIGHT);
+            if (!plan.exchanges().isEmpty()) {
+                // LIGHT rewrites results inside their messages, so every exchange is where the plan found it
+                current = compactor.summarizeExchanges(current, plan.exchanges());
+            }
             // the artifacts the compacted text no longer names leave with the text that showed them
             current.releaseUnnamedArtifacts();
             measured = estimate(current);
-            if (reached(measured, aim)) {
-                log.info("Context compacted with LIGHT to {} tokens", Formats.compactNumber(measured.inputTokens()));
+            // The aim is what the plan expected, and no harsher level follows a level that
+            // missed it: the next compaction comes sooner. A conversation a compaction would
+            // still be started for is another matter, and goes on
+            // what the plan expected beside what the level left, for whoever reads why the next compaction came when it did
+            log.info("Context compacted with {} to {} tokens, {} exchange(s) summarized: the history before the newest exchange was expected at {} tokens and is left at {}",
+                    plan.level(), measured.inputTokens(), plan.exchanges().size(), plan.expected(), history(measured) - newestExchangeTokens(current, measured));
+            if (!needsCompaction(current, measured)) {
                 return current;
             }
-            int oldest = oldestExchangesToReach(current, aim);
-            while (oldest > 0) {
-                current = compactor.summarizeOldestExchanges(current, oldest);
-                current.releaseUnnamedArtifacts();
-                TokenLedger after = estimate(current);
-                // a summary that failed keeps the originals: a step that freed nothing is not asked again
-                boolean freed = after.inputTokens() < measured.inputTokens();
-                measured = after;
-                if (reached(measured, aim)) {
-                    log.info("Context compacted with its {} oldest exchanges summarized to {} tokens", oldest, Formats.compactNumber(measured.inputTokens()));
-                    return current;
-                }
-                oldest = freed ? oldestExchangesToReach(current, aim) : 0;
-            }
+            log.info("After {} compaction a compaction would still be started", plan.level());
         }
-        // The summaries of exchanges did not reach the aim: everything before the newest exchange becomes one
+        // Everything before the newest exchange becomes one summary
         current = compactor.compact(current, CompactionLevel.AGGRESSIVE);
         current.releaseUnnamedArtifacts();
         // the history is one summary now: the tools and skills the model can ask for again leave the request
@@ -364,55 +434,19 @@ public class ContextWindowManager {
     }
 
     /**
-     * How many of the oldest exchanges to summarize so that the conversation reaches the aim,
-     * sized before any summary is asked for: the conversation is estimated without them, and
-     * each is counted back in as one summary of {@link #SUMMARY_TOKENS}.
-     *
-     * @return the fewest that reach the aim, every one that may be summarized when none does, 0 when there is none
-     */
-    private int oldestExchangesToReach(ConversationContext current, int aim) {
-        List<Integer> left = historyWithOldestSummarized(current);
-        for (int count = 1; count <= left.size(); count++) {
-            if (left.get(count - 1) <= aim) {
-                return count;
-            }
-        }
-        return left.size();
-    }
-
-    /**
-     * What the history comes to with its oldest exchanges summarized, sized before any
-     * summary is asked for: element {@code n - 1} is the history with the {@code n} oldest
-     * exchanges that may be summarized each counted as one summary of {@link #SUMMARY_TOKENS}.
-     */
-    private List<Integer> historyWithOldestSummarized(ConversationContext current) {
-        List<LLMContextCompactor.Exchange> summarizable = LLMContextCompactor.summarizableExchanges(LLMContextCompactor.exchanges(current.getMessages()));
-        ConversationContext without = current.copy();
-        List<Integer> left = new ArrayList<>();
-        int removed = 0;
-        for (int count = 1; count <= summarizable.size(); count++) {
-            LLMContextCompactor.Exchange exchange = summarizable.get(count - 1);
-            without.getMessages().subList(exchange.startIdx - removed, exchange.startIdx - removed + exchange.size()).clear();
-            removed += exchange.size();
-            left.add(history(estimate(without)) + count * SUMMARY_TOKENS);
-        }
-        return left;
-    }
-
-    /**
-     * Whether the next call compacts and that compaction needs one summary of the whole
+     * Whether the next call compacts and that compaction makes one summary of the whole
      * history, said of a conversation about to be sent, so that the summary can be asked for
      * while the model answers ({@link SummaryAhead}). It is when both hold:
      * <ul>
      *   <li>the history is over its room ({@link #historyLimit}): all of it is before the
      *       newest exchange at the next call, which therefore starts a compaction
      *       ({@link #needsCompaction}), whatever the model's reply adds;
-     *   <li>the steps before AGGRESSIVE cannot reach the aim: without the artifacts its
-     *       messages show, and with every exchange that may be summarized counted as one
-     *       summary of {@link #SUMMARY_TOKENS}, the history is still over {@link #aim}.
+     *   <li>the plan of that compaction is AGGRESSIVE ({@link #plan}).
      * </ul>
-     * The conversation is measured as that compaction will find it: everything in it is then
-     * before the newest exchange, which the model's reply opens.
+     * The plan is made of the conversation as that compaction will find it: its declarations
+     * moved to the head, the artifacts its messages show removed, and everything in it
+     * before the newest exchange, which the model's reply opens. It reads sizes alone, and
+     * those are the sizes the compaction will read.
      *
      * @param context  the conversation about to be sent
      * @param estimate the model's estimate of it, as the caller holds it
@@ -421,26 +455,26 @@ public class ContextWindowManager {
         if (!context.isCompactable() || history(estimate) <= historyLimit(estimate)) {
             return false;
         }
-        ConversationContext earlier = context.copy();
-        earlier.removeShownArtifacts();
+        ConversationContext next = context.copy();
+        next.moveDeclarationsToHead();
+        next.removeShownArtifacts();
         // the reply the model is about to write, which opens the newest exchange of the next round
         IncomingMessage<String> reply = new IncomingMessage<>(StringResponseHandler.instance);
         reply.overwriteRawContent("");
-        earlier.getMessages().add(reply);
-        List<Integer> left = historyWithOldestSummarized(earlier);
-        int least = left.isEmpty() ? history(estimate(earlier)) : left.getLast();
-        return least > aim(estimate);
+        next.getMessages().add(reply);
+        return plan(next, estimate(next)).level() == CompactionLevel.AGGRESSIVE;
     }
 
     /**
      * The compactor the ladder runs: its summary jobs declare {@link #effectiveLimit()} as the
      * context window they need, and the summary of the whole history is the model's own,
-     * written from the conversation as it stood before compaction began. Package-private so
-     * tests can drive the ladder deterministically.
+     * written from the conversation as it stood before compaction began. A subclass that
+     * returns a compactor of its own runs the levels this manager plans with it, which is how
+     * a compaction is replayed or tested with no call to a model.
      *
      * @param uncompacted a copy of the conversation taken before anything was shortened
      */
-    ContextCompactor newCompactor(ConversationContext uncompacted) {
+    protected ContextCompactor newCompactor(ConversationContext uncompacted) {
         LLMContextCompactor compactor = new LLMContextCompactor(parent);
         compactor.setDeclaredWindow(effectiveLimit());
         compactor.setOwnModel(model, uncompacted);
