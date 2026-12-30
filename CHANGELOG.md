@@ -44,7 +44,9 @@ group `ai.redouble`; a published version is never changed in place.
   the summary two seconds after it sent the conversation (`SummaryAhead`). The request is
   the conversation as sent with one message added, so a provider's cache serves it. At the
   next round the summary is in place and the milder steps do not run. A summary that is not
-  needed is dropped, and a failed one leaves the compaction as it was.
+  needed is dropped, and a failed one leaves the compaction as it was. A thinker asks unless
+  it is told not to, by `setSummaryAhead(false)` on the thinker or on its
+  `ThinkerDeclaration`.
 - **A large tool result no longer makes a compaction summarize the whole history.** The aim
   of a compaction was compared with the whole history, the newest exchange included, which
   no step before `MAXIMUM` shortens. When that exchange was larger than the aim by itself,

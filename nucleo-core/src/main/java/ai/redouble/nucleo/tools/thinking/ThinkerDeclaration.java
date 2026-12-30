@@ -36,6 +36,7 @@ public final class ThinkerDeclaration {
     private final OutputDeclaration output;
     private Integer comfortContextTokens;
     private Double compactionTrigger;
+    private Boolean summaryAhead;
 
     /** The ordinary seat: the rung the work asks for and an answer rung sized to the largest turn. */
     public ThinkerDeclaration(Grade grade, OutputSize output) {
@@ -103,5 +104,19 @@ public final class ThinkerDeclaration {
     /** Overrides the compaction trigger for this seat; see {@code ContextWindowManager}. */
     public void setCompactionTrigger(double compactionTrigger) {
         this.compactionTrigger = compactionTrigger;
+    }
+
+    /** Null when the declaration does not say, and the summary is asked for ahead. */
+    public Boolean getSummaryAhead() {
+        return summaryAhead;
+    }
+
+    /**
+     * Whether this seat asks for the summary of its whole history while its model answers,
+     * ahead of the compaction that needs it; see {@code SummaryAhead}. It does unless this
+     * is set to false.
+     */
+    public void setSummaryAhead(boolean summaryAhead) {
+        this.summaryAhead = summaryAhead;
     }
 }

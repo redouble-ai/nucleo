@@ -471,6 +471,8 @@ public final class LiveCompactionProbe {
         public YardAuditor(Identifiable parent) {
             super(parent, new ThinkerDeclaration(Grade.LARGE, OutputSize.STANDARD), ToolImpact.READ_ONLY);
             setAnswerHandler(new PojoResponseHandler<>(YardReport.class));
+            // with -Dprobe.ahead=false no summary is asked for ahead, so that a run with it can be timed against a run without
+            setSummaryAhead(ASK_AHEAD);
         }
 
         @StaticPrompt
@@ -537,21 +539,6 @@ public final class LiveCompactionProbe {
                 conversation.addText(CORRECTION);
                 corrected = true;
             }
-        }
-
-        /** With {@code -Dprobe.ahead=false} no summary is asked for ahead, so that a run with it can be timed against a run without. */
-        @Override
-        protected SummaryAhead newSummaryAhead() {
-            if (ASK_AHEAD) {
-                return super.newSummaryAhead();
-            }
-            return new SummaryAhead(this) {
-                @Override
-                public ConversationContext requestFor(ConversationContext toSend, ModelSpec model) {
-                    // no request: the thinker asks for nothing, and every compaction writes its own summaries
-                    return null;
-                }
-            };
         }
 
         @Override

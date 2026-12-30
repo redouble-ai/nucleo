@@ -125,6 +125,8 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     protected Integer comfortContextTokens;
     /** The thinker's own compaction trigger in (0, 1], or null for the framework default. */
     protected Double compactionTrigger;
+    /** Whether the summary of the whole history is asked for ahead of its compaction; null when neither the declaration nor a setter said, and it is. */
+    protected Boolean summaryAheadAsked;
     /** Whether a human is waiting on this thinker's answers - a demand flavor pickers may weigh. */
     protected boolean interactive;
     protected final ToolRegistry toolRegistry;
@@ -333,6 +335,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         this.outputDeclaration = declaration.getOutput();
         this.comfortContextTokens = declaration.getComfortContextTokens();
         this.compactionTrigger = declaration.getCompactionTrigger();
+        this.summaryAheadAsked = declaration.getSummaryAhead();
         this.impactCeiling = ceiling;
         if (ceiling != null) {
             ScopeGuard authored = getScopeGuard();
@@ -432,6 +435,11 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         return new SummaryAhead(this);
     }
 
+    /** Whether this run asks for the summary of its whole history ahead of the compaction that needs it: it does unless told not to ({@link #setSummaryAhead}). */
+    private boolean asksSummaryAhead() {
+        return summaryAheadAsked == null || summaryAheadAsked;
+    }
+
     @Override
     public void pinModel(ModelSpec model) {
         this.pinned = model;
@@ -487,6 +495,16 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     /** Overrides the compaction trigger for this thinker's conversation; see {@link ContextWindowManager}. */
     public void setCompactionTrigger(double compactionTrigger) {
         this.compactionTrigger = compactionTrigger;
+    }
+
+    /**
+     * Whether this thinker asks for the summary of its whole history while its model
+     * answers, ahead of the compaction that needs it; see {@link SummaryAhead}. It does
+     * unless this is set to false: a thinker that does not ask waits for that summary at the
+     * compaction itself.
+     */
+    public void setSummaryAhead(boolean summaryAhead) {
+        this.summaryAheadAsked = summaryAhead;
     }
 
     /**
@@ -1308,7 +1326,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         if (!manager.needsCompaction(conversation, estimate)) {
             // nothing asked for a round ago is of use to a conversation that is not compacted
             summaryAhead.drop();
-            summaryExpected = manager.wholeHistorySummaryExpected(conversation, estimate);
+            summaryExpected = asksSummaryAhead() && manager.wholeHistorySummaryExpected(conversation, estimate);
             return conversation;
         }
 
@@ -1321,7 +1339,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
         try {
             ConversationContext fitted = manager.ensureFits(conversation, estimate);
             // a compaction that left the newest exchange as it was may leave the history over its room still
-            summaryExpected = manager.wholeHistorySummaryExpected(fitted, manager.estimate(fitted));
+            summaryExpected = asksSummaryAhead() && manager.wholeHistorySummaryExpected(fitted, manager.estimate(fitted));
             return fitted;
         }
         catch (ContextOverflowException overflow) {

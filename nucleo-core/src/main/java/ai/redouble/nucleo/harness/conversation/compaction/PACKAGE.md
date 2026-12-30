@@ -190,6 +190,10 @@ run. A summary that is not needed is dropped: the call was answered within the t
 or the reply was the final answer. One that failed
 leaves the compaction to ask for its summary itself.
 
+A thinker asks for the summary ahead unless it is told not to: `setSummaryAhead(false)` on
+the thinker or on its `ThinkerDeclaration`. It then waits for that summary at the
+compaction itself.
+
 Compaction measures the conversation's input alone, as the model's own provider counts it
 ([Tokens](../../tokens/PACKAGE.md)). A conversation that is still above the comfort window
 after every step is accepted as long as its input fits the model's hard limit. When it does

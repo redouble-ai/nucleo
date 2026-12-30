@@ -464,7 +464,8 @@ A turn that runs out of room is re-run once with the model's full output allowan
 safety net for a thinker one rung too low. When a deployment records its model calls, the
 output tokens of a thinker's calls show its real size, and the smallest rung above the
 largest is the declaration; a thinker whose calls stop on `MAX_TOKENS` needs the next rung.
-The declaration can also carry a comfort window and a compaction trigger for long
+The declaration can also carry a comfort window, a compaction trigger and whether the
+summary of a whole history is asked for ahead (`setSummaryAhead`) for long
 conversations ([Conversations](../harness/conversation/PACKAGE.md)).
 
 ### What happens on each turn

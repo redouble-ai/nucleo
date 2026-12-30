@@ -48,7 +48,11 @@ class ForcedCompactionTest {
 
     private static class ProbeThinker extends AbstractThinker<VoidThinkerInput, VoidThinkerOutput> {
         ProbeThinker() {
-            super(Job.workflow("forced-compaction-test", "forced-compaction-test"), new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT));
+            this(new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT));
+        }
+
+        ProbeThinker(ThinkerDeclaration declaration) {
+            super(Job.workflow("forced-compaction-test", "forced-compaction-test"), declaration);
         }
 
         @Override
@@ -200,6 +204,13 @@ class ForcedCompactionTest {
         // no initializer: the thinker's constructor asks for it before this class's fields are set
         RecordingAhead ahead;
 
+        AheadProbe() {
+        }
+
+        AheadProbe(ThinkerDeclaration declaration) {
+            super(declaration);
+        }
+
         @Override
         protected SummaryAhead newSummaryAhead() {
             ahead = new RecordingAhead(this);
@@ -273,6 +284,42 @@ class ForcedCompactionTest {
         drops = thinker.ahead.drops;
         thinker.execute(context);
         assertTrue(thinker.ahead.drops > drops, "a run that ends drops the summary it asked for and did not use");
+    }
+
+    /**
+     * A thinker told not to ask for the summary ahead asks for none at a turn where another
+     * would, whether it was told by its setter or by its declaration; a declaration that
+     * does not say leaves it asking.
+     */
+    @Test
+    void aThinkerToldNotToAskAheadAsksForNoSummary_bySetterOrByDeclaration() throws Exception {
+        ModelSpec model = TestModels.small();
+        ContextWindowManager manager = new ContextWindowManager(model, new AheadProbe(), 20_000, null);
+        ConversationContext over = exchanges(model, 10, 2_310);
+        assertTrue(manager.wholeHistorySummaryExpected(over, manager.estimate(over)), "fixture: the next compaction needs the whole history in one summary");
+        AheadProbe told = new AheadProbe();
+        told.setComfortContextTokens(20_000);
+        told.setSummaryAhead(false);
+        assertEquals(0, asksAt(told, over), "a thinker told by its setter asks for none");
+        ThinkerDeclaration declaration = new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT);
+        assertNull(declaration.getSummaryAhead(), "a declaration that does not say holds no value");
+        declaration.setSummaryAhead(false);
+        AheadProbe declared = new AheadProbe(declaration);
+        declared.setComfortContextTokens(20_000);
+        assertEquals(0, asksAt(declared, over), "a thinker told by its declaration asks for none");
+        AheadProbe silent = new AheadProbe(new ThinkerDeclaration(Grade.SMALL, OutputSize.COMPACT));
+        silent.setComfortContextTokens(20_000);
+        assertEquals(1, asksAt(silent, over), "and one that was told nothing asks");
+    }
+
+    /** How many times the thinker turns to its summary ahead at one turn that sends the given conversation. */
+    private static int asksAt(AheadProbe thinker, ConversationContext conversation) throws Exception {
+        JobContext<VoidThinkerOutput> context = new JobContext<>(thinker, "tester", Duration.ofMinutes(1), new JobRequirements());
+        thinker.performCompactionLoop(conversation, context, 1);
+        JobHandle<String> call = call(conversation);
+        call.asFuture().complete("ANSWER");
+        thinker.answered(() -> call, conversation);
+        return thinker.ahead.asks;
     }
 
     private static ConversationContext oneTurn(ModelSpec model, String text) {
