@@ -73,6 +73,8 @@ import java.util.*;
  *
  * <p>System properties: {@code probe.judge}, the catalog id of the judge model, no opinion
  * when absent; {@code probe.seed}, the seed of the yard, the clock when absent;
+ * {@code probe.ahead}, {@code false} to run without the summary asked ahead of a compaction, so
+ * that a run with it can be timed against a run without;
  * {@code probe.runs}, the number of runs per model, one when absent; {@code probe.depots} and
  * {@code probe.lines}, the size of the yard; {@code probe.comfort}, a comfort window for the
  * thinker, for cheap iterations while the probe itself is developed. A run that is entered in
@@ -85,6 +87,8 @@ import java.util.*;
 public final class LiveCompactionProbe {
     private static final Logger log = LoggerFactory.getLogger(LiveCompactionProbe.class);
     private static final String USER = "compaction-probe";
+    /** Whether the auditor asks for the summary of a whole history ahead of the compaction that needs it; {@code -Dprobe.ahead=false} turns it off. */
+    private static final boolean ASK_AHEAD = Boolean.parseBoolean(System.getProperty("probe.ahead", "true"));
     private static final String NORTH = "North";
     private static final String SOUTH = "South";
     private static final String INSPECTOR_TOOL = "depot_inspector";
@@ -450,7 +454,7 @@ public final class LiveCompactionProbe {
      * whether it released the catalog tool, how many seals had been read by then, and
      * whether it released the catalog skill.
      */
-    record Compaction(int iteration, ConversationContext before, ConversationContext after, int tokensBefore, int tokensAfter, int limit, Instant start, Instant end,
+    record Compaction(int iteration, ConversationContext before, ConversationContext after, int tokensBefore, int tokensAfter, boolean settled, Instant start, Instant end,
                       List<Integer> readBefore, boolean corrected, boolean releasedSeal, int sealReadsBefore, boolean releasedNote) {
     }
 
@@ -535,6 +539,21 @@ public final class LiveCompactionProbe {
             }
         }
 
+        /** With {@code -Dprobe.ahead=false} no summary is asked for ahead, so that a run with it can be timed against a run without. */
+        @Override
+        protected SummaryAhead newSummaryAhead() {
+            if (ASK_AHEAD) {
+                return super.newSummaryAhead();
+            }
+            return new SummaryAhead(this) {
+                @Override
+                public ConversationContext requestFor(ConversationContext toSend, ModelSpec model) {
+                    // no request: the thinker asks for nothing, and every compaction writes its own summaries
+                    return null;
+                }
+            };
+        }
+
         @Override
         protected ConversationContext performCompactionLoop(ConversationContext conversation, JobContext<?> context, int iteration) throws Exception {
             if (!conversation.isModelResolved()) {
@@ -557,7 +576,9 @@ public final class LiveCompactionProbe {
             Instant start = checked;
             ConversationContext after = super.performCompactionLoop(conversation, context, iteration);
             checked = Instant.now();
-            compactions.add(new Compaction(iteration, before, after.copy(), estimate.inputTokens(), model.estimate(after).inputTokens(), manager.effectiveLimit(), start, Instant.now(),
+            TokenLedger left = manager.estimate(after);
+            // what a compaction owes: a conversation no compaction would be started for, whatever the size of the exchange the model has not read
+            compactions.add(new Compaction(iteration, before, after.copy(), estimate.inputTokens(), left.inputTokens(), !manager.needsCompaction(after, left), start, Instant.now(),
                     readBefore, corrected, heldSeal && !toolRegistry.hasTool(SEAL_TOOL), sealReadsBefore,
                     before.skillsRequested().contains(NOTE_SKILL) && !after.skillsRequested().contains(NOTE_SKILL)));
             return after;
@@ -875,6 +896,7 @@ public final class LiveCompactionProbe {
         task.setDepth(Depth.THOROUGH);
         auditor.setInput(task);
         YardReport answer = null;
+        Instant started = Instant.now();
         try {
             answer = dispatcher.submit(auditor).get();
         }
@@ -882,6 +904,8 @@ public final class LiveCompactionProbe {
             log.error("[CompactionProbe] {} the audit failed", spec.getId(), e);
         }
         List<Compaction> compactions = auditor.compactions;
+        report("the audit", "took " + Duration.between(started, Instant.now()).toMillis() + " ms, " + compactions.stream().mapToLong(compaction -> Duration.between(compaction.start(), compaction.end()).toMillis()).sum()
+                + " of them in its " + compactions.size() + " compaction(s), with the summary of a whole history asked ahead " + (ASK_AHEAD ? "on" : "off"));
         reportSummariesAskedAhead();
         // a compaction that only removes the artifacts the messages showed asks no summary model; the ones that count here did
         List<Compaction> summarized = compactions.stream().filter(compaction -> !sentBetween(compaction.start(), compaction.end()).isEmpty()).toList();
@@ -977,9 +1001,9 @@ public final class LiveCompactionProbe {
         for (Compaction compaction : compactions) {
             number++;
             String name = "compaction " + number + " (iteration " + compaction.iteration() + ")";
-            check(name + " leaves the conversation smaller and under the trigger",
-                    compaction.tokensAfter() < compaction.tokensBefore() && compaction.tokensAfter() <= compaction.limit() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER,
-                    compaction.tokensBefore() + " -> " + compaction.tokensAfter() + " tokens, the trigger at " + Math.round(compaction.limit() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER));
+            check(name + " leaves the conversation smaller, and one no compaction would be started for",
+                    compaction.tokensAfter() < compaction.tokensBefore() && compaction.settled(),
+                    compaction.tokensBefore() + " -> " + compaction.tokensAfter() + " tokens");
             List<String> unread = takenOutUnread(compaction.before(), compaction.after(), sentBetween(compaction.start(), compaction.end()));
             check(name + " takes no thinking and no tool result out unread", unread.isEmpty(), unread.isEmpty() ? "none" : unread.size() + " block(s), the first: " + unread.getFirst());
             long thinking = compaction.before().getMessages().stream().flatMap(message -> CompactionCoverageContractTest.blocksOf(message).stream()).filter(block -> block instanceof ThinkingBlock).count();
