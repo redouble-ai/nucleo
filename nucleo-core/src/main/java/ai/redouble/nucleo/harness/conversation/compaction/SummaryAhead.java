@@ -18,7 +18,8 @@ import java.util.concurrent.*;
  * The summary of a conversation's whole history, asked for while the model answers the
  * request that carries that conversation, so that the compaction of the next round finds it
  * written. One per run of a thinker, which asks through it when the next compaction is
- * expected to need that summary ({@link ContextWindowManager#wholeHistorySummaryExpected}).
+ * expected to need that summary ({@link ContextWindowManager#wholeHistorySummaryExpected}),
+ * unless the thinker was told not to ask ({@code AbstractThinker.setSummaryAhead}).
  *
  * <p>The rules:
  * <ul>

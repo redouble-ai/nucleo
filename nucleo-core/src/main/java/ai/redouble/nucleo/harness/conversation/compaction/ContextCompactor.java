@@ -18,7 +18,7 @@ import java.util.*;
  *
  * <p>{@link CompactionLevel#LIGHT}, {@link CompactionLevel#MODERATE} and
  * {@link CompactionLevel#AGGRESSIVE} are best-effort: a summary that fails keeps the
- * original messages, and the caller's ladder moves on. {@link CompactionLevel#MAXIMUM}
+ * original messages, and the caller's compaction goes on. {@link CompactionLevel#MAXIMUM}
  * is not - its failures propagate as LLM-readable exceptions.
  *
  * @author Andrey Santrosyan

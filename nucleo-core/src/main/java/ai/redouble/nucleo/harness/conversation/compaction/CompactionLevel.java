@@ -13,7 +13,7 @@ import ai.redouble.nucleo.harness.conversation.*;
  * Higher levels remove more content but preserve less detail.
  *
  * <p>The first three levels are BEST-EFFORT: a summary that fails is not fatal - the
- * original messages are kept and the ladder moves on to the next level. MAXIMUM is not:
+ * original messages are kept and the compaction goes on. MAXIMUM is not:
  * it is the last line before {@link ai.redouble.nucleo.harness.conversation.ContextOverflowException},
  * so its failures surface loudly instead of degrading.
  *

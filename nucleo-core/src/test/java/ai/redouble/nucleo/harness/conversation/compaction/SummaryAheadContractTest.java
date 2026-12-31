@@ -306,13 +306,13 @@ class SummaryAheadContractTest {
         ask(forLong, handle(longSent, model), longSent, model);
         manager.setSummaryAhead(forLong);
         manager.ensureFits(long1, manager.estimate(long1));
-        assertEquals("AGGRESSIVE", steps.steps.getFirst(), "the steps before AGGRESSIVE are not run to find out again that they do not reach the aim: " + steps.steps);
+        assertEquals("AGGRESSIVE", steps.steps.getFirst(), "no milder level is run before AGGRESSIVE: " + steps.steps);
         RecordingCompactor without = new RecordingCompactor(CompactionLevel.AGGRESSIVE);
         ManagedWindow plain = new ManagedWindow(model, without);
         ConversationContext long2 = exchangesPastTheTrigger(plain, model);
         plain.setSummaryAhead(new AnsweredAhead());
         plain.ensureFits(long2, plain.estimate(long2));
-        assertEquals("LIGHT", without.steps.getFirst(), "a manager whose summary covers no state of the conversation walks every step, as one given none");
+        assertEquals("LIGHT", without.steps.getFirst(), "a manager whose summary covers no state of the conversation runs the level it plans, as one given none");
     }
 
     /** Twelve exchanges of one size, together over the point a compaction starts at. */

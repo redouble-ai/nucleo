@@ -1291,9 +1291,12 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     /**
      * The per-turn compaction check: warns the user near the window, and when the history
      * before the newest exchange is over its room
-     * ({@link ContextWindowManager#needsCompaction}) runs {@link ContextWindowManager#ensureFits}, the one ladder the
-     * framework has (LIGHT, MODERATE and AGGRESSIVE best-effort, MAXIMUM loud). On overflow the refusal
-     * propagates after a diagnostic dump of what filled the window.
+     * ({@link ContextWindowManager#needsCompaction}) runs {@link ContextWindowManager#ensureFits},
+     * the one compaction the framework has, which decides its level before it asks for any
+     * summary (LIGHT, MODERATE and AGGRESSIVE best-effort, MAXIMUM loud). On overflow the
+     * refusal propagates after a diagnostic dump of what filled the window. The check also
+     * decides whether the turn about to be sent asks for the summary of the whole history
+     * ahead ({@link ContextWindowManager#wholeHistorySummaryExpected}, {@link #setSummaryAhead}).
      *
      * @param conversation the conversation to potentially compact
      * @param context      the job context for publishing notifications
@@ -1310,7 +1313,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
             return conversation;
         }
         ContextWindowManager manager = new ContextWindowManager(accountingSpec, this, comfortContextTokens, compactionTrigger);
-        // One estimate per turn: the warning, the trigger and the ladder's first rung all read it
+        // One estimate per turn: the warning, the trigger and the compaction's plan all read it
         TokenLedger estimate = manager.estimate(conversation);
         double usage = manager.getUsagePercentage(estimate);
 
@@ -1462,7 +1465,7 @@ public abstract class AbstractThinker<I extends ThinkerInput, O extends ThinkerO
     }
 
     /**
-     * The compaction a pre-flight overflow calls for: the call did not fit, so the ladder's
+     * The compaction a pre-flight overflow calls for: the call did not fit, so the compaction's
      * trigger is beside the point and the conversation is collapsed at MAXIMUM at once, the
      * newest exchange with the rest, so a summary that fails fails the call.
      * A conversation its owner marked non-compactable is never touched; it fails with

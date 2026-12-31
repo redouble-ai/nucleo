@@ -62,7 +62,7 @@ A tool declared after the first call, a skill admitted after it and a reply form
 asked for after it are written into the turn that was being sent at that moment, so that
 the start of the request, which the provider has cached, stays as it was
 ([Conversations](../PACKAGE.md)). A compaction ends that cache past the start whatever
-else it does, so it is the moment they are moved: before its first step, a compaction
+else it does, so it is the moment they are moved: before it summarizes anything, a compaction
 takes every tool definition, skill and reply format out of the turns, with the note that
 announced the tools and the notation legend when a turn carries it
 (`ConversationContext.moveDeclarationsToHead`). The next call writes them where a first
@@ -196,7 +196,7 @@ compaction itself.
 
 Compaction measures the conversation's input alone, as the model's own provider counts it
 ([Tokens](../../tokens/PACKAGE.md)). A conversation that is still above the comfort window
-after every step is accepted as long as its input fits the model's hard limit. When it does
+after every level is accepted as long as its input fits the model's hard limit. When it does
 not fit, the call fails with `ContextOverflowException`, which names the part of the input
 that filled the window and which the agent above sees and can act on. Whether the call's
 answer also fits is a separate check, made by the client before it sends.
@@ -251,7 +251,7 @@ everything it contains, and the model reads it whole with `read_artifacts`.
   replaces a turn reads the text of that turn's thinking as one more part of the turn, and
   the summary of a tool result at `LIGHT` reads it with the one call that asked for the
   result, and no other call of that turn; a
-  turn whose thinking an earlier step of the compaction dropped is read from the copy taken
+  turn whose thinking an earlier level of the compaction dropped is read from the copy taken
   before the compaction began. No prompt says what to do with it: the summary model decides
   what of it the summary keeps. The conversation's own model, when it writes the summary of
   the whole history, reads its thinking as it stands in the conversation. Redacted thinking

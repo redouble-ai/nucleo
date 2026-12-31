@@ -248,7 +248,7 @@ class CompactionModelContractTest {
         ModelSpec model = TestModels.small();
         ConversationContext context = conversation(model);
         List<ConversationContext> handed = new ArrayList<>();
-        // a comfort window of one token: the ladder runs, and every rung is futile
+        // a comfort window of one token: a compaction runs, and no level reaches it
         ContextWindowManager manager = new ContextWindowManager(model, ROOT, 1, null) {
             @Override
             protected ContextCompactor newCompactor(ConversationContext uncompacted) {
@@ -258,9 +258,9 @@ class CompactionModelContractTest {
         };
         int before = model.estimate(context).inputTokens();
         manager.ensureFits(context, model.estimate(context));
-        assertEquals(1, handed.size(), "one compactor walks the whole ladder");
+        assertEquals(1, handed.size(), "one compactor serves every level of a compaction");
         assertNotSame(context, handed.getFirst());
-        assertEquals(9, handed.getFirst().getMessages().size(), "the copy holds every turn after the ladder collapsed the conversation");
+        assertEquals(9, handed.getFirst().getMessages().size(), "the copy holds every turn after the compaction collapsed the conversation");
         assertEquals(before, model.estimate(handed.getFirst()).inputTokens(), "and reads as the conversation did before compaction began");
         assertTrue(context.getMessages().size() < 9, "while the conversation itself was compacted");
     }

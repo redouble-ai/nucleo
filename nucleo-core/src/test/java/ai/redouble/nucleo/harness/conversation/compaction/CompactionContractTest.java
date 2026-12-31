@@ -915,7 +915,7 @@ public class CompactionContractTest {
         assertFalse(overflow.isCorrectable(), "no parameter change fixes a conversation that cannot fit");
     }
 
-    /** A conversation whose opening is over the room of the history yet inside the model's hard context, so the steps run and the result is accepted. */
+    /** A conversation whose opening is over the room of the history yet inside the model's hard context, so a compaction runs and its result is accepted. */
     private ConversationContext conversationPastTheTrigger(ContextWindowManager manager) {
         int target = manager.effectiveLimit() + manager.effectiveLimit() / 10 + 2_000;
         int measured = manager.estimate(hugeConversation(target)).inputTokens();

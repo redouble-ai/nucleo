@@ -32,12 +32,13 @@ compaction can help, and the client's pre-flight is the check that says so. `nee
 `newestExchangeTokens`) is over its room (`historyLimit`), or the whole input is over
 `max_context_tokens` times the trigger. The newest exchange is measured only for a history
 that is over its room with it. A conversation still above the
-comfort window after every step is accepted as long as its input fits `max_context_tokens`;
+comfort window after every level is accepted as long as its input fits `max_context_tokens`;
 only that failure is a `ContextOverflowException`, and it names the input by part. A caller
 that already holds the estimate passes it in, so one estimate serves one decision; the
 thinker's per-turn check estimates once and hands the ledger to the warning, the trigger and
-the compaction, which estimates once more after each step and once per candidate when it
-sizes the oldest exchanges. The
+the compaction. Its plan estimates a copy of the conversation once with the results LIGHT
+summarizes emptied and once more for each exchange it counts, and the conversation itself is
+estimated once after the planned level and once after each harsher one. The
 summary jobs' own conversations are estimated by their bindings when they are priced; the
 window manager is never applied to them, so compaction does not recurse.
 
@@ -65,10 +66,10 @@ removed, so a summary that exists is counted at its size. The planned level then
 LIGHT, and for MODERATE `ContextCompactor.summarizeExchanges` with the planned places,
 which LIGHT does not move because it rewrites results inside their messages. One estimate
 follows, and the result is accepted when `needsCompaction` no longer holds, at the aim or
-not. Only otherwise does it go on, each step ending it when `needsCompaction` no longer
+not. Only otherwise does it go on, ending as soon as `needsCompaction` no longer
 holds: AGGRESSIVE, the removal of the newest exchange's artifacts, then MAXIMUM. It is the
-one ladder the framework has: the thinker loop's per-turn check
-(`AbstractThinker.performCompactionLoop`) delegates here rather than walking levels of
+one compaction the framework has: the thinker loop's per-turn check
+(`AbstractThinker.performCompactionLoop`) delegates here and decides no level of
 its own. That check also warns the user, at every turn whose input is at or past 80% of the
 effective limit, compactable or not, and on an overflow logs at DEBUG what filled the window, the input by
 part, every objective block, every message's length as the model reads it and every
@@ -89,7 +90,7 @@ the system part and the tool definitions, messages the application marked
 LIGHT, MODERATE (whole, or for the oldest exchanges) and AGGRESSIVE are
 best-effort. A summary job that fails keeps the
 original messages - the conversation is never left worse than it arrived, the failure
-lands in the log with its cause, and the compaction moves on to its next step; the absolute
+lands in the log with its cause, and the compaction goes on; the absolute
 fit check above is the guard behind all of them. The compactor's internal rule that an
 empty summary is a failed compaction (not a summary) exists so failed output never
 REPLACES content.

@@ -524,11 +524,12 @@ instead.
 ### Context Window
 
 `ContextWindowManager` (in the `compaction/` subpackage) keeps a conversation inside two
-limits - the comfort window and the compaction trigger - and walks the compaction ladder
-when the comfort window is passed by more than one average round of the conversation. The numbers, their three-level resolution, the ladder, and
+limits - the comfort window and the compaction trigger - and compacts a conversation whose
+history before the newest exchange is over the comfort window. The numbers, their
+three-level resolution, how a compaction decides its level, and
 the best-effort-vs-loud failure discipline are the subpackage's story:
 [compaction/PACKAGE.md](compaction/PACKAGE.md). Only an input that exceeds the model's
-`max_context_tokens` after the whole ladder raises this package's
+`max_context_tokens` after every level raises this package's
 `ContextOverflowException`; whether the answer fits beside it is the client's pre-flight
 question.
 
