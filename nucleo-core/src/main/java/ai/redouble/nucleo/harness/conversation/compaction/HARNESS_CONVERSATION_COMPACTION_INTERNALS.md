@@ -1,7 +1,7 @@
 # Inside compaction
 
-This page is for people working on the runtime itself: the failure discipline of the
-ladder, how exchanges are cut and summarized, the pairing check, the summary job, and the
+This page is for people working on the runtime itself: how a compaction decides its
+level, the failure discipline of the levels, how exchanges are cut and summarized, the pairing check, the summary job, and the
 classes of the package. The guide is [Compaction](PACKAGE.md).
 
 ---
@@ -42,7 +42,7 @@ estimated once after the planned level and once after each harsher one. The
 summary jobs' own conversations are estimated by their bindings when they are priced; the
 window manager is never applied to them, so compaction does not recurse.
 
-## The ladder
+## How a compaction decides its level
 
 `ensureFits` aims to leave the history before the newest exchange at `AIM_FRACTION` of its
 room (`aim`). After the removal of the artifacts shown before the model's latest turn it
@@ -257,7 +257,7 @@ tools, turns and handlers, and shares nothing a compaction rewrites: outgoing tu
 copied, the registry is a second one holding the same artifacts.
 
 At AGGRESSIVE and MAXIMUM, `compactWholeHistory` asks `summarizeByOwnModel` first. It copies
-the kept conversation again, so a later rung can ask again, adds
+the kept conversation again, so MAXIMUM can ask again after AGGRESSIVE, adds
 `OWN_MODEL_SUMMARY_REQUEST` to the turn about to be sent, sets
 `StringResponseHandler.instance` as its handler, clears the turn's requested output and
 declares a `STANDARD` answer. The request fits when its estimated input plus

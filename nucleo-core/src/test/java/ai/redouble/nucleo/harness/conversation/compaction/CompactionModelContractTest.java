@@ -168,7 +168,7 @@ class CompactionModelContractTest {
         assertTrue(after.get(3).getRawContent().contains(OWN), "the conversation's history is the own model's summary");
         assertFalse(ModelText.render(after.get(4)).contains(LLMContextCompactor.OWN_MODEL_SUMMARY_REQUEST),
                 "the request for a summary never enters the conversation being compacted");
-        assertEquals(before.size(), uncompacted.getMessages().size(), "nor the copy the compactor was given, which a later rung reads again");
+        assertEquals(before.size(), uncompacted.getMessages().size(), "nor the copy the compactor was given, which MAXIMUM reads again after AGGRESSIVE");
         assertFalse(ModelText.render(uncompacted.getMessages().getLast()).contains(LLMContextCompactor.OWN_MODEL_SUMMARY_REQUEST));
         LLMContextCompactor.requirePaired(after);
     }

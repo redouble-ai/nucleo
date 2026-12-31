@@ -169,7 +169,7 @@ public class ContextWindowManager {
 
     /**
      * What a compaction aims to leave of the history before the newest exchange, which is
-     * what its steps before MAXIMUM may shorten: {@link #AIM_FRACTION} of the room of the
+     * what its levels before MAXIMUM may shorten: {@link #AIM_FRACTION} of the room of the
      * history ({@link #historyLimit}). The newest
      * exchange is counted on top of it by {@link #ensureFits}.
      *
@@ -213,7 +213,7 @@ public class ContextWindowManager {
      *
      * @param level     LIGHT, MODERATE or AGGRESSIVE: the mildest that is expected to leave the history before the newest exchange at the aim; null when it is there as it stands, and no level is run
      * @param exchanges at MODERATE, the place in the message list of the model's turn that opens each exchange to summarize, oldest first; empty at the other levels
-     * @param expected  the history before the newest exchange the level is expected to leave; at AGGRESSIVE, what the milder levels would have left at their most
+     * @param expected  the history before the newest exchange the level is expected to leave; at AGGRESSIVE no size is expected of its one summary, and this is what the milder levels would have left at their most, or the whole history when a summary asked ahead decided the level
      * @param aim       what that history is aimed at ({@link #aim})
      */
     record Plan(CompactionLevel level, List<Integer> exchanges, int expected, int aim) {
@@ -338,7 +338,7 @@ public class ContextWindowManager {
             return context;
         }
         ConversationContext current = context;
-        // Kept as it stands, before anything is shortened: the last rungs ask the conversation's
+        // Kept as it stands, before anything is shortened: AGGRESSIVE and MAXIMUM ask the conversation's
         // own model for the summary of the whole history, and it reads this
         ConversationContext uncompacted = context.copy();
         // What the turns carry of the head goes into it first: the tools, skills and reply
@@ -355,11 +355,17 @@ public class ContextWindowManager {
         // for because the plan of this conversation, made when it was sent, was AGGRESSIVE
         Plan plan = summaryAhead != null && summaryAhead.covers(context) ? new Plan(CompactionLevel.AGGRESSIVE, List.of(), history(measured), aim(measured)) : plan(current, measured);
         if (plan.level() == null) {
-            log.info("Context fits without the artifacts its earlier messages showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
+            log.info("Context fits without the artifacts its earlier messages showed: {} tokens", measured.inputTokens());
             return current;
         }
-        log.info("Context needs compaction: {} tokens, {} of them history; the history before the newest exchange is aimed at {} tokens and expected at {} with {}",
-                measured.inputTokens(), history(measured), plan.aim(), plan.expected(), plan.level());
+        if (plan.level() == CompactionLevel.AGGRESSIVE) {
+            log.info("Context needs compaction: {} tokens, {} of them history; the history before the newest exchange is aimed at {} tokens, which nothing milder than AGGRESSIVE is expected to reach",
+                    measured.inputTokens(), history(measured), plan.aim());
+        }
+        else {
+            log.info("Context needs compaction: {} tokens, {} of them history; the history before the newest exchange is aimed at {} tokens and expected at {} with {}",
+                    measured.inputTokens(), history(measured), plan.aim(), plan.expected(), plan.level());
+        }
         if (plan.level() != CompactionLevel.AGGRESSIVE) {
             current = compactor.compact(current, CompactionLevel.LIGHT);
             if (!plan.exchanges().isEmpty()) {
@@ -369,12 +375,11 @@ public class ContextWindowManager {
             // the artifacts the compacted text no longer names leave with the text that showed them
             current.releaseUnnamedArtifacts();
             measured = estimate(current);
-            // The aim is what the plan expected, and no harsher level follows a level that
-            // missed it: the next compaction comes sooner. A conversation a compaction would
-            // still be started for is another matter, and goes on
             // what the plan expected beside what the level left, for whoever reads why the next compaction came when it did
             log.info("Context compacted with {} to {} tokens, {} exchange(s) summarized: the history before the newest exchange was expected at {} tokens and is left at {}",
                     plan.level(), measured.inputTokens(), plan.exchanges().size(), plan.expected(), history(measured) - newestExchangeTokens(current, measured));
+            // No harsher level follows a level that missed the aim: the next compaction comes
+            // sooner. Only a conversation a compaction would still be started for goes on
             if (!needsCompaction(current, measured)) {
                 return current;
             }
@@ -389,15 +394,15 @@ public class ContextWindowManager {
         // What is left is the newest exchange, which the model has not read. It is given up only
         // for a conversation a compaction would be started for
         if (!needsCompaction(current, measured)) {
-            log.info("Context compacted with AGGRESSIVE to {} tokens", Formats.compactNumber(measured.inputTokens()));
+            log.info("Context compacted with AGGRESSIVE to {} tokens", measured.inputTokens());
             return current;
         }
-        log.info("After AGGRESSIVE compaction: {} tokens (still too large)", Formats.compactNumber(measured.inputTokens()));
+        log.info("After AGGRESSIVE compaction: {} tokens (still too large)", measured.inputTokens());
         // MAXIMUM summarizes the newest exchange too, and no summary is written from an artifact
         current.removeShownArtifacts();
         measured = estimate(current);
         if (!needsCompaction(current, measured)) {
-            log.info("Context fits without the artifacts its newest exchange showed: {} tokens", Formats.compactNumber(measured.inputTokens()));
+            log.info("Context fits without the artifacts its newest exchange showed: {} tokens", measured.inputTokens());
             return current;
         }
         current = compactor.compact(current, CompactionLevel.MAXIMUM);
@@ -406,15 +411,15 @@ public class ContextWindowManager {
         releaseFromCatalog(current);
         measured = estimate(current);
         if (!needsCompaction(current, measured)) {
-            log.info("Context compacted with MAXIMUM to {} tokens", Formats.compactNumber(measured.inputTokens()));
+            log.info("Context compacted with MAXIMUM to {} tokens", measured.inputTokens());
             return current;
         }
-        log.info("After MAXIMUM compaction: {} tokens (still too large)", Formats.compactNumber(measured.inputTokens()));
+        log.info("After MAXIMUM compaction: {} tokens (still too large)", measured.inputTokens());
         // Above the comfort window even now: acceptable as long as the input fits the model's
         // hard context. Whether the call's answer also fits is the pre-flight's question.
         int absoluteLimit = model.getMaxContextTokens();
         if (measured.inputTokens() <= absoluteLimit) {
-            log.warn("Context {} exceeds optimal but fits model limit", Formats.compactNumber(measured.inputTokens()));
+            log.warn("Context of {} tokens is over the comfort window after every level and within the model's context: sent as it is", measured.inputTokens());
             return current;
         }
         throw new ContextOverflowException(
@@ -424,7 +429,7 @@ public class ContextWindowManager {
 
     /**
      * The tokens of the newest exchange: the model's latest turn and what answers it, which
-     * no step before MAXIMUM shortens. Measured as what the history loses without it.
+     * no level before MAXIMUM shortens. Measured as what the history loses without it.
      */
     int newestExchangeTokens(ConversationContext current, TokenLedger estimate) {
         LLMContextCompactor.Exchange newest = LLMContextCompactor.exchanges(current.getMessages()).getLast();
@@ -466,7 +471,7 @@ public class ContextWindowManager {
     }
 
     /**
-     * The compactor the ladder runs: its summary jobs declare {@link #effectiveLimit()} as the
+     * The compactor a compaction runs its levels with: its summary jobs declare {@link #effectiveLimit()} as the
      * context window they need, and the summary of the whole history is the model's own,
      * written from the conversation as it stood before compaction began. A subclass that
      * returns a compactor of its own runs the levels this manager plans with it, which is how

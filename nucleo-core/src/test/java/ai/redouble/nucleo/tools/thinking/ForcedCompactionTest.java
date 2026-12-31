@@ -253,7 +253,7 @@ class ForcedCompactionTest {
         thinker.setComfortContextTokens(20_000);
         ContextWindowManager manager = new ContextWindowManager(model, thinker, 20_000, null);
         JobContext<VoidThinkerOutput> context = new JobContext<>(thinker, "tester", Duration.ofMinutes(1), new JobRequirements());
-        // ten exchanges, together half a round over the room of 20,000; the repeated unit tokenizes about a tenth tighter than one copy of it
+        // ten exchanges, together about half an exchange over the room of 20,000; the repeated unit tokenizes about a tenth tighter than one copy of it
         ConversationContext over = exchanges(model, 10, 2_310);
         assertFalse(manager.needsCompaction(over, manager.estimate(over)), "fixture: no compaction starts at this turn");
         assertTrue(manager.wholeHistorySummaryExpected(over, manager.estimate(over)), "fixture: the next one needs the whole history in one summary");

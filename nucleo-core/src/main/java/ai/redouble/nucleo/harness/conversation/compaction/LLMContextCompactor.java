@@ -44,8 +44,8 @@ import java.util.function.*;
  *
  * <p>Failure discipline follows the level. LIGHT, MODERATE and AGGRESSIVE are best-effort:
  * a summary job that fails keeps the original messages (logged with the failure), the
- * conversation is never left worse than it arrived, and the ladder above decides what
- * to try next. MAXIMUM is the last line before an overflow refusal, so its failures are
+ * conversation is never left worse than it arrived, and the caller decides whether a
+ * harsher level follows. MAXIMUM is the last line before an overflow refusal, so its failures are
  * not degradable: they propagate as LLM-readable exceptions. An interrupt is never
  * best-effort - a dying turn must stop compacting, so it propagates from every level.
  *
@@ -176,7 +176,7 @@ public class LLMContextCompactor implements ContextCompactor {
         }
         List<Exchange> exchanges = exchanges(messages);
         if (exchanges.isEmpty() || exchanges.getLast().followers.isEmpty()) {
-            // no outgoing message to anchor on: nothing the ladder may touch
+            // no outgoing message to anchor on: nothing a level may touch
             log.debug("No outgoing messages found, skipping compaction");
             return context;
         }
@@ -190,8 +190,8 @@ public class LLMContextCompactor implements ContextCompactor {
             compacted = compactModerate(messages, exchanges, exchange -> true);
             break;
         case AGGRESSIVE:
-            // Best-effort: a failed collapse keeps the originals, the ladder decides what
-            // is next. Interrupts are re-raised inside compactionFailure and never eaten.
+            // Best-effort: a failed collapse keeps the originals, the caller decides whether
+            // a harsher level follows. Interrupts are re-raised inside compactionFailure and never eaten.
             try {
                 compacted = compactWholeHistory(messages, exchanges, level);
             }
@@ -659,8 +659,8 @@ public class LLMContextCompactor implements ContextCompactor {
     /**
      * Runs the summary jobs in parallel and collects what came back, by task. A task whose job
      * failed is absent from the result: best-effort by contract, its messages keep their
-     * original form, the failure surfaces in the log with its cause, and the ladder decides
-     * what is next. An interrupt is never best-effort. Package-private so tests can supply
+     * original form, the failure surfaces in the log with its cause, and the caller decides
+     * whether a harsher level follows. An interrupt is never best-effort. Package-private so tests can supply
      * canned summaries and exercise the selection and preservation logic without an LLM.
      */
     Map<CompactionTask, String> runSummaries(List<CompactionTask> tasks, List<Message> messages) {
@@ -717,7 +717,7 @@ public class LLMContextCompactor implements ContextCompactor {
      * and after it, for a turn of the model that thought, the readable text of its thinking
      * under {@link #REASONING_HEADER}. A model never reads its thinking as text of a turn, so
      * {@link ModelText} leaves it out, and a summary that replaces the turn is where that
-     * reasoning continues. A turn whose thinking an earlier step of the compaction already
+     * reasoning continues. A turn whose thinking an earlier level of the compaction already
      * dropped is read from the copy taken before the compaction began, where the turn of the
      * same message id still holds it. Redacted thinking has no readable text and adds nothing.
      *

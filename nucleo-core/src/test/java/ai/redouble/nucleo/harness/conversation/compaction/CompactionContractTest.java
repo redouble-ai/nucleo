@@ -760,7 +760,7 @@ public class CompactionContractTest {
         new FailingCompactor().compact(aggressive, CompactionLevel.AGGRESSIVE);
         assertEquals(before.size(), aggressive.getMessages().size(),
                 "below MAXIMUM a failed summary degrades: the conversation is exactly as it arrived,"
-                        + " never half-rewritten, and the ladder above decides what to try next");
+                        + " never half-rewritten, and the caller decides whether a harsher level follows");
     }
 
     @Test
@@ -855,7 +855,7 @@ public class CompactionContractTest {
                 "conversation-level opt-out wins regardless of size");
     }
 
-    /** Window manager whose ladder runs a compactor the test controls. */
+    /** Window manager whose compactions run a compactor the test controls. */
     static final class ManagedWindow extends ContextWindowManager {
         private final ContextCompactor compactor;
 
@@ -870,7 +870,7 @@ public class CompactionContractTest {
         }
     }
 
-    /** A compactor that achieves nothing, for the ladder-exhaustion paths. */
+    /** A compactor that achieves nothing, for the paths on which no level is enough. */
     static final class FutileCompactor implements ContextCompactor {
         final List<String> steps = new ArrayList<>();
 
@@ -899,7 +899,7 @@ public class CompactionContractTest {
     }
 
     @Test
-    void ladderExhaustionRaisesOverflow_afterTryingEveryLevel_namingTheParts() {
+    void aConversationNoLevelBringsWithinTheModelsContextIsRefused_afterAggressiveAndMaximum_namingTheParts() {
         ModelSpec model = TestModels.small();
         int beyondEverything = model.getMaxContextTokens() + 50_000;
         FutileCompactor futile = new FutileCompactor();
@@ -1200,7 +1200,7 @@ public class CompactionContractTest {
 
     /** The trigger is the margin kept at the model's hard context: a conversation past that context times the trigger is compacted though it is under the effective limit. */
     @Test
-    void aConversationPastTheModelsHardContextTimesTheTriggerIsCompactedWhateverItsRound() {
+    void aConversationPastTheModelsHardContextTimesTheTriggerIsCompactedThoughUnderTheEffectiveLimit() {
         ModelSpec model = TestModels.small();
         // a comfort window as large as the model's context: the effective limit is the hard context
         ContextWindowManager manager = new ContextWindowManager(model, ROOT, model.getMaxContextTokens(), null);
@@ -1208,7 +1208,7 @@ public class CompactionContractTest {
         TokenLedger estimate = manager.estimate(context);
         assertTrue(estimate.inputTokens() > model.getMaxContextTokens() * ContextWindowManager.DEFAULT_COMPACTION_TRIGGER && estimate.inputTokens() <= manager.effectiveLimit(),
                 "fixture: past the hard context times the trigger and under the effective limit, at " + estimate.inputTokens());
-        assertTrue(manager.needsCompaction(context, estimate), "a request this close to the model's own limit is compacted, no round of tolerance");
+        assertTrue(manager.needsCompaction(context, estimate), "a request this close to the model's own limit is compacted, whatever the size of its newest exchange");
     }
 
     /** A long text for the system content, of about the given size by the model's own counter. */
@@ -1465,7 +1465,7 @@ public class CompactionContractTest {
     @Test
     void overOptimalButUnderModelLimitIsAccepted_onTheInputAlone() throws Exception {
         ModelSpec model = TestModels.small();
-        int optimal = Math.min(128_000, model.getMaxContextTokens());
+        int optimal = Math.min(ContextWindowManager.DEFAULT_COMFORT_CONTEXT_TOKENS, model.getMaxContextTokens());
         int overThresholdUnderLimit = optimal + optimal / 10;
         // The fixture only makes sense on a model whose window leaves headroom above the
         // compaction threshold; TestModels.small() does.

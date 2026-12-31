@@ -129,9 +129,8 @@ group `ai.redouble`; a published version is never changed in place.
   skills and reply formats to the start of the request.** A compaction used to start, and
   aim, by the size of the whole request, so an agent with a long system prompt or many
   tools had that much less room and was compacted that much more often; with a fixed part
-  over half the window its aim could not be reached at all. It now starts when the turns of
-  the conversation are over the comfort window by more than one average round, and aims at
-  the turns alone; where the model's context window leaves the turns less room than the
+  over half the window its aim could not be reached at all. It now starts and aims by the
+  turns of the conversation alone; where the model's context window leaves the turns less room than the
   comfort window, that room is the measure. The model's context window applies to the
   whole request as before. A tool declared after the first call, a skill admitted after it
   and a reply format first asked for after it used to stay in the turn they were written
@@ -161,23 +160,18 @@ group `ai.redouble`; a published version is never changed in place.
 - **A compaction now runs only when it can leave the conversation room for several calls.**
   It used to start as soon as the conversation passed the trigger and stop at the first
   level that brought it back under, however little room was left, so a long run was
-  compacted on every second call. It is now measured in the conversation's own rounds: it
-  starts when the conversation is over the comfort window by more than one average round,
-  and aims to leave the history before the newest exchange at a fifth of the comfort window.
-  `LIGHT` runs first; the oldest exchanges
-  then become one summary each, only as many as the aim needs, sized before any summary is
-  asked for; and `AGGRESSIVE` follows when that is not enough. On four recorded runs of 44
-  to 200 calls the compactions fell from 11, 29, 61 and 98 to 7, 13, 36 and 48. Requests
-  now reach one average round above the comfort window, and the compaction trigger applies
-  to the model's own context window alone. Breaking: `ContextCompactor` gains
+  compacted on every second call. It now starts when the history before the newest exchange
+  is over the comfort window, and aims to leave that history at a fifth of the comfort
+  window, with the level chosen as the first entry of this list describes. The compaction
+  trigger now applies to the model's own context window alone. Breaking: `ContextCompactor` gains
   a method that summarizes exchanges, `summarizeExchanges` in its final form, which an
   implementation of the interface has to provide; `ContextWindowManager.needsCompaction` answers by the new rule
   ([#89](https://github.com/redouble-ai/nucleo/issues/89)).
 - **`AGGRESSIVE` now leaves the newest exchange as it is, and `MAXIMUM` is the one level
   that summarizes it.** `AGGRESSIVE` used to replace the results of the model's latest tool
   calls by a summary before the model had read them, and `MAXIMUM` did the same as
-  `AGGRESSIVE`. A compaction now reaches `MAXIMUM` only when the conversation is still more
-  than one average round over the comfort window after `AGGRESSIVE`. The compaction forced
+  `AGGRESSIVE`. A compaction now reaches `MAXIMUM` only when one would still be started for
+  the conversation after `AGGRESSIVE`. The compaction forced
   by a request that did not fit the model runs `MAXIMUM`, so a summary that fails there
   fails the call where it used to leave the conversation as it was. Breaking: a caller of
   `ContextCompactor.compact` at `AGGRESSIVE` that relied on the newest exchange being
